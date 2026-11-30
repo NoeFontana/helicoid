@@ -4,6 +4,9 @@
 **Owner:** @NoeFontana
 **Implementation:** #229, #230, #233
 
+> **Amended by [`0120`](./0120-the-spline-owes-a-third-derivative.md), 2026-11-30.** Three ids, `{so3,rn,se3}_spline_jerk`, two seeded defects,
+> a basalt-headers spike for the jerk, and `kin3` bench rows.
+
 ## Context
 
 [`0006`](./0006-the-instrument-comes-first.md) puts the instrument before the algorithm: no

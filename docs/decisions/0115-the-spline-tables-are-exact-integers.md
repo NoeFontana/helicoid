@@ -4,6 +4,9 @@
 **Owner:** @NoeFontana
 **Implementation:** #226
 
+> **Amended by [`0120`](./0120-the-spline-owes-a-third-derivative.md), 2026-11-30.** `Tables::ROWS` gains the third derivative, `k(k−1)(k−2) ñ_{j,k}`,
+> at most 360 for `K ≤ 6`; `Tables::EXACT` asserts it.
+
 ## Context
 
 [`0114`](./0114-a-spline-evaluates-the-window-it-is-handed.md)'s `Weights::at` needs the cumulative basis

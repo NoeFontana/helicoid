@@ -4,6 +4,9 @@
 **Owner:** @NoeFontana
 **Implementation:** #225
 
+> **Amended by [`0120`](./0120-the-spline-owes-a-third-derivative.md), 2026-11-30.** *Derivatives* adds the third derivative as a primal
+> value: `ω̈` and `p⃛`, with no control Jacobian.
+
 ## Context
 
 [`0011`](./0011-continuous-time-waits-for-a-consumer.md) gates `helicoid-spline`. The gate opens on a

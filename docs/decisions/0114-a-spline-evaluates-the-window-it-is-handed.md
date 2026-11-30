@@ -4,6 +4,10 @@
 **Owner:** @NoeFontana
 **Implementation:** #226, #228, #231
 
+> **Amended by [`0120`](./0120-the-spline-owes-a-third-derivative.md), 2026-11-30.** `D` is 0 to 3: `Weights` gains `dddot` and `Kinematics`
+> gains `jerk`. `kinematics_jacobians::<_, 3>` forms the jerk as a primal, and `ControlJacobians`
+> keeps no jerk row.
+
 ## Context
 
 [`0113`](./0113-phase-7-opens-for-a-calibration-consumer.md) opens Phase 7: a uniform cumulative
