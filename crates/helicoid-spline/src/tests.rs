@@ -170,7 +170,8 @@ fn weights_match_exact_rationals() {
 #[test]
 fn weights_above_d_are_zero() {
     let w = Weights::<f64, 5, 0>::at(0.3, 7.0);
-    assert!(w.dot.iter().chain(w.ddot.iter()).all(|x| x.to_bits() == 0));
+    let above = w.dot.iter().chain(w.ddot.iter()).chain(w.dddot.iter());
+    assert!(above.collect::<Vec<_>>().iter().all(|x| x.to_bits() == 0));
     let w = Weights::<f64, 5, 1>::at(0.3, 7.0);
     assert!(w
         .ddot
@@ -184,7 +185,11 @@ fn weights_above_d_are_zero() {
     let w = Weights::<f64, 3, 3>::at(0.3, 1e200);
     assert!(w.dddot.iter().all(|x| x.to_bits() == 0));
     let w = Weights::<f64, 2, 3>::at(0.3, 1e200);
-    assert!(w.dddot.iter().all(|x| x.to_bits() == 0));
+    assert!(w
+        .ddot
+        .iter()
+        .chain(w.dddot.iter())
+        .all(|x| x.to_bits() == 0));
 }
 
 fn rows_below_d_agree<const K: usize>()

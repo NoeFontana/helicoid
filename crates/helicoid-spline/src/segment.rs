@@ -85,16 +85,18 @@ where
                 let carried = |x: &G::Tangent| r.as_ref().map_or(*x, |r| r.apply(x));
                 vel = carried(&vel).add(&self.d[j].scale(w.dot[j]));
                 if D >= 2 {
-                    // `β_j` and its scale before `R_j ω̇^(j−1)`, the order of `D = 2` before the
-                    // jerk existed: binding `β_j` alone cost the `D = 2` rows 2% (`0120`).
+                    // `β_j` and its scale before `R_j ω̇^(j−1)`: `D = 2`'s operations, so its bits
+                    // (`0120` decision 2).
                     let beta = G::ad(&vel).apply(&self.d[j]);
                     let coriolis = beta.scale(w.dot[j]);
                     acc = carried(&acc)
                         .add(&self.d[j].scale(w.ddot[j]))
                         .add(&coriolis);
                     if D >= 3 {
-                        jerk =
-                            jerk_step::<S, G, K, D>(&carried(&jerk), &self.d[j], &beta, &acc, w, j);
+                        let r_jerk = carried(&jerk);
+                        jerk = jerk_step::<S, G, K, D>(
+                            &r_jerk, &self.d[j], &beta, &coriolis, &acc, w, j,
+                        );
                     }
                 }
             }
@@ -109,18 +111,19 @@ where
 }
 
 /// `NUMERICS.md` §21's jerk step, `R_j ω̈^(j−1)` already carried: `+ λ⃛ d + λ̈ β + λ̇ ad(d)(λ̇ β − 2ω̇)`
-/// left to right, with `β = ad(ω^(j)) d` and `ω̇ = ω̇^(j)` as the `D = 2` step formed them
-/// (`0120` decision 2).
+/// left to right, with `β = ad(ω^(j)) d`, `λ̇ β` and `ω̇ = ω̇^(j)` as the `D = 2` step formed them
+/// (`0120` decision 2). Taking `λ̇ β` formed saves a scale per increment, at the same bits.
 #[inline]
 pub(crate) fn jerk_step<S: Real, G: LieGroup<S>, const K: usize, const D: usize>(
     carried: &G::Tangent,
     d: &G::Tangent,
     beta: &G::Tangent,
+    coriolis: &G::Tangent,
     acc: &G::Tangent,
     w: &Weights<S, K, D>,
     j: usize,
 ) -> G::Tangent {
-    let arg = beta.scale(w.dot[j]).sub(&acc.scale(S::lit(2.0)));
+    let arg = coriolis.sub(&acc.scale(S::lit(2.0)));
     carried
         .add(&d.scale(w.dddot[j]))
         .add(&beta.scale(w.ddot[j]))

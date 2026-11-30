@@ -5,10 +5,10 @@ Boor's basis. Every record is held to what shares neither:
 
 - **docs/NUMERICS.md section 21 itself**, evaluated here at the working precision: its integer
   basis `n_{s,k}`, the velocity, acceleration and jerk recursions (docs/decisions/0120), and for
-  the SO(3) Jacobians the
-  forward and backward passes with `J_r^-1` and `J_l^-1` as `mp.inverse` of the series. `Exp` is
-  the quaternion series (`gen.so3.exp_series`, `gen.sen3.exp`) where the reference takes mpmath's
-  sine and cosine, and `d_j` the closed `atan2` form where the reference takes Newton's method.
+  the SO(3) Jacobians the forward and backward passes with `J_r^-1` and `J_l^-1` as `mp.inverse`
+  of the series. `Exp` is the quaternion series (`gen.so3.exp_series`, `gen.sen3.exp`) where the
+  reference takes mpmath's sine and cosine, and `d_j` the closed `atan2` form where the reference
+  takes Newton's method.
 - **Continuity across a knot** (section 21's domains): the window shifted by one control, at
   `u = 0`, against the record's window at `u = 1`, to order `min(K - 2, 3)`, both by the reference.
 - **R^n**: the non-cumulative sum `sum_s b_s c_s` on section 21's integers, exactly; each `k` as

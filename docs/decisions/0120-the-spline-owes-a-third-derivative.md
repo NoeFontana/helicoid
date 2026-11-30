@@ -56,9 +56,9 @@ recursion to `1.0 × 10⁻⁴⁹`.
         keeps its bits.
      3. The right-hand side above, left to right. The `ad(d_j)` argument is formed first, as
         `β_j.scale(λ̇_j).sub(ω̇^(j).scale(2))`, and `2·` is exact.
-   - Per increment over `D = 2` this is one `R_j` apply, one `ad` and its apply, five scales and
-     four adds or subtractions. It reuses `R_j`, `β_j`, `ω^(j)` and `ω̇^(j)`, and needs no
-     Jacobian product.
+   - Per increment over `D = 2` this is one `R_j` apply, one `ad` and its apply, four scales and
+     four adds or subtractions. It reuses `R_j`, `β_j`, `λ̇_j β_j`, `ω^(j)` and `ω̇^(j)`, and needs
+     no Jacobian product.
    - On Rⁿ, `p⃛ = Σ_j λ⃛_j d_j`. Products run componentwise. On SE(3), the result is the body
      twist's second derivative.
 3. **`Kinematics` gains `pub jerk: G::Tangent`**: `ω̈`, zero above `D`.

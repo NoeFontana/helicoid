@@ -16,7 +16,7 @@ pub struct Weights<S, const K: usize, const D: usize> {
     pub lambda: [S; K],
     /// `λ̇_j = h⁻¹ dλ_j/du`; zero when `D < 1`.
     pub dot: [S; K],
-    /// `λ̈_j = h⁻² d²λ_j/du²`; zero when `D < 2`.
+    /// `λ̈_j = h⁻² d²λ_j/du²`; zero when `D < 2`, and at `K < 3`, where the curve is linear.
     pub ddot: [S; K],
     /// `λ⃛_j = h⁻³ d³λ_j/du³`; zero when `D < 3`, and at `K < 4`, where the curve is at most
     /// quadratic and the row is not formed (`0120`).
@@ -59,7 +59,8 @@ where
                 dot[j] = inv_h * (horner(u, &rows[1][j], 1) / f);
             }
         }
-        if D >= 2 {
+        // A row that is identically zero is not formed, so an overflowing `inv_hʳ` never meets it.
+        if D >= 2 && K >= 3 {
             let inv_h2 = inv_h * inv_h;
             for j in 1..K {
                 ddot[j] = inv_h2 * (horner(u, &rows[2][j], 2) / f);

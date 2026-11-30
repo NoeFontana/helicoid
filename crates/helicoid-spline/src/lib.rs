@@ -5,8 +5,9 @@
 //! type (`0114`). [`Segment`] forms the increments once per segment; [`Weights`] the basis at one
 //! `u`; [`Segment::kinematics`] the value, body velocity, body acceleration and (`D = 3`, `0120`)
 //! its derivative by Sommer et al.'s recursion, and [`JacSegment::kinematics_jacobians`] their
-//! `O(K)` Jacobians on every control, either side, to the acceleration. One generic recursion serves every group: on a product it runs componentwise, on Rⁿ
-//! it reduces to the non-cumulative weights.
+//! `O(K)` Jacobians on every control, either side, to the acceleration. One generic recursion
+//! serves every group: on a product it runs componentwise, on Rⁿ it reduces to the non-cumulative
+//! weights.
 //!
 //! Orders `K = 2..=6` ([`ValidOrder`]); every table is exact integers (`0115`).
 

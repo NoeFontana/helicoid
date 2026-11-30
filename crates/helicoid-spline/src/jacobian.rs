@@ -113,7 +113,9 @@ where
                     let coriolis = beta.scale(w.dot[j]);
                     acc = r_acc[j].add(&d[j].scale(w.ddot[j])).add(&coriolis);
                     if D >= 3 {
-                        jerk = jerk_step::<S, G, K, D>(&carried(&jerk), &d[j], &beta, &acc, w, j);
+                        let r_jerk = carried(&jerk);
+                        jerk =
+                            jerk_step::<S, G, K, D>(&r_jerk, &d[j], &beta, &coriolis, &acc, w, j);
                     }
                 }
             }
