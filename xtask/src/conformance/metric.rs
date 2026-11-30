@@ -304,21 +304,23 @@ const REAL_DIV: &[FieldRule] = &[
 ];
 /// `0116` decision 1: a spline's value is scored as its group's (`so3_exp`'s quaternion, a
 /// translation on a floor of 1, the controls being at unit scale), and every derivative and
-/// Jacobian, each scaled by `h` or `h²` to unit scale, on a floor of 1.
+/// Jacobian, each scaled by `h`, `h²` or (`0120`) `h³` to unit scale, on a floor of 1.
 const SO3_SPLINE_VALUE: &[FieldRule] = &[field("q", Floor::Unit, SignRule::Align)];
 const SO3_SPLINE_VEL: &[FieldRule] = &[field("omega", Floor::Unit, SignRule::Fixed)];
 const SO3_SPLINE_ACC: &[FieldRule] = &[field("alpha", Floor::Unit, SignRule::Fixed)];
+const SO3_SPLINE_JERK: &[FieldRule] = &[field("jerk", Floor::Unit, SignRule::Fixed)];
 const SO3_SPLINE_JAC: &[FieldRule] = &[field("jac", Floor::Unit, SignRule::Fixed)];
 const RN_SPLINE_VALUE: &[FieldRule] = &[field("p", Floor::Unit, SignRule::Fixed)];
 const RN_SPLINE_VEL: &[FieldRule] = &[field("v", Floor::Unit, SignRule::Fixed)];
 const RN_SPLINE_ACC: &[FieldRule] = &[field("a", Floor::Unit, SignRule::Fixed)];
+const RN_SPLINE_JERK: &[FieldRule] = &[field("j", Floor::Unit, SignRule::Fixed)];
 /// The scalar `k` of each control's `RnJac = k I`, one vector over the controls.
 const RN_SPLINE_JAC: &[FieldRule] = &[field("k", Floor::Unit, SignRule::Fixed)];
 const SE3_SPLINE_VALUE: &[FieldRule] = &[
     field("q", Floor::Unit, SignRule::Align),
     field("x", Floor::Unit, SignRule::Fixed),
 ];
-/// The body twist `[ω; v]` and its derivative, one rotation-first vector, as a tangent is.
+/// The body twist `[ω; v]` and its derivatives, one rotation-first vector, as a tangent is.
 const SE3_SPLINE_TWIST: &[FieldRule] = &[field("twist", Floor::Unit, SignRule::Fixed)];
 
 use Rule::Forward;
@@ -440,6 +442,10 @@ const TABLE: &[(&str, Rule)] = &[
     ("se3_spline_value", Forward(SE3_SPLINE_VALUE)),
     ("se3_spline_vel", Forward(SE3_SPLINE_TWIST)),
     ("se3_spline_acc", Forward(SE3_SPLINE_TWIST)),
+    // `0120` decision 7.
+    ("so3_spline_jerk", Forward(SO3_SPLINE_JERK)),
+    ("rn_spline_jerk", Forward(RN_SPLINE_JERK)),
+    ("se3_spline_jerk", Forward(SE3_SPLINE_TWIST)),
     ("rn_spline_gram", Rule::Rounded("g")),
 ];
 
@@ -1969,8 +1975,9 @@ mod tests {
         add(&["se3_spline_value"], "x", Want::Unit, false);
         add(&["so3_spline_vel"], "omega", Want::Unit, false);
         add(&["so3_spline_acc"], "alpha", Want::Unit, false);
+        add(&["so3_spline_jerk"], "jerk", Want::Unit, false);
         add(
-            &["se3_spline_vel", "se3_spline_acc"],
+            &["se3_spline_vel", "se3_spline_acc", "se3_spline_jerk"],
             "twist",
             Want::Unit,
             false,
@@ -1978,6 +1985,7 @@ mod tests {
         add(&["rn_spline_value"], "p", Want::Unit, false);
         add(&["rn_spline_vel"], "v", Want::Unit, false);
         add(&["rn_spline_acc"], "a", Want::Unit, false);
+        add(&["rn_spline_jerk"], "j", Want::Unit, false);
         rows
     }
 

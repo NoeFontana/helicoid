@@ -269,7 +269,8 @@ pub(crate) fn scaled<S: Real + Into<f64>>(values: Vec<S>, order: usize, inv_h: S
     let by = match order {
         0 => S::one(),
         1 => inv_h,
-        _ => inv_h * inv_h,
+        2 => inv_h * inv_h,
+        _ => inv_h * inv_h * inv_h,
     };
     values
         .into_iter()
@@ -302,7 +303,8 @@ mod tests {
         let dir = corpus_dir()?;
         let manifest = corpus::manifest(&dir)?;
         let mut n = 0;
-        for id in IDS {
+        // `0120`'s jerk ids wait for the crate's `D = 3` (`0120` step 3).
+        for id in IDS.into_iter().filter(|id| !id.ends_with("_jerk")) {
             assert!(
                 SplineId::of_fn(id).is_some() && Helicoid.supports(id),
                 "{id}"

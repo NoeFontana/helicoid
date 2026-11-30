@@ -344,6 +344,28 @@ FUNCTIONS: dict[str, FunctionSpec] = {
                 ),
             )
         ),
+        # docs/decisions/0120: the third derivative, a primal with no Jacobian id (decision 5).
+        FunctionSpec(
+            "so3_spline_jerk",
+            spline.SO3_STRATA,
+            drawn_inputs,
+            spline.so3_output(3),
+            check_spline.group_output("so3", 3),
+        ),
+        FunctionSpec(
+            "rn_spline_jerk",
+            spline.RN_STRATA,
+            drawn_inputs,
+            spline.rn_output(3),
+            check_spline.rn_output(3),
+        ),
+        FunctionSpec(
+            "se3_spline_jerk",
+            spline.SE3_STRATA,
+            drawn_inputs,
+            spline.se3_output(3),
+            check_spline.group_output("se3", 3),
+        ),
         FunctionSpec(
             "rn_spline_gram", spline.GRAM_STRATA, drawn_inputs, spline.gram, check_spline.gram
         ),

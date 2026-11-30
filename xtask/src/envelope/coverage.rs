@@ -99,6 +99,8 @@ pub(super) fn required() -> Vec<String> {
         ids.extend(["so3", "rn"].map(|g| format!("{g}_spline_{order}_jac")));
         ids.push(format!("se3_spline_{order}"));
     }
+    // `0120`'s, the third derivative, a primal with no Jacobian id.
+    ids.extend(["so3", "rn", "se3"].map(|g| format!("{g}_spline_jerk")));
     ids.push("rn_spline_gram".to_string());
     ids
 }

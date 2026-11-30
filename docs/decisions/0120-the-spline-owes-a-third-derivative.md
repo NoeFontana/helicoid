@@ -101,11 +101,16 @@ recursion to `1.0 × 10⁻⁴⁹`.
 
      | Planted defect | Must be detected by |
      |---|---|
-     | `ω̇^(j)` without its 2 in the `ad(d_j)` argument | every `so3_spline_jerk` stratum but `inc:tiny` and `inc:mixed` reads more than `1024×` the clean max |
+     | `ω̇^(j)` without its 2 in the `ad(d_j)` argument | every `so3_spline_jerk` stratum but `inc:tiny` reads more than `1024×` the clean max |
      | `λ⃛` without its `h⁻³` | `h:1e-3` and `h:1e3` of `so3_spline_jerk` and `rn_spline_jerk` read more than `1024×` the clean max; every other stratum (all at `h = 1`) reads the clean max to the bit |
 
-     The exceptions are predictions. The self-test confirms them against measured clean maxima. A
-     row that does not hold as written amends this record, and is never quietly widened.
+     The self-test confirms the exceptions against measured clean maxima, and a row that does not
+     hold as written amends this record; it is never quietly widened. Measured: the clean seeded
+     maxima of the three ids are at most 7.95 `u` (binary64) and 6.29 `u` (binary32). Off `inc:tiny`, `inc:mixed` included,
+     the first defect reads at least `2.7 × 10¹³` `u` (binary64) and `5.1 × 10⁴` `u` (binary32). On
+     `inc:tiny` it reads the clean max, because `‖d‖²` is under `u` there. The second defect reads
+     at least `5.9 × 10¹⁵` `u` and `1.6 × 10⁷` `u` on `h:*`, and the clean max to the bit
+     elsewhere.
    - Oracle: basalt-headers, after a spike recorded here per id in `0116` decision 4's form. The
      spike settles whether `evaluate_lie` takes a jerk output at `b7f915b`, and whether
      `evaluate<double, 3, 3>` is in bounds at `K < 4`. Where basalt does not answer, the id is held

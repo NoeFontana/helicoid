@@ -1,7 +1,8 @@
-//! The seeded spline (`0116` decision 5): `NUMERICS.md` §21 written out on `helicoid`'s groups,
-//! the clean subject the planted spline defects are measured against, and those defects.
+//! The seeded spline (`0116` decision 5, `0120` decision 7): `NUMERICS.md` §21 written out on
+//! `helicoid`'s groups, the clean subject the planted spline defects are measured against, and
+//! those defects.
 //!
-//! - **Value, velocity, acceleration** run one generic recursion over `LieGroup`'s `exp`, `log`
+//! - **Value, velocity, acceleration, jerk** run one generic recursion over `LieGroup`'s `exp`, `log`
 //!   (through `rminus`), `adjoint` and `ad`, on SO(3), SE(3) and `Rn<_, 3>`.
 //! - **The SO(3) Jacobians** are §21's forward and backward passes in dense `Mat3` arithmetic, which
 //!   SO(3)'s `Jac = Mat3` allows, so they share nothing with `helicoid-spline`'s generic
@@ -10,8 +11,8 @@
 //! - **The Gram matrix** is §21's sum reduced to one fraction per entry, `S::lit(num) / S::lit(den)`,
 //!   then `h⁻¹` raised to `2r − 1` by repeated products.
 //!
-//! A derivative output is scaled to unit size as its id states: `ω / h⁻¹`, `ω̇ / (h⁻¹ h⁻¹)`, the
-//! product formed as `λ̈`'s is. Every input reaches the group exactly (`shipped::scalars`).
+//! A derivative output is scaled to unit size as its id states: `ω / h⁻¹`, `ω̇ / (h⁻¹ h⁻¹)`,
+//! `ω̈ / (h⁻¹ h⁻¹ h⁻¹)`, the product formed as the weight's is. Every input reaches the group exactly (`shipped::scalars`).
 
 use helicoid::{Jac, LieGroup, Tangent, SO3};
 use helicoid_linalg::{Mat3, Precision, Real, StridedMut};
@@ -36,16 +37,22 @@ pub(crate) enum Planted {
     NoInvHSquared,
     /// The Gram matrix without its `h^{1−2r}`.
     GramUnscaled,
+    /// The jerk's `ad(d_j)` argument `λ̇ β − ω̇` where §21 has `λ̇ β − 2 ω̇` (`0120`).
+    JerkWithoutTwo,
+    /// `λ⃛` without its `h⁻³` (`0120`).
+    NoInvHCubed,
 }
 
 impl Planted {
-    pub(crate) const ALL: [Planted; 6] = [
+    pub(crate) const ALL: [Planted; 8] = [
         Planted::NonCumulative,
         Planted::JrInvForJlInv,
         Planted::AdSignFlipped,
         Planted::AdNotInverted,
         Planted::NoInvHSquared,
         Planted::GramUnscaled,
+        Planted::JerkWithoutTwo,
+        Planted::NoInvHCubed,
     ];
 
     pub(crate) fn name(self) -> &'static str {
@@ -56,10 +63,12 @@ impl Planted {
             Planted::AdNotInverted => "seeded:spline-ad-not-inverted",
             Planted::NoInvHSquared => "seeded:spline-no-inv-h-squared",
             Planted::GramUnscaled => "seeded:spline-gram-unscaled",
+            Planted::JerkWithoutTwo => "seeded:spline-jerk-without-two",
+            Planted::NoInvHCubed => "seeded:spline-no-inv-h-cubed",
         }
     }
 
-    /// The ids the defect is run over, decision 5's.
+    /// The ids the defect is run over, `0116` decision 5's and `0120` decision 7's.
     pub(crate) fn ids(self) -> &'static [&'static str] {
         match self {
             Planted::NonCumulative => &["so3_spline_value", "rn_spline_value"],
@@ -68,12 +77,14 @@ impl Planted {
             Planted::AdNotInverted => &["so3_spline_vel"],
             Planted::NoInvHSquared => &["so3_spline_acc", "rn_spline_acc"],
             Planted::GramUnscaled => &["rn_spline_gram"],
+            Planted::JerkWithoutTwo => &["so3_spline_jerk"],
+            Planted::NoInvHCubed => &["so3_spline_jerk", "rn_spline_jerk"],
         }
     }
 }
 
 /// Every id the clean evaluator answers.
-pub(crate) const IDS: [&str; 16] = [
+pub(crate) const IDS: [&str; 19] = [
     "so3_spline_value",
     "so3_spline_vel",
     "so3_spline_acc",
@@ -89,6 +100,9 @@ pub(crate) const IDS: [&str; 16] = [
     "se3_spline_value",
     "se3_spline_vel",
     "se3_spline_acc",
+    "so3_spline_jerk",
+    "rn_spline_jerk",
+    "se3_spline_jerk",
     "rn_spline_gram",
 ];
 
@@ -122,17 +136,19 @@ fn numerators(k: usize) -> Vec<Vec<i64>> {
         .collect()
 }
 
-/// `λ_j`, `λ̇_j`, `λ̈_j`, `j = 0 … K−1`, by §21's Horner on `S::lit` numerators.
+/// `λ_j`, `λ̇_j`, `λ̈_j`, `λ⃛_j`, `j = 0 … K−1`, by §21's Horner on `S::lit` numerators.
 pub(crate) struct Weights<S> {
     pub(crate) lam: Vec<S>,
     pub(crate) dot: Vec<S>,
     pub(crate) ddot: Vec<S>,
+    pub(crate) dddot: Vec<S>,
 }
 
 pub(crate) fn weights<S: Real>(k: usize, u: S, inv_h: S, planted: Option<Planted>) -> Weights<S> {
     let n = numerators(k);
     let fact = S::lit(factorial(k as i64 - 1) as f64);
     let (mut lam, mut dot, mut ddot) = (vec![S::one()], vec![S::zero()], vec![S::zero()]);
+    let mut dddot = vec![S::zero()];
     for j in 1..k {
         // The cumulative numerators, or the defect's single row.
         let row: Vec<i64> = match planted {
@@ -153,17 +169,30 @@ pub(crate) fn weights<S: Real>(k: usize, u: S, inv_h: S, planted: Option<Planted
             Some(Planted::NoInvHSquared) => second,
             _ => (inv_h * inv_h) * second,
         });
+        // Zero below K = 4: Horner over no coefficient.
+        let c3 = |c: usize| (c as i64) * (c as i64 - 1) * (c as i64 - 2) * row[c];
+        let third = horner(&c3, 3) / fact;
+        dddot.push(match planted {
+            Some(Planted::NoInvHCubed) => third,
+            _ => (inv_h * inv_h * inv_h) * third,
+        });
     }
-    Weights { lam, dot, ddot }
+    Weights {
+        lam,
+        dot,
+        ddot,
+        dddot,
+    }
 }
 
-/// `(X, ω, ω̇)` of the window, §21's recursion.
+/// `(X, ω, ω̇, ω̈)` of the window, §21's recursion.
 fn kinematics<S: Real, G: LieGroup<S>>(
     x: &[G],
     w: &Weights<S>,
     planted: Option<Planted>,
-) -> (G, G::Tangent, G::Tangent) {
+) -> (G, G::Tangent, G::Tangent, G::Tangent) {
     let (mut value, mut om, mut al) = (x[0], G::Tangent::zero(), G::Tangent::zero());
+    let mut je = G::Tangent::zero();
     for j in 1..x.len() {
         let d = x[j].rminus(&x[j - 1]);
         let a = G::exp(&d.scale(w.lam[j]));
@@ -173,14 +202,25 @@ fn kinematics<S: Real, G: LieGroup<S>>(
             _ => a.inverse().adjoint(),
         };
         om = r.apply(&om).add(&d.scale(w.dot[j]));
-        let ad = G::ad(&om).apply(&d).scale(w.dot[j]);
+        let beta = G::ad(&om).apply(&d);
+        let ad = beta.scale(w.dot[j]);
         let rest = r.apply(&al).add(&d.scale(w.ddot[j]));
         al = match planted {
             Some(Planted::AdSignFlipped) => rest.sub(&ad),
             _ => rest.add(&ad),
         };
+        let twice = match planted {
+            Some(Planted::JerkWithoutTwo) => al,
+            _ => al.scale(S::lit(2.0)),
+        };
+        let arg = beta.scale(w.dot[j]).sub(&twice);
+        je = r
+            .apply(&je)
+            .add(&d.scale(w.dddot[j]))
+            .add(&beta.scale(w.ddot[j]))
+            .add(&G::ad(&d).apply(&arg).scale(w.dot[j]));
     }
-    (value, om, al)
+    (value, om, al, je)
 }
 
 fn zero3<S: Real>() -> Mat3<S> {
@@ -269,6 +309,7 @@ fn order_of(fn_id: &str) -> usize {
     match fn_id {
         f if f.contains("_vel") => 1,
         f if f.contains("_acc") => 2,
+        f if f.contains("_jerk") => 3,
         _ => 0,
     }
 }
@@ -342,16 +383,17 @@ fn evaluate<S: Real + Into<f64>>(
     }
     let (u, inv_h) = segment::<S>(record)?;
     let order = order_of(fn_id);
-    let tangent = ["omega", "alpha"];
+    let tangent = ["omega", "alpha", "jerk"];
     match fn_id {
-        "so3_spline_value" | "so3_spline_vel" | "so3_spline_acc" => {
+        "so3_spline_value" | "so3_spline_vel" | "so3_spline_acc" | "so3_spline_jerk" => {
             let x = rotations::<S>(record)?;
             let w = weights(x.len(), u, inv_h, planted);
-            let (v, om, al) = kinematics(&x, &w, planted);
+            let (v, om, al, je) = kinematics(&x, &w, planted);
             Some(match order {
                 0 => vec![("q", quat_of(&v))],
                 1 => vec![(tangent[0], scaled(dense(&om, 3), 1, inv_h))],
-                _ => vec![(tangent[1], scaled(dense(&al, 3), 2, inv_h))],
+                2 => vec![(tangent[1], scaled(dense(&al, 3), 2, inv_h))],
+                _ => vec![(tangent[2], scaled(dense(&je, 3), 3, inv_h))],
             })
         }
         "so3_spline_value_jac" | "so3_spline_vel_jac" | "so3_spline_acc_jac" => {
@@ -368,14 +410,15 @@ fn evaluate<S: Real + Into<f64>>(
             }
             Some(vec![("jac", scaled(flat, order, inv_h))])
         }
-        "rn_spline_value" | "rn_spline_vel" | "rn_spline_acc" => {
+        "rn_spline_value" | "rn_spline_vel" | "rn_spline_acc" | "rn_spline_jerk" => {
             let x = points::<S>(record)?;
             let w = weights(x.len(), u, inv_h, planted);
-            let (v, om, al) = kinematics(&x, &w, planted);
+            let (v, om, al, je) = kinematics(&x, &w, planted);
             Some(match order {
                 0 => vec![("p", v.0 .0.map(Into::into).to_vec())],
                 1 => vec![("v", scaled(dense(&om, 3), 1, inv_h))],
-                _ => vec![("a", scaled(dense(&al, 3), 2, inv_h))],
+                2 => vec![("a", scaled(dense(&al, 3), 2, inv_h))],
+                _ => vec![("j", scaled(dense(&je, 3), 3, inv_h))],
             })
         }
         "rn_spline_value_jac" | "rn_spline_vel_jac" | "rn_spline_acc_jac" => {
@@ -386,17 +429,18 @@ fn evaluate<S: Real + Into<f64>>(
             let ks = (0..k).map(|m| row[m] - next(m)).collect();
             Some(vec![("k", scaled(ks, order, inv_h))])
         }
-        "se3_spline_value" | "se3_spline_vel" | "se3_spline_acc" => {
+        "se3_spline_value" | "se3_spline_vel" | "se3_spline_acc" | "se3_spline_jerk" => {
             let x = poses::<S>(record)?;
             let w = weights(x.len(), u, inv_h, planted);
-            let (v, om, al) = kinematics(&x, &w, planted);
+            let (v, om, al, je) = kinematics(&x, &w, planted);
             Some(match order {
                 0 => {
                     let (r, t) = v.parts();
                     vec![("q", quat_of(&r)), ("x", t[0].0.map(Into::into).to_vec())]
                 }
                 1 => vec![("twist", scaled(dense(&om, 6), 1, inv_h))],
-                _ => vec![("twist", scaled(dense(&al, 6), 2, inv_h))],
+                2 => vec![("twist", scaled(dense(&al, 6), 2, inv_h))],
+                _ => vec![("twist", scaled(dense(&je, 6), 3, inv_h))],
             })
         }
         _ => None,

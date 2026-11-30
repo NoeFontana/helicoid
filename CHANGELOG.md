@@ -8,6 +8,13 @@ defined by the status tables in `docs/`; they win over this file.
 
 ## [Unreleased]
 
+### Instrument
+
+Not shipped in the crates.
+- **The corpus ids `{so3,rn,se3}_spline_jerk`**
+  ([`0120`](docs/decisions/0120-the-spline-owes-a-third-derivative.md)): the third derivative,
+  scaled by `h³`, on `0116`'s strata, with two seeded defects (the jerk's factor 2, `λ⃛`'s `h⁻³`).
+
 ## [0.0.13] - 2026-11-19
 
 The `eig_sym` to 64 release. `helicoid_linalg::eig_sym` accepts `4 <= N <= 64`, from `4 <= N <= 16`: the same Jacobi with its sweep cap measured at every `N` (`0118`). It is also 3 to 16% faster from `N = 9`. **No API break**, and every existing output keeps its bits.

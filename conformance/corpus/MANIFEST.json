@@ -235,6 +235,12 @@
       "records": 54,
       "sha256": "50cc6161a9ce5a85268fb4b2b99f7d8d03ce2d030bfab0fc060b14b74b4b6941"
     },
+    "rn_spline_jerk.jsonl": {
+      "kind": "corpus",
+      "rechecked": 16,
+      "records": 96,
+      "sha256": "f2929210ceb271c5749bc7e03dde47c120368832bd2007e6730a9639c945a131"
+    },
     "rn_spline_value.jsonl": {
       "kind": "corpus",
       "rechecked": 16,
@@ -360,6 +366,12 @@
       "rechecked": 20,
       "records": 120,
       "sha256": "bea9e904170c9039522ccb91d6084803b6a8ecedd907daeb68161895c1e2e381"
+    },
+    "se3_spline_jerk.jsonl": {
+      "kind": "corpus",
+      "rechecked": 20,
+      "records": 120,
+      "sha256": "39981fc4f9b97127e348e26ef94788b03c3a71424aa201ab6ebc4c9071d248f1"
     },
     "se3_spline_value.jsonl": {
       "kind": "corpus",
@@ -661,6 +673,12 @@
       "records": 120,
       "sha256": "496cbc0ad5654b61ec2018ffca4e6c16603e8b1df6a614bcb78264b58a29ef70"
     },
+    "so3_spline_jerk.jsonl": {
+      "kind": "corpus",
+      "rechecked": 20,
+      "records": 120,
+      "sha256": "08785764433169f57927a49b9b6e696a989160e4c87ba2e9c17e227278737d78"
+    },
     "so3_spline_value.jsonl": {
       "kind": "corpus",
       "rechecked": 20,
@@ -698,7 +716,7 @@
       "sha256": "34aa34c2c883c0f06633d345c4b23d036bd14ccf93fe40d5e9e86556728c4048"
     }
   },
-  "generator": "sha256:e407db38e59d2a0d77ce7109be3cb26fa5b5dd06801464917f8f7dd804ea0b81",
+  "generator": "sha256:ad372eedcc55f57c866938d6661806e1122b7c2a933b4a16c9a1efcdd4e1e23c",
   "mpmath": "1.4.1",
   "python": "3.12",
   "recheck": {

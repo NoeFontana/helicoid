@@ -1,11 +1,12 @@
-//! The `0116` half of `--self-test` (`docs/PHASE1.md` §10): decision 5's six spline defects,
-//! planted in the seeded evaluator (`seeded::spline`), against that evaluator clean.
+//! The spline half of `--self-test` (`docs/PHASE1.md` §10): `0116` decision 5's six spline
+//! defects and `0120` decision 7's two, planted in the seeded evaluator (`seeded::spline`), against
+//! that evaluator clean.
 //!
-//! - Four defects must read more than [`FACTOR`] times the clean maximum (at least 1, as
-//!   `selftest_gamma`'s) on every stratum of their ids but decision 5's exceptions, where the
+//! - Five defects must read more than [`FACTOR`] times the clean maximum (at least 1, as
+//!   `selftest_gamma`'s) on every stratum of their ids but the records' exceptions, where the
 //!   defect's size, about `‖d‖` or `‖d‖²`, falls under `u`: those are printed and not judged.
-//! - `λ̈` without its `h⁻²` must read that far above on the `h:*` strata, and every other stratum,
-//!   all at `h = 1`, must read the clean maximum to the bit.
+//! - `λ̈` without its `h⁻²`, and `λ⃛` without its `h⁻³`, must read that far above on the `h:*`
+//!   strata, and every other stratum, all at `h = 1`, must read the clean maximum to the bit.
 //! - The Gram matrix without its `h^{1−2r}` must miss its 0-ulp bar at `h ≠ 1` and meet it at
 //!   `h = 1`, where the clean evaluator meets it everywhere.
 //!
@@ -44,7 +45,8 @@ fn criterion(p: Planted) -> Criterion {
         Planted::AdSignFlipped | Planted::AdNotInverted => {
             Criterion::Exceeds(&["inc:tiny", "inc:mixed"])
         }
-        Planted::NoInvHSquared => Criterion::OnlyAtH,
+        Planted::JerkWithoutTwo => Criterion::Exceeds(&["inc:tiny"]),
+        Planted::NoInvHSquared | Planted::NoInvHCubed => Criterion::OnlyAtH,
         Planted::GramUnscaled => Criterion::GramOffOne,
     }
 }
@@ -86,7 +88,7 @@ fn at_unit_h(stratum: &str) -> bool {
 
 pub(super) fn check(dir: &Path) -> Result<Report, String> {
     let precisions = [Precision::F64, Precision::F32];
-    let mut text = String::from("0116: the clean seeded spline, max u per stratum\n");
+    let mut text = String::from("0116, 0120: the clean seeded spline, max u per stratum\n");
     let mut failures = Vec::new();
     for fn_id in IDS {
         for precision in precisions {
@@ -109,7 +111,7 @@ pub(super) fn check(dir: &Path) -> Result<Report, String> {
     }
     let _ = writeln!(
         text,
-        "0116: the planted spline defects, > {FACTOR} x the clean max but decision 5's exceptions"
+        "0116, 0120: the planted spline defects, > {FACTOR} x the clean max but the exceptions"
     );
     for planted in Planted::ALL {
         for &fn_id in planted.ids() {
@@ -136,7 +138,7 @@ pub(super) fn check(dir: &Path) -> Result<Report, String> {
                     );
                     if !ok {
                         failures.push(format!(
-                            "{}: not as decision 5 states on {fn_id} {stratum} ({pm} against {cm})",
+                            "{}: not as its record states on {fn_id} {stratum} ({pm} against {cm})",
                             planted.name()
                         ));
                     }
@@ -153,7 +155,7 @@ mod tests {
     use crate::conformance::corpus_dir;
 
     #[test]
-    fn every_spline_defect_is_detected_as_decision_5_states() -> Result<(), String> {
+    fn every_spline_defect_is_detected_as_its_record_states() -> Result<(), String> {
         let report = check(&corpus_dir()?)?;
         assert!(
             report.failures.is_empty(),

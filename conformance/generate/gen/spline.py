@@ -10,11 +10,13 @@ and nothing else of section 21 runs here: `gen/check_spline.py` evaluates its re
 - `d_j` is the **geometric** logarithm of `X_{j-1}^-1 X_j`: `gen.so3.log` (Newton on the
   quaternion series) and `gen.sen3.log`, as `gen.geodesic` takes it; `mp.logm` appears nowhere.
 - `Exp` is mpmath's: the cosine and sine of the half angle for SO(3), `gen.sen3.exp` for SE(3).
-- Every derivative output is the curve's derivative in `u`, which is `h` (`h^2`) times its time
-  derivative: the ids' scaled outputs, so the reference does not read `inv_h`. `omega h` is
-  `2 vec(q^* q')`, `alpha h^2` is `2 vec(q^* q'')` (`q^* q'` is pure, so `q'^* q'` is real), and
-  SE(3)'s body twist is `[omega; R^T x']`, its derivative `[alpha; R^T x'' - omega x R^T x']`,
-  with `q'`, `q''`, `x'`, `x''` by `mp.diff` at the working precision (it raises the precision
+- Every derivative output is the curve's derivative in `u`, which is `h` (`h^2`, `h^3`) times its
+  time derivative: the ids' scaled outputs, so the reference does not read `inv_h`. `omega h` is
+  `2 vec(q^* q')`, `alpha h^2` is `2 vec(q^* q'')` (`q^* q'` is pure, so `q'^* q'` is real), the
+  jerk `h^3` is `2 vec(q^* q''' + q'^* q'')` (docs/decisions/0120), and SE(3)'s body twist is
+  `[omega; R^T x']`, its derivative `[alpha; R^T x'' - omega x R^T x']`, its second derivative
+  `[jerk; R^T x''' - 2 omega x R^T x'' - alpha x v + omega x (omega x v)]` with `v = R^T x'`, the
+  derivatives of `q` and `x` by `mp.diff` at the working precision (it raises the precision
   itself).
 - The SO(3) Jacobians are `mp.diff` along `X_m Exp(eps e_k)`, the value's right-trivialized,
   `2 vec(X^* X(eps))`, which is `Log(X^-1 X(eps))` to first order. Column `3m + k` of `jac`.
@@ -196,12 +198,15 @@ class So3Window:
         return q
 
     def kinematics(self, u, order: int) -> dict:
-        """`{0: q, 1: omega h, 2: alpha h^2}` up to `order`."""
+        """`{0: q, 1: omega h, 2: alpha h^2, 3: jerk h^3}` up to `order`."""
         ds = derivatives(self.curve(len(self.n)), u, range(order + 1))
         conj = so3.qconj(ds[0])
         out = {0: ds[0]}
-        for r in range(1, order + 1):
+        for r in range(1, min(order, 2) + 1):
             out[r] = _vec2(so3.qmul(conj, ds[r]))
+        if order >= 3:
+            a, b = so3.qmul(conj, ds[3]), so3.qmul(so3.qconj(ds[1]), ds[2])
+            out[3] = _vec2([x + y for x, y in zip(a, b)])
         return out
 
 
@@ -211,7 +216,7 @@ def _so3_window(inputs: dict, order: int) -> So3Window:
 
 
 def so3_output(order: int):
-    key = ("q", "omega", "alpha")[order]
+    key = ("q", "omega", "alpha", "jerk")[order]
 
     def evaluate(inputs: dict) -> dict:
         return {key: _so3_window(inputs, order).kinematics(inputs["u"], order)[order]}
@@ -266,6 +271,10 @@ def _rt(R, v) -> list:
     return [sum(R[c][r] * v[c] for c in range(3)) for r in range(3)]
 
 
+def _cross(a, b) -> list:
+    return [a[(i + 1) % 3] * b[(i + 2) % 3] - a[(i + 2) % 3] * b[(i + 1) % 3] for i in range(3)]
+
+
 def se3_increment(a, b) -> list:
     """`d = Log(a^-1 b)` through `gen.sen3.log`, the geometric logarithm and the J_l solve."""
     R = so3.rot(a[0])
@@ -308,11 +317,20 @@ def se3_output(order: int):
         if order == 1:
             return {"twist": omega + v}
         alpha = _vec2(so3.qmul(conj, ds[2][:4]))
-        cross = [
-            omega[(i + 1) % 3] * v[(i + 2) % 3] - omega[(i + 2) % 3] * v[(i + 1) % 3]
-            for i in range(3)
+        y2 = _rt(R, ds[2][4:])
+        if order == 2:
+            return {"twist": alpha + [a - c for a, c in zip(y2, _cross(omega, v))]}
+        jerk = _vec2(
+            [a + b for a, b in zip(so3.qmul(conj, ds[3][:4]), so3.qmul(so3.qconj(ds[1][:4]), ds[2][:4]))]
+        )
+        y3 = _rt(R, ds[3][4:])
+        trans = [
+            a - 2 * b - c + e
+            for a, b, c, e in zip(
+                y3, _cross(omega, y2), _cross(alpha, v), _cross(omega, _cross(omega, v))
+            )
         ]
-        return {"twist": alpha + [a - c for a, c in zip(_rt(R, ds[2][4:]), cross)]}
+        return {"twist": jerk + trans}
 
     return evaluate
 
@@ -331,7 +349,7 @@ def _mp(x: Fraction):
 
 def rn_output(order: int):
     """`c_0 + sum_j lambda_j d_j` and its derivatives in `u`, the cumulative form in rationals."""
-    key = ("p", "v", "a")[order]
+    key = ("p", "v", "a", "j")[order]
 
     def evaluate(inputs: dict) -> dict:
         c, u = _points(inputs), Fraction(inputs["u"])

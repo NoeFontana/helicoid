@@ -66,9 +66,10 @@ class HandComputedTest(unittest.TestCase):
         for k in spline.GROUP_ORDERS:
             q = [c for s in range(k) for c in about_z(s * delta)]
             inputs = {"q": q, "u": u, "inv_h": 1.0}
-            out = [spline.so3_output(r)(inputs) for r in range(3)]
+            out = [spline.so3_output(r)(inputs) for r in range(4)]
             # The rounded controls are evenly spaced to 1e-16: the rate is delta to that.
-            for g, w in zip(out[1]["omega"] + out[2]["alpha"], [0, 0, delta, 0, 0, 0]):
+            got = out[1]["omega"] + out[2]["alpha"] + out[3]["jerk"]
+            for g, w in zip(got, [0, 0, delta, 0, 0, 0, 0, 0, 0]):
                 self.assertLess(abs(g - w), mpf(10) ** -15)
             # Rotations about one axis commute: the angle is sum lambda_j theta_j, exactly, with
             # the increments the rounded controls hold.
@@ -76,12 +77,12 @@ class HandComputedTest(unittest.TestCase):
             theta = [spline.so3_increment(a, b)[2] for a, b in zip(stored, stored[1:])]
             lam = [
                 [spline.at(spline.deriv_n(list(c), r), Fraction(u)) for c in spline.cumulative(k)]
-                for r in range(3)
+                for r in range(4)
             ]
             angle = mp.atan2(stored[0][3], stored[0][0]) * 2
             angle += sum(spline._mp(lam[0][j]) * theta[j - 1] for j in range(1, k))
             near(out[0]["q"], [mp.cos(angle / 2), 0, 0, mp.sin(angle / 2)])
-            for r, key in ((1, "omega"), (2, "alpha")):
+            for r, key in ((1, "omega"), (2, "alpha"), (3, "jerk")):
                 rate = sum(spline._mp(lam[r][j]) * theta[j - 1] for j in range(1, k))
                 near(out[r][key], [0, 0, rate])
 
@@ -93,6 +94,7 @@ class HandComputedTest(unittest.TestCase):
             near(spline.rn_output(0)(inputs)["p"], [at * Fraction(c) for c in v])
             near(spline.rn_output(1)(inputs)["v"], v)
             near(spline.rn_output(2)(inputs)["a"], [0, 0, 0])
+            near(spline.rn_output(3)(inputs)["j"], [0, 0, 0])
 
     def test_at_the_identity_each_control_moves_the_value_by_its_basis_function(self):
         k, u = 4, 0.25
@@ -210,7 +212,7 @@ class CrossCheckTest(unittest.TestCase):
             spec.check(inputs, bad)
 
     def test_so3(self):
-        for name, key in (("value", "q"), ("vel", "omega"), ("acc", "alpha")):
+        for name, key in (("value", "q"), ("vel", "omega"), ("acc", "alpha"), ("jerk", "jerk")):
             self.planted(f"so3_spline_{name}", self.so3, key, 1)
 
     def test_so3_jacobians(self):
@@ -219,13 +221,14 @@ class CrossCheckTest(unittest.TestCase):
 
     def test_se3(self):
         self.planted("se3_spline_value", self.se3, "x", 2)
-        for name in ("vel", "acc"):
+        for name in ("vel", "acc", "jerk"):
             self.planted(f"se3_spline_{name}", self.se3, "twist", 4)
 
     def test_rn(self):
         for name, key in (("value", "p"), ("vel", "v"), ("acc", "a")):
             self.planted(f"rn_spline_{name}", self.rn, key, 0)
             self.planted(f"rn_spline_{name}_jac", self.rn, "k", 1)
+        self.planted("rn_spline_jerk", self.rn, "j", 0)
 
     def test_gram(self):
         self.planted("rn_spline_gram", {"k": 5.0, "r": 2.0, "inv_h": 1024.0}, "g", 3)
