@@ -20,7 +20,7 @@
 | Shipped subject answers the spline ids (`0114` step 4) | Done (#231): every id at both precisions; at most 9.69 `u` (binary64) and 8.50 `u` (binary32) on the committed tier |
 | basalt-headers oracle (`0116` step 3) | Done (#233): every id at binary64; Jacobians and Gram on the integer-nanosecond records. No resolved domination failure on the committed tier; 28 strata where `helicoid`'s max is above basalt's (at most 2.63×) wait for `--deep` |
 | Bench rows and baseline (`0116` step 4) | Partial: the rows (#229); the first baseline waits for this host's A/A floor on a quiet run |
-| Third derivative as a primal ([`0120`](./decisions/0120-the-spline-owes-a-third-derivative.md)) | Partial: record, `NUMERICS.md` §21, `docs/maths/splines.md` BS.9; the three ids and both seeded defects (`0120` step 2), detected as decision 7 states at both precisions. The kernel and the oracle are owed (steps 3, 4) |
+| Third derivative as a primal ([`0120`](./decisions/0120-the-spline-owes-a-third-derivative.md)) | Partial: record, `NUMERICS.md` §21, `docs/maths/splines.md` BS.9; the three ids and both seeded defects (`0120` step 2), detected as decision 7 states at both precisions; the kernel, twin, shipped subject and `kin3` bench rows (step 3): at most 7.95 `u` (binary64) and 6.29 `u` (binary32) on the committed tier, and every existing id's determinism digest unchanged. The basalt-headers spike is owed (step 4) |
 
 ## 1. What the core already owes
 

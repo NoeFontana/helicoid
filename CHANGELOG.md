@@ -8,6 +8,17 @@ defined by the status tables in `docs/`; they win over this file.
 
 ## [Unreleased]
 
+### Added
+
+- **The spline's third derivative**
+  ([`0120`](docs/decisions/0120-the-spline-owes-a-third-derivative.md)): `Weights<S, K, 3>` with
+  `dddot` (`λ⃛`, `+0` below `K = 4`), and `Kinematics::jerk`, `ω̈` (on Rⁿ `p⃛`), from
+  `Segment::kinematics::<3>`. `JacSegment::kinematics_jacobians::<_, 3>` forms the jerk as a value
+  in the same pass, and its Jacobians are the `D = 2` ones to the bit; there is no jerk Jacobian.
+  One recursion step on what `D = 2` already forms: one `R_j`, one `ad(d_j)` bracket. **API
+  break:** `Weights` and `Kinematics` each gain a public field, so a struct literal of either needs
+  it. Every existing output keeps its bits.
+
 ### Instrument
 
 Not shipped in the crates.

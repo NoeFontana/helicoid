@@ -4,13 +4,14 @@ use helicoid::{Jac, LieGroup, Side, Tangent};
 use helicoid_linalg::Real;
 
 use crate::order::{Order, ValidOrder};
-use crate::segment::{Kinematics, Segment};
+use crate::segment::{jerk_step, Kinematics, Segment};
 use crate::weights::Weights;
 
 /// The Jacobians of a spline's value, velocity and acceleration with respect to each control.
 ///
 /// Row `m` is with respect to control `m`, perturbed on the evaluation's side. A derivative above
-/// the weights' `D` is zero.
+/// the weights' `D` is zero. The jerk has no row: at `D = 3` the evaluation forms it as a value
+/// only, and these rows are the `D = 2` ones to the bit (`0120` decisions 4 and 5).
 #[derive(Clone, Copy, Debug)]
 pub struct ControlJacobians<S: Real, G: LieGroup<S>, const K: usize> {
     /// `∂X/∂δ_m`, the value perturbed on the same side as the controls.
@@ -74,6 +75,9 @@ where
     /// forward pass keeps `R_j`, `ω^(j)`, `ω̇^(j)`, one backward pass carries `T_j` and `C_j`.
     /// `::<Left, _>` is derived from it, `Ad_X J Ad_{X_m⁻¹}` for the value and `J Ad_{X_m⁻¹}`
     /// for the velocity and acceleration, which are tangents with no output side.
+    ///
+    /// At `D = 3` the forward pass also forms the jerk, by `Segment::kinematics`'s operations, and
+    /// no Jacobian of it (`0120`).
     pub fn kinematics_jacobians<Sd: Side, const D: usize>(
         &self,
         w: &Weights<S, K, D>,
@@ -90,7 +94,7 @@ where
         let mut r_acc = [zero; K];
         let mut vel_at = [zero; K];
         let mut x = self.seg.x0;
-        let (mut vel, mut acc) = (zero, zero);
+        let (mut vel, mut acc, mut jerk) = (zero, zero, zero);
         for j in 1..K {
             let a = G::exp(&d[j].scale(w.lambda[j]));
             x = x * a;
@@ -104,8 +108,13 @@ where
                 vel_at[j] = vel;
                 if D >= 2 {
                     r_acc[j] = carried(&acc);
-                    let coriolis = G::ad(&vel).apply(&d[j]).scale(w.dot[j]);
+                    // As `Segment::kinematics`: `β_j` and its scale first (`0120`).
+                    let beta = G::ad(&vel).apply(&d[j]);
+                    let coriolis = beta.scale(w.dot[j]);
                     acc = r_acc[j].add(&d[j].scale(w.ddot[j])).add(&coriolis);
+                    if D >= 3 {
+                        jerk = jerk_step::<S, G, K, D>(&carried(&jerk), &d[j], &beta, &acc, w, j);
+                    }
                 }
             }
         }
@@ -177,6 +186,12 @@ where
                 }
             }
         }
-        (Kinematics { value: x, vel, acc }, jac)
+        let kin = Kinematics {
+            value: x,
+            vel,
+            acc,
+            jerk,
+        };
+        (kin, jac)
     }
 }

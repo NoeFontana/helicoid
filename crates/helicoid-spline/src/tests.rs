@@ -117,10 +117,11 @@ where
     // `u` on a `2^-4` grid over `[-1, 2]`: inside the segment and extrapolated (R6).
     for m in -16..=32 {
         let u = Q::new(m, 16);
-        let w64 = Weights::<f64, K, 2>::at(u.f64(), 4.0);
-        let w32 = Weights::<f32, K, 2>::at(u.f64() as f32, 4.0);
+        let w64 = Weights::<f64, K, 3>::at(u.f64(), 4.0);
+        let w32 = Weights::<f32, K, 3>::at(u.f64() as f32, 4.0);
         for j in 1..K {
             let (mut l, mut ld, mut ldd) = (Q::int(0), Q::int(0), Q::int(0));
+            let mut lddd = Q::int(0);
             for k in 0..K {
                 let c = Q::int(i128::from(Tables::<K>::CUMULATIVE[j][k]));
                 let pow = |e: usize| (0..e).fold(Q::int(1), |p, _| p.mul(u));
@@ -131,15 +132,20 @@ where
                 if k >= 2 {
                     ldd = ldd.add(c.mul(Q::int((k * (k - 1)) as i128)).mul(pow(k - 2)));
                 }
+                if k >= 3 {
+                    let f3 = Q::int((k * (k - 1) * (k - 2)) as i128);
+                    lddd = lddd.add(c.mul(f3).mul(pow(k - 3)));
+                }
             }
             let want = [
                 l.mul(inv_f),
                 ld.mul(inv_f).mul(Q::int(4)),
                 ldd.mul(inv_f).mul(Q::int(16)),
+                lddd.mul(inv_f).mul(Q::int(64)),
             ];
-            let got64 = [w64.lambda[j], w64.dot[j], w64.ddot[j]];
-            let got32 = [w32.lambda[j], w32.dot[j], w32.ddot[j]];
-            for r in 0..3 {
+            let got64 = [w64.lambda[j], w64.dot[j], w64.ddot[j], w64.dddot[j]];
+            let got32 = [w32.lambda[j], w32.dot[j], w32.ddot[j], w32.dddot[j]];
+            for r in 0..4 {
                 // Horner over at most 5 steps on a `|u| <= 2` grid: a few ulps of the row's scale.
                 let e64 = ulps(got64[r], want[r].f64(), f64::EPSILON);
                 let e32 = ulps(f64::from(got32[r]), want[r].f64(), f64::from(f32::EPSILON));
@@ -166,8 +172,45 @@ fn weights_above_d_are_zero() {
     let w = Weights::<f64, 5, 0>::at(0.3, 7.0);
     assert!(w.dot.iter().chain(w.ddot.iter()).all(|x| x.to_bits() == 0));
     let w = Weights::<f64, 5, 1>::at(0.3, 7.0);
-    assert!(w.ddot.iter().all(|x| x.to_bits() == 0));
+    assert!(w
+        .ddot
+        .iter()
+        .chain(w.dddot.iter())
+        .all(|x| x.to_bits() == 0));
     assert_eq!(w.lambda[0].to_bits(), 1.0_f64.to_bits());
+    let w = Weights::<f64, 5, 2>::at(0.3, 7.0);
+    assert!(w.dddot.iter().all(|x| x.to_bits() == 0));
+    // Below K = 4 the third row is not formed: `+0`, even where `inv_h³` overflows (`0120`).
+    let w = Weights::<f64, 3, 3>::at(0.3, 1e200);
+    assert!(w.dddot.iter().all(|x| x.to_bits() == 0));
+    let w = Weights::<f64, 2, 3>::at(0.3, 1e200);
+    assert!(w.dddot.iter().all(|x| x.to_bits() == 0));
+}
+
+fn rows_below_d_agree<const K: usize>()
+where
+    Order<K>: ValidOrder,
+{
+    let bits = |a: &[f64; K]| a.map(f64::to_bits);
+    for m in -16..=32 {
+        let u = f64::from(m) / 16.0;
+        let (w2, w3) = (
+            Weights::<f64, K, 2>::at(u, 3.0),
+            Weights::<f64, K, 3>::at(u, 3.0),
+        );
+        assert_eq!(bits(&w2.lambda), bits(&w3.lambda));
+        assert_eq!(bits(&w2.dot), bits(&w3.dot));
+        assert_eq!(bits(&w2.ddot), bits(&w3.ddot));
+    }
+}
+
+#[test]
+fn weights_below_d_match_bitwise() {
+    rows_below_d_agree::<2>();
+    rows_below_d_agree::<3>();
+    rows_below_d_agree::<4>();
+    rows_below_d_agree::<5>();
+    rows_below_d_agree::<6>();
 }
 
 /// `inv_h`'s domain is a `debug_assert!` (D11): `+∞` passes a bare `0 < inv_h`.
@@ -281,7 +324,7 @@ fn twins<G: LieGroup<f64>, const K: usize>(raw: &[f64], u: f64, inv_h: f64, step
 where
     Order<K>: ValidOrder,
 {
-    let w = Weights::<f64, K, 2>::at(u, inv_h);
+    let w = Weights::<f64, K, 3>::at(u, inv_h);
     let ctrl = window::<f64, G, K>(&taus(raw, G::Tangent::DOF, K, step));
     let seg = Segment::new(&ctrl);
     let fast = seg.kinematics(&w);
@@ -290,6 +333,7 @@ where
     let ev = group_err(&fast.value, &spline_value(&ctrl, &w));
     let evel = tangent_err(&fast.vel, &slow.vel) / inv_h.max(1.0);
     let eacc = tangent_err(&fast.acc, &slow.acc) / (inv_h * inv_h).max(1.0);
+    let ejerk = tangent_err(&fast.jerk, &slow.jerk) / (inv_h * inv_h * inv_h).max(1.0);
     let bits = |g: &G| {
         dense(&g.log())
             .into_iter()
@@ -303,8 +347,8 @@ where
     );
     // The twin associates the product and the sums differently: bounded, not bitwise.
     assert!(
-        ev <= 1e3 && evel <= 1e4 && eacc <= 1e5,
-        "K={K} u={u} inv_h={inv_h}: value {ev} vel {evel} acc {eacc}"
+        ev <= 1e3 && evel <= 1e4 && eacc <= 1e5 && ejerk <= 1e6,
+        "K={K} u={u} inv_h={inv_h}: value {ev} vel {evel} acc {eacc} jerk {ejerk}"
     );
 }
 
@@ -385,6 +429,39 @@ proptest! {
     }
 }
 
+/// `ω̈ = h⁻¹ dω̇/du`: `Dual` `u` through `kinematics::<2>` against `kinematics::<3>` (`0120`).
+fn jerk_by_dual<G: LieGroup<D1>, const K: usize>(raw: &[f64], u: f64, inv_h: f64)
+where
+    Order<K>: ValidOrder,
+{
+    let t = taus(raw, G::Tangent::DOF, K, 0.7);
+    let seg = Segment::<D1, G, K>::new(&dual_window::<G, K>(&t));
+    let (uv, ih) = (D1::variable(u, 0), D1::constant(inv_h));
+    let k2: Kinematics<D1, G> = seg.kinematics(&Weights::<D1, K, 2>::at(uv, ih));
+    let k3: Kinematics<D1, G> = seg.kinematics(&Weights::<D1, K, 3>::at(uv, ih));
+    for ((_, dacc), (j, _)) in lanes(&k2.acc).into_iter().zip(lanes(&k3.jerk)) {
+        let want = dacc * inv_h;
+        let tol = 1e-12 * j.abs().max(1.0) * (inv_h * inv_h * inv_h).max(1.0);
+        assert!((want - j).abs() <= tol, "jerk {want} vs {j}");
+    }
+}
+
+proptest! {
+    #[test]
+    fn jerk_is_the_time_derivative_of_acceleration(
+        raw in prop::collection::vec(-1.0_f64..1.0, 36),
+        u in 0.0_f64..1.0,
+        inv_h in prop::sample::select(std::vec![0.5_f64, 1.0, 4.0]),
+    ) {
+        jerk_by_dual::<SO3<D1>, 4>(&raw, u, inv_h);
+        jerk_by_dual::<SO3<D1>, 5>(&raw, u, inv_h);
+        jerk_by_dual::<SO3<D1>, 6>(&raw, u, inv_h);
+        jerk_by_dual::<SE3<D1>, 5>(&raw, u, inv_h);
+        jerk_by_dual::<Product<SO3<D1>, Rn<D1, 3>>, 6>(&raw, u, inv_h);
+        jerk_by_dual::<SO3<D1>, 3>(&raw, u, inv_h);
+    }
+}
+
 // ---- continuity, products, Rⁿ ------------------------------------------------------------------
 
 fn continuity<G: LieGroup<f64>, const K: usize>(raw: &[f64])
@@ -401,14 +478,17 @@ where
     }
     let a: [G; K] = core::array::from_fn(|i| all[i]);
     let b: [G; K] = core::array::from_fn(|i| all[i + 1]);
-    let ka = Segment::new(&a).kinematics(&Weights::<f64, K, 2>::at(1.0, 2.0));
-    let kb = Segment::new(&b).kinematics(&Weights::<f64, K, 2>::at(0.0, 2.0));
+    let ka = Segment::new(&a).kinematics(&Weights::<f64, K, 3>::at(1.0, 2.0));
+    let kb = Segment::new(&b).kinematics(&Weights::<f64, K, 3>::at(0.0, 2.0));
     assert!(group_err(&ka.value, &kb.value) <= 1e3, "C0 at K={K}");
     if K >= 3 {
         assert!(tangent_err(&ka.vel, &kb.vel) <= 1e4, "C1 at K={K}");
     }
     if K >= 4 {
         assert!(tangent_err(&ka.acc, &kb.acc) <= 1e5, "C2 at K={K}");
+    }
+    if K >= 5 {
+        assert!(tangent_err(&ka.jerk, &kb.jerk) <= 1e6, "C3 at K={K}");
     }
 }
 
@@ -434,7 +514,7 @@ proptest! {
         let r = window::<f64, SO3<f64>, K>(&rot);
         let p = window::<f64, R3<f64>, K>(&pos);
         let both: [Split<f64>; K] = core::array::from_fn(|i| Product::from_parts(r[i], p[i]));
-        let w = Weights::<f64, K, 2>::at(u, 3.0);
+        let w = Weights::<f64, K, 3>::at(u, 3.0);
         let kp = Segment::new(&both).kinematics(&w);
         let kr = Segment::new(&r).kinematics(&w);
         let kt = Segment::new(&p).kinematics(&w);
@@ -445,6 +525,9 @@ proptest! {
         let mut want = dense(&kr.acc);
         want.extend(dense(&kt.acc));
         prop_assert_eq!(bits(dense(&kp.acc)), bits(want));
+        let mut want = dense(&kr.jerk);
+        want.extend(dense(&kt.jerk));
+        prop_assert_eq!(bits(dense(&kp.jerk)), bits(want));
         let (vr, vp) = kp.value.parts();
         prop_assert_eq!(bits(dense(&vr.log())), bits(dense(&kr.value.log())));
         prop_assert_eq!(bits(vp.0 .0.to_vec()), bits(kt.value.0 .0.to_vec()));
@@ -457,7 +540,7 @@ proptest! {
     ) {
         const K: usize = 6;
         let c: [R3<f64>; K] = core::array::from_fn(|i| Rn(Vector([raw[3 * i], raw[3 * i + 1], raw[3 * i + 2]])));
-        let w = Weights::<f64, K, 2>::at(u, 2.0);
+        let w = Weights::<f64, K, 3>::at(u, 2.0);
         let k = Segment::new(&c).kinematics(&w);
         let b = |l: &[f64; K], m: usize| l[m] - if m + 1 < K { l[m + 1] } else { 0.0 };
         for axis in 0..3 {
@@ -467,6 +550,7 @@ proptest! {
             prop_assert!((k.value.0 .0[axis] - sum(&w.lambda)).abs() <= tol);
             prop_assert!((dense(&k.vel)[axis] - sum(&w.dot)).abs() <= 4.0 * tol);
             prop_assert!((dense(&k.acc)[axis] - sum(&w.ddot)).abs() <= 16.0 * tol);
+            prop_assert!((dense(&k.jerk)[axis] - sum(&w.dddot)).abs() <= 64.0 * tol);
         }
     }
 }
@@ -579,6 +663,60 @@ proptest! {
     ) {
         jacobian_rows_follow_d::<SO3<f64>, Right, 4>(&raw, u);
         jacobian_rows_follow_d::<SE3<f64>, Left, 5>(&raw, u);
+    }
+}
+
+/// At `D = 3` a Jacobian evaluation forms `Segment::kinematics::<3>` to the bit and the `D = 2`
+/// Jacobians to the bit (`0120` decision 4); at `D = 2` its kinematics are the segment's too.
+fn jacobians_at_d3<G: LieGroup<f64>, Sd: Side, const K: usize>(raw: &[f64], u: f64, inv_h: f64)
+where
+    Order<K>: ValidOrder,
+{
+    let ctrl = window::<f64, G, K>(&taus(raw, G::Tangent::DOF, K, 0.7));
+    let seg = JacSegment::new(&ctrl);
+    let (w2, w3) = (
+        Weights::<f64, K, 2>::at(u, inv_h),
+        Weights::<f64, K, 3>::at(u, inv_h),
+    );
+    let (k3, j3) = seg.kinematics_jacobians::<Sd, 3>(&w3);
+    let (k2, j2) = seg.kinematics_jacobians::<Sd, 2>(&w2);
+    let tb = |t: &G::Tangent| dense(t).into_iter().map(f64::to_bits).collect::<Vec<_>>();
+    let gb = |g: &G| tb(&g.log());
+    let jb = |j: &G::Jac| {
+        dense_jac(j)
+            .into_iter()
+            .map(f64::to_bits)
+            .collect::<Vec<_>>()
+    };
+    for (k, s) in [
+        (k3, seg.segment().kinematics(&w3)),
+        (k2, seg.segment().kinematics(&w2)),
+    ] {
+        assert_eq!(gb(&k.value), gb(&s.value));
+        assert_eq!(tb(&k.vel), tb(&s.vel));
+        assert_eq!(tb(&k.acc), tb(&s.acc));
+        assert_eq!(tb(&k.jerk), tb(&s.jerk));
+    }
+    assert!(dense(&k2.jerk).iter().all(|x| x.to_bits() == 0));
+    for m in 0..K {
+        assert_eq!(jb(&j3.value[m]), jb(&j2.value[m]));
+        assert_eq!(jb(&j3.vel[m]), jb(&j2.vel[m]));
+        assert_eq!(jb(&j3.acc[m]), jb(&j2.acc[m]));
+    }
+}
+
+proptest! {
+    #[test]
+    fn jacobian_kinematics_match_segment_bitwise_at_d3(
+        raw in prop::collection::vec(-1.0_f64..1.0, 36),
+        u in -0.25_f64..1.25,
+        inv_h in prop::sample::select(std::vec![1e-3_f64, 1.0, 1e3]),
+    ) {
+        jacobians_at_d3::<SO3<f64>, Right, 4>(&raw, u, inv_h);
+        jacobians_at_d3::<SO3<f64>, Left, 6>(&raw, u, inv_h);
+        jacobians_at_d3::<SE3<f64>, Left, 5>(&raw, u, inv_h);
+        jacobians_at_d3::<Split<f64>, Right, 6>(&raw, u, inv_h);
+        jacobians_at_d3::<R3<f64>, Right, 3>(&raw, u, inv_h);
     }
 }
 

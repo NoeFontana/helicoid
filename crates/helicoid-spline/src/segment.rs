@@ -10,9 +10,9 @@ use crate::weights::Weights;
 
 /// The value of a spline and its right-trivialized derivatives at one `u`.
 ///
-/// `vel` is `(X⁻¹ dX/dt)^∨` and `acc` its time derivative: body rate and body angular acceleration
-/// on SO(3), world-frame `ṗ` and `p̈` on Rⁿ, each component on a product. A derivative above the
-/// weights' `D` is zero.
+/// `vel` is `(X⁻¹ dX/dt)^∨`, `acc` its time derivative and `jerk` its second: body rate, body
+/// angular acceleration and its derivative on SO(3), world-frame `ṗ`, `p̈` and `p⃛` on Rⁿ, each
+/// component on a product. A derivative above the weights' `D` is zero.
 #[derive(Clone, Copy, Debug)]
 pub struct Kinematics<S: Real, G: LieGroup<S>> {
     /// `X(u)`.
@@ -21,6 +21,8 @@ pub struct Kinematics<S: Real, G: LieGroup<S>> {
     pub vel: G::Tangent,
     /// `ω̇`, its time derivative.
     pub acc: G::Tangent,
+    /// `ω̈`, its second time derivative (`0120`).
+    pub jerk: G::Tangent,
 }
 
 /// A segment's `x0` and increments `d_j = Log(X_{j-1}⁻¹ X_j)`, formed once and shared by every
@@ -72,24 +74,55 @@ where
     pub fn kinematics<const D: usize>(&self, w: &Weights<S, K, D>) -> Kinematics<S, G> {
         let zero = G::Tangent::zero();
         let mut x = self.x0;
-        let (mut vel, mut acc) = (zero, zero);
+        let (mut vel, mut acc, mut jerk) = (zero, zero, zero);
         for j in 1..K {
             let a = G::exp(&self.d[j].scale(w.lambda[j]));
             x = x * a;
             if D >= 1 {
-                // `ω^(0) = ω̇^(0) = 0`: at `j = 1`, `R_1` would act on zeros, so it is never
-                // formed. The bits are the recursion's up to the sign of a zero.
+                // `ω^(0) = ω̇^(0) = ω̈^(0) = 0`: at `j = 1`, `R_1` would act on zeros, so it is
+                // never formed. The bits are the recursion's up to the sign of a zero.
                 let r = (j > 1).then(|| a.inverse().adjoint());
                 let carried = |x: &G::Tangent| r.as_ref().map_or(*x, |r| r.apply(x));
                 vel = carried(&vel).add(&self.d[j].scale(w.dot[j]));
                 if D >= 2 {
-                    let coriolis = G::ad(&vel).apply(&self.d[j]).scale(w.dot[j]);
+                    // `β_j` and its scale before `R_j ω̇^(j−1)`, the order of `D = 2` before the
+                    // jerk existed: binding `β_j` alone cost the `D = 2` rows 2% (`0120`).
+                    let beta = G::ad(&vel).apply(&self.d[j]);
+                    let coriolis = beta.scale(w.dot[j]);
                     acc = carried(&acc)
                         .add(&self.d[j].scale(w.ddot[j]))
                         .add(&coriolis);
+                    if D >= 3 {
+                        jerk =
+                            jerk_step::<S, G, K, D>(&carried(&jerk), &self.d[j], &beta, &acc, w, j);
+                    }
                 }
             }
         }
-        Kinematics { value: x, vel, acc }
+        Kinematics {
+            value: x,
+            vel,
+            acc,
+            jerk,
+        }
     }
+}
+
+/// `NUMERICS.md` §21's jerk step, `R_j ω̈^(j−1)` already carried: `+ λ⃛ d + λ̈ β + λ̇ ad(d)(λ̇ β − 2ω̇)`
+/// left to right, with `β = ad(ω^(j)) d` and `ω̇ = ω̇^(j)` as the `D = 2` step formed them
+/// (`0120` decision 2).
+#[inline]
+pub(crate) fn jerk_step<S: Real, G: LieGroup<S>, const K: usize, const D: usize>(
+    carried: &G::Tangent,
+    d: &G::Tangent,
+    beta: &G::Tangent,
+    acc: &G::Tangent,
+    w: &Weights<S, K, D>,
+    j: usize,
+) -> G::Tangent {
+    let arg = beta.scale(w.dot[j]).sub(&acc.scale(S::lit(2.0)));
+    carried
+        .add(&d.scale(w.dddot[j]))
+        .add(&beta.scale(w.ddot[j]))
+        .add(&G::ad(d).apply(&arg).scale(w.dot[j]))
 }

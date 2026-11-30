@@ -3,9 +3,9 @@
 //! The caller hands over a window of `K` controls in its own storage, the segment parameter `u` and
 //! `1/h`; it picks the segment from its own time, so nothing here compares a float or owns a time
 //! type (`0114`). [`Segment`] forms the increments once per segment; [`Weights`] the basis at one
-//! `u`; [`Segment::kinematics`] the value, body velocity and body acceleration by Sommer et al.'s
-//! recursion, and [`JacSegment::kinematics_jacobians`] their `O(K)` Jacobians on every control,
-//! either side. One generic recursion serves every group: on a product it runs componentwise, on Rⁿ
+//! `u`; [`Segment::kinematics`] the value, body velocity, body acceleration and (`D = 3`, `0120`)
+//! its derivative by Sommer et al.'s recursion, and [`JacSegment::kinematics_jacobians`] their
+//! `O(K)` Jacobians on every control, either side, to the acceleration. One generic recursion serves every group: on a product it runs componentwise, on Rⁿ
 //! it reduces to the non-cumulative weights.
 //!
 //! Orders `K = 2..=6` ([`ValidOrder`]); every table is exact integers (`0115`).

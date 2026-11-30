@@ -35,7 +35,7 @@ const fn eval(on: On, jac: bool, order: usize) -> SplineId {
 }
 
 impl SplineId {
-    const ALL: [(&'static str, SplineId); 16] = [
+    const ALL: [(&'static str, SplineId); 19] = [
         ("so3_spline_value", eval(On::So3, false, 0)),
         ("so3_spline_vel", eval(On::So3, false, 1)),
         ("so3_spline_acc", eval(On::So3, false, 2)),
@@ -51,6 +51,9 @@ impl SplineId {
         ("se3_spline_value", eval(On::Se3, false, 0)),
         ("se3_spline_vel", eval(On::Se3, false, 1)),
         ("se3_spline_acc", eval(On::Se3, false, 2)),
+        ("so3_spline_jerk", eval(On::So3, false, 3)),
+        ("rn_spline_jerk", eval(On::Rn, false, 3)),
+        ("se3_spline_jerk", eval(On::Se3, false, 3)),
         ("rn_spline_gram", SplineId::Gram),
     ];
 
@@ -78,8 +81,8 @@ impl SplineId {
 
 /// The fields a group's outputs are written under, and its Jacobian's entries.
 trait Answered<S: Real + Into<f64>>: LieGroup<S> {
-    /// `ω`'s and `ω̇`'s fields.
-    const TANGENT: [&'static str; 2];
+    /// `ω`'s, `ω̇`'s and `ω̈`'s fields.
+    const TANGENT: [&'static str; 3];
     /// The Jacobian's field.
     const JAC: &'static str;
     fn value_out(&self) -> Vec<(&'static str, Vec<f64>)>;
@@ -96,7 +99,7 @@ fn dense_jac<S: Real, G: LieGroup<S>>(j: &G::Jac) -> Vec<S> {
 }
 
 impl<S: Real + Into<f64>> Answered<S> for SO3<S> {
-    const TANGENT: [&'static str; 2] = ["omega", "alpha"];
+    const TANGENT: [&'static str; 3] = ["omega", "alpha", "jerk"];
     const JAC: &'static str = "jac";
     fn value_out(&self) -> Vec<(&'static str, Vec<f64>)> {
         vec![("q", quat_of(self))]
@@ -107,7 +110,7 @@ impl<S: Real + Into<f64>> Answered<S> for SO3<S> {
 }
 
 impl<S: Real + Into<f64>> Answered<S> for Rn<S, 3> {
-    const TANGENT: [&'static str; 2] = ["v", "a"];
+    const TANGENT: [&'static str; 3] = ["v", "a", "j"];
     const JAC: &'static str = "k";
     fn value_out(&self) -> Vec<(&'static str, Vec<f64>)> {
         vec![("p", self.0 .0.map(Into::into).to_vec())]
@@ -119,7 +122,7 @@ impl<S: Real + Into<f64>> Answered<S> for Rn<S, 3> {
 }
 
 impl<S: Real + Into<f64>> Answered<S> for SE3<S> {
-    const TANGENT: [&'static str; 2] = ["twist", "twist"];
+    const TANGENT: [&'static str; 3] = ["twist", "twist", "twist"];
     const JAC: &'static str = "jac";
     fn value_out(&self) -> Vec<(&'static str, Vec<f64>)> {
         let (r, t) = self.parts();
@@ -161,6 +164,8 @@ where
         0 => at::<S, G, K, 0>(x, u, inv_h, jac),
         1 => at::<S, G, K, 1>(x, u, inv_h, jac),
         2 => at::<S, G, K, 2>(x, u, inv_h, jac),
+        // No Jacobian id at `D = 3` (`0120` decision 5).
+        3 if !jac => at::<S, G, K, 3>(x, u, inv_h, jac),
         _ => return None,
     })
 }
@@ -189,7 +194,8 @@ where
     match D {
         0 => k.value.value_out(),
         1 => vec![(G::TANGENT[0], scaled(dense(&k.vel, G::DOF), 1, inv_h))],
-        _ => vec![(G::TANGENT[1], scaled(dense(&k.acc, G::DOF), 2, inv_h))],
+        2 => vec![(G::TANGENT[1], scaled(dense(&k.acc, G::DOF), 2, inv_h))],
+        _ => vec![(G::TANGENT[2], scaled(dense(&k.jerk, G::DOF), 3, inv_h))],
     }
 }
 
@@ -303,8 +309,7 @@ mod tests {
         let dir = corpus_dir()?;
         let manifest = corpus::manifest(&dir)?;
         let mut n = 0;
-        // `0120`'s jerk ids wait for the crate's `D = 3` (`0120` step 3).
-        for id in IDS.into_iter().filter(|id| !id.ends_with("_jerk")) {
+        for id in IDS {
             assert!(
                 SplineId::of_fn(id).is_some() && Helicoid.supports(id),
                 "{id}"
@@ -345,8 +350,8 @@ mod tests {
                 }
             }
         }
-        // The committed tier: 855 binary64 records and their 855 `@f32` twins.
-        assert_eq!(n, 1710);
+        // The committed tier: 1023 binary64 records and their 1023 `@f32` twins.
+        assert_eq!(n, 2046);
         Ok(())
     }
 }
