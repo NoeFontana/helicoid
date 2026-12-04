@@ -2,7 +2,9 @@ import dataclasses
 import json
 import tempfile
 import unittest
+from collections import Counter
 from pathlib import Path
+from unittest import mock
 
 from gen import corpus, fmt, manifest, memo
 from gen.memo import GEN
@@ -103,6 +105,43 @@ class MemoTest(unittest.TestCase):
         corpus._registered(*TASK, self.cache)
         _, how = corpus._registered(*TASK, dataclasses.replace(self.cache, audit=1.0))
         self.assertEqual(how, "audited")
+
+
+class ShardTest(unittest.TestCase):
+    """docs/decisions/0121: shards partition a run, and a replay of their entries is the run."""
+
+    def test_every_task_is_in_exactly_one_shard(self):
+        todo = corpus.tasks(specials=True)
+        for count in (1, 2, 3, 4, 7):
+            shards = [corpus.shard_of(t, count) for t in todo]
+            self.assertTrue(all(0 <= i < count for i in shards), count)
+            self.assertEqual(shards, [corpus.shard_of(t, count) for t in todo], count)
+        sizes = Counter(corpus.shard_of(t, 4) for t in todo)
+        self.assertEqual(len(sizes), 4)
+        self.assertLess(max(sizes.values()) / min(sizes.values()), 1.2)
+
+    def test_a_replay_of_every_shard_is_the_run(self):
+        spec = FUNCTIONS[TASK[0]]
+        tiny = {TASK[0]: dataclasses.replace(spec, strata=spec.strata[:5])}
+        with (
+            mock.patch.object(corpus, "FUNCTIONS", tiny),
+            mock.patch.dict(corpus.SPECIAL, clear=True),
+            tempfile.TemporaryDirectory() as d,
+        ):
+            want = corpus.build_all(jobs=1)
+            merged, stats = Path(d) / "merged", Counter()
+            for i in range(3):
+                cache = memo.Memo(str(Path(d) / f"shard{i}"), replay=False)
+                corpus.fill_shard(cache, i, 3, merged, jobs=1, stats=stats)
+            self.assertEqual(stats["fresh"], 5)
+            self.assertEqual(len(list(merged.glob("*.json"))), 5)
+            replay = Counter()
+            self.assertEqual(corpus.build_all(1, memo.Memo(str(merged)), stats=replay), want)
+            self.assertEqual(replay, Counter(hit=5))
+
+    def test_a_shard_index_out_of_range_is_refused(self):
+        with tempfile.TemporaryDirectory() as d, self.assertRaises(ValueError):
+            corpus.fill_shard(memo.Memo(d), 3, 3, Path(d) / "out")
 
 
 class DescribeTest(unittest.TestCase):

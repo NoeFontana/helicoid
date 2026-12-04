@@ -347,15 +347,20 @@ corpus-key:
     @cd conformance/generate && uv run --frozen --quiet python -m gen key --corpus ../corpus
 
 # Regenerate into a temporary directory and compare with the committed corpus byte for byte: any
-# differing, extra or missing file fails. Unchanged tasks replay from the memo and 2% of the
+# differing, extra or missing file fails. Unchanged tasks replay from the memo and `audit` of the
 # replays run again and must agree; `just corpus-regen fresh` runs every task.
-corpus-regen mode="memo":
+corpus-regen mode="memo" audit="0.02":
     #!/usr/bin/env bash
     set -euo pipefail
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    (cd conformance/generate && uv run --frozen python -m gen all --out "$tmp" --memo .memo {{ if mode == "fresh" { "--fresh" } else if mode == "memo" { "" } else { error("mode is `memo` or `fresh`, not `" + mode + "`") } }})
+    (cd conformance/generate && uv run --frozen python -m gen all --out "$tmp" --memo .memo --audit '{{audit}}' {{ if mode == "fresh" { "--fresh" } else if mode == "memo" { "" } else { error("mode is `memo` or `fresh`, not `" + mode + "`") } }})
     diff -rq "$tmp" conformance/corpus
+
+# Shard `index` of `count` of `corpus-regen`'s tasks, run through the memo (`fresh` runs every one),
+# its entries copied to `export`: CI's shards, which `corpus-regen memo 0` then replays (`0121`).
+corpus-shard index count export mode="memo":
+    cd conformance/generate && uv run --frozen python -m gen shard --memo .memo --index '{{index}}' --count '{{count}}' --export '{{absolute_path(export)}}' {{ if mode == "fresh" { "--fresh" } else if mode == "memo" { "" } else { error("mode is `memo` or `fresh`, not `" + mode + "`") } }}
 
 # `corpus-verify`, `corpus-regen`, then the generator's own tests; `just corpus-check fresh` runs
 # every task.

@@ -716,7 +716,7 @@
       "sha256": "34aa34c2c883c0f06633d345c4b23d036bd14ccf93fe40d5e9e86556728c4048"
     }
   },
-  "generator": "sha256:09140153ae6ca386e63b8d298983625c51278adced8cec4c3e684f17dd124d38",
+  "generator": "sha256:f3e17fb295fddc39a53d16ba113eee2ff9964cd09db7907b03f4380e91f4c92a",
   "mpmath": "1.4.1",
   "python": "3.12",
   "recheck": {

@@ -224,13 +224,17 @@ jobs:
       - run: just oracle-nalgebra
       - run: just envelope --check
 
-  # The committed corpus must regenerate byte-identically from the pinned generator (`0108`). A pull
-  # request skips the regeneration where a full check passed for the same generator, interpreter
-  # and manifest, and otherwise replays unchanged tasks from the memo `main` last filled.
-  corpus-check:
-    name: corpus-check
+  # `0108`'s check, one shard per matrix entry (`0121`). A pull request skips it where a full check
+  # passed for the same generator, interpreter and manifest; otherwise each shard runs its share of
+  # the tasks, replaying unchanged ones from the memo `main` last filled. `main` runs every task.
+  corpus-shard:
+    name: corpus-shard (${{ matrix.shard }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
@@ -240,7 +244,6 @@ jobs:
       - run: just corpus-verify
       - id: key
         run: echo "key=$(just corpus-key)" >> "$GITHUB_OUTPUT"
-      # A fresh run on `main` already proved this generator, interpreter and manifest.
       - id: verified
         if: github.event_name == 'pull_request'
         uses: actions/cache/restore@v6
@@ -255,8 +258,51 @@ jobs:
           key: corpus-memo-${{ runner.os }}-${{ github.run_id }}
           restore-keys: corpus-memo-${{ runner.os }}-
       - if: steps.verified.outputs.cache-hit != 'true'
-        run: just corpus-regen ${{ github.event_name == 'pull_request' && 'memo' || 'fresh' }}
-      # Only a run of every task proves the key and fills the memo; a pull request's replay does not.
+        run: >-
+          just corpus-shard ${{ matrix.shard }} ${{ strategy.job-total }} shard
+          ${{ github.event_name == 'pull_request' && 'memo' || 'fresh' }}
+      - if: steps.verified.outputs.cache-hit != 'true'
+        uses: actions/upload-artifact@v7
+        with:
+          name: corpus-memo-${{ matrix.shard }}
+          path: shard
+          if-no-files-found: error
+          retention-days: 1
+
+  # The join: every shard's entries replayed, no audit (the shards ran it), and the corpus compared
+  # byte for byte. Only `main`'s run, whose shards ran every task, proves the key and fills the memo.
+  corpus-check:
+    name: corpus-check
+    needs: corpus-shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: every shard succeeded
+        run: test "${{ needs.corpus-shard.result }}" = success
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.3.3
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: just
+      - run: just corpus-verify
+      - id: key
+        run: echo "key=$(just corpus-key)" >> "$GITHUB_OUTPUT"
+      - id: verified
+        if: github.event_name == 'pull_request'
+        uses: actions/cache/restore@v6
+        with:
+          path: .corpus-verified
+          key: corpus-verified-${{ steps.key.outputs.key }}
+          lookup-only: true
+      - if: steps.verified.outputs.cache-hit != 'true'
+        uses: actions/download-artifact@v8
+        with:
+          pattern: corpus-memo-*
+          path: conformance/generate/.memo
+          merge-multiple: true
+      - if: steps.verified.outputs.cache-hit != 'true'
+        run: just corpus-regen memo 0
       - if: github.event_name != 'pull_request'
         run: echo "${{ steps.key.outputs.key }}" > .corpus-verified
       - if: github.event_name != 'pull_request'

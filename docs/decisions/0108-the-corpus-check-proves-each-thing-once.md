@@ -4,6 +4,9 @@
 **Owner:** @NoeFontana
 **Implementation:** #208: `gen verify`, `gen key`, `gen/memo.py`, `tests/parallel.py`, the `corpus-check` and `corpus-test` CI jobs, `corpus-nightly.yml`.
 
+> **Amended by [`0121`](./0121-the-corpus-check-runs-in-shards.md), 2026-12-04.** `main`'s run of every
+> task, and a pull request's replay, run in six shards and a join; the nightly run stays one runner.
+
 ## Context
 
 `just corpus-check` regenerates the whole mpmath corpus, 106 546 records over 89 ids, into a

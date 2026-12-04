@@ -32,6 +32,24 @@ def main(argv: list[str] | None = None) -> int:
         default=0.02,
         help="with --memo, the share of hits run again and compared (default 0.02)",
     )
+    shard = sub.add_parser(
+        "shard",
+        help="run one shard of the tasks through a memo and export their entries (docs/decisions/0121)",
+    )
+    shard.add_argument("--memo", type=Path, required=True)
+    shard.add_argument("--index", type=int, required=True, help="this shard, from 0")
+    shard.add_argument("--count", type=int, required=True, help="how many shards the run has")
+    shard.add_argument(
+        "--export", type=Path, required=True, help="where the shard's entries are copied"
+    )
+    shard.add_argument("--jobs", type=int, help="worker processes (default: every core)")
+    shard.add_argument("--fresh", action="store_true", help="run every task, replaying none")
+    shard.add_argument(
+        "--audit",
+        type=float,
+        default=0.02,
+        help="the share of hits run again and compared (default 0.02)",
+    )
     verify = sub.add_parser(
         "verify", help="a corpus's manifest names this generator and every file's hash"
     )
@@ -64,18 +82,30 @@ def main(argv: list[str] | None = None) -> int:
         print(f"corpus-verify: {args.corpus} is what its manifest says, for this generator")
     elif args.command == "key":
         print(manifest.check_key(args.corpus))
+    elif args.command == "shard":
+        cache, stats = _memo(args), Counter()
+        n = corpus.fill_shard(cache, args.index, args.count, args.export, args.jobs, stats)
+        print(f"shard {args.index} of {args.count}: {n} tasks")
+        _report(stats)
     else:
-        cache = None
-        if args.memo is not None:
-            seed = os.environ.get("GITHUB_RUN_ID") or os.urandom(8).hex()
-            cache = memo.Memo(str(args.memo.resolve()), args.audit, seed, replay=not args.fresh)
-            memo.begin(cache)
-        stats: Counter = Counter()
+        cache = _memo(args) if args.memo is not None else None
+        stats = Counter()
         for name, built in corpus.write(args.out, args.jobs, cache, stats).items():
             print(f"{name}: {built.records} records, {built.checked} {CHECKED[built.kind]}")
         if cache is not None:
-            print(
-                f"memo: {stats['hit']} tasks replayed, {stats['audited']} replayed and run again, "
-                f"{stats['fresh']} run"
-            )
+            _report(stats)
     return 0
+
+
+def _memo(args: argparse.Namespace) -> memo.Memo:
+    seed = os.environ.get("GITHUB_RUN_ID") or os.urandom(8).hex()
+    cache = memo.Memo(str(args.memo.resolve()), args.audit, seed, replay=not args.fresh)
+    memo.begin(cache)
+    return cache
+
+
+def _report(stats: Counter) -> None:
+    print(
+        f"memo: {stats['hit']} tasks replayed, {stats['audited']} replayed and run again, "
+        f"{stats['fresh']} run"
+    )

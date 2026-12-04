@@ -1,6 +1,6 @@
-# The corpus regenerates byte for byte with every task run and no cache, nightly (`0108`): the
-# ground truth the per-PR skip and memo stand on, caught up with runner and interpreter updates
-# even when nothing merges.
+# The corpus regenerates byte for byte with every task run and no cache, nightly (`0108`), on one
+# runner and unsharded (`0121`): the ground truth the per-PR skip, the memo and `ci.yml`'s shards
+# stand on, caught up with runner and interpreter updates even when nothing merges.
 name: corpus nightly
 
 on:
@@ -15,7 +15,7 @@ jobs:
   corpus-check-fresh:
     name: corpus-check (fresh)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3

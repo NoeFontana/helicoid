@@ -192,7 +192,8 @@ def _hash(path: Path) -> str:
 # --- the memo -----------------------------------------------------------------------------------
 
 
-def _entry(memo: Memo, task: tuple[str, str]) -> Path:
+def entry(memo: Memo, task: tuple[str, str]) -> Path:
+    """Where `task`'s entry lives, whether or not it exists yet."""
     name = hashlib.sha256("\0".join(task).encode()).hexdigest()[:32]
     return Path(memo.root) / f"{name}.json"
 
@@ -235,18 +236,18 @@ def run(memo: Memo | None, task: tuple[str, str], spec: Any, compute: Callable[[
         ).hexdigest()
     except TypeError:
         return compute(), "fresh"
-    path = _entry(memo, task)
+    path = entry(memo, task)
     try:
-        entry = read_entry(path)
+        stored = read_entry(path)
     except (OSError, ValueError, EOFError):
-        entry = None
-    if memo.replay and entry is not None and entry["key"] == key:
-        deps = entry["deps"]
+        stored = None
+    if memo.replay and stored is not None and stored["key"] == key:
+        deps = stored["deps"]
         if all((GEN / rel).is_file() and _hash(GEN / rel) == h for rel, h in deps.items()):
             if not _audited(memo, key):
-                return entry["value"], "hit"
+                return stored["value"], "hit"
             value, deps = _watched(compute)
-            if json.dumps(value, sort_keys=True) != json.dumps(entry["value"], sort_keys=True):
+            if json.dumps(value, sort_keys=True) != json.dumps(stored["value"], sort_keys=True):
                 # The entry stays as the evidence, and the memo is closed until a fresh run.
                 (Path(memo.root) / STALE).write_text(f"{task}\n")
                 raise MemoError(
