@@ -20,6 +20,7 @@
 | Shipped subject answers the spline ids (`0114` step 4) | Done (#231): every id at both precisions; at most 9.69 `u` (binary64) and 8.50 `u` (binary32) on the committed tier |
 | basalt-headers oracle (`0116` step 3) | Done (#233): every id at binary64; Jacobians and Gram on the integer-nanosecond records. No resolved domination failure on the committed tier; 28 strata where `helicoid`'s max is above basalt's (at most 2.63×) wait for `--deep` |
 | Bench rows and baseline (`0116` step 4) | Partial: the rows (#229); the first baseline waits for this host's A/A floor on a quiet run |
+| Third derivative as a primal ([`0120`](./decisions/0120-the-spline-owes-a-third-derivative.md)) | Ready: record, `NUMERICS.md` §21 and `docs/maths/splines.md` BS.9; the ids, the kernel and the oracle are owed (`0120` steps 2–4) |
 
 ## 1. What the core already owes
 
@@ -35,12 +36,14 @@ No spline-shaped hook is added to the core.
   (`0115`);
 - generic over `LieGroup`, so that SE(3) and `Product<SO3, R3>` share one implementation;
 - value, body velocity and body acceleration by Sommer et al.'s recursions, with `O(K)` control
-  Jacobians on either side.
+  Jacobians on either side;
+- the third derivative (`ω̈`, `p⃛`) as a primal value, with no control Jacobian
+  ([`0120`](./decisions/0120-the-spline-owes-a-third-derivative.md)).
 
 Verification is `0116`'s: the corpus ids, mpmath references, basalt-headers, seeded defects and bench
 rows.
 
 ## 3. Design questions
 
-All six are answered in `0113` decision 2. Non-uniform knots, third derivatives and
-Gaussian-process priors stay gated by `0011`, each until a consumer asks.
+All six are answered in `0113` decision 2. Third derivatives are answered by `0120`.
+Non-uniform knots and Gaussian-process priors stay gated by `0011`, each until a consumer asks.

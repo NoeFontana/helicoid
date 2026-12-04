@@ -64,9 +64,27 @@ so $\int\lVert p^{(r)}\rVert^2dt = h^{1-2r}\sum_{s,t}c_s^\top c_t\int_0^1 b_s^{(
 integral of $u^{p-r}u^{q-r}$ is $1/(p+q-2r+1)$. A constant window, $c_s = c$, has zero
 derivatives, so every row sums to zero for $r \ge 1$.
 
+**BS.9 (jerk).** Differentiate BS.4. The derivative of $R_j$ is again $-\dot\lambda_j\,\mathrm{ad}_{d_j}R_j$,
+so with $\beta_j = \mathrm{ad}(\omega^{(j)})d_j$,
+$\ddot\omega^{(j)} = R_j\ddot\omega^{(j-1)} - \dot\lambda_j\,\mathrm{ad}_{d_j}R_j\dot\omega^{(j-1)} + \dddot\lambda_j d_j + \ddot\lambda_j \beta_j + \dot\lambda_j\,\mathrm{ad}(\dot\omega^{(j)})d_j$,
+the last term because $\beta_j$ is linear in $\omega^{(j)}$ and $d_j$ is constant. Substitute
+$R_j\dot\omega^{(j-1)} = \dot\omega^{(j)} - \ddot\lambda_j d_j - \dot\lambda_j \beta_j$ from BS.4, and use
+$\mathrm{ad}_{d_j}d_j = 0$ and $\mathrm{ad}_{\dot\omega}\,d = -\mathrm{ad}_{d}\,\dot\omega$:
+$$\ddot\omega^{(j)} = R_j\ddot\omega^{(j-1)} + \dddot\lambda_j d_j + \ddot\lambda_j \beta_j + \dot\lambda_j\,\mathrm{ad}(d_j)\big(\dot\lambda_j\beta_j - 2\,\dot\omega^{(j)}\big).$$
+The two $\dot\lambda_j$ terms share one bracket with $d_j$, and $\beta_j$ is BS.4's, so the step costs
+one $R_j$ and one bracket more.
+On one increment $\omega^{(1)}$ and $\dot\omega^{(1)}$ are multiples of $d_1$, every bracket vanishes,
+and $\ddot\omega = \dddot\lambda_1 d_1$, as on a one-parameter subgroup. The recursion holds for any
+smooth $\lambda_j$, not only the B-spline weights. At $K < 4$, $\dddot\lambda_j = 0$ but the brackets
+remain, so the jerk is not zero.
+
 **Checked.** Every formula of §21 against central differences at 50 digits, on SO(3) and SE(3), at
 $K = 6$, $u = 0.37$, $h = 1/4$, with random windows of relative angle up to about 1.5 and both
 sides. The worst Jacobian entry differs by $2 \times 10^{-25}$. The worst velocity or acceleration
 component differs by $8 \times 10^{-23}$, which is the finite differences' own truncation. The Gram
 check values are exact rationals. The corpus ids of
 [`0116`](../decisions/0116-the-spline-is-measured-before-it-ships.md) are the committed check.
+BS.9 against `mp.diff` of $X^{-1}\dot X$ at 50 digits (mpmath 1.4.1), on SO(3) and SE(3) in
+matrix form, at $K = 4$ and $6$, with random quintic weights: the worst component differs by
+$5.1 \times 10^{-50}$ against a largest component of 22
+([`0120`](../decisions/0120-the-spline-owes-a-third-derivative.md)).

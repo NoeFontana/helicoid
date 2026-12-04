@@ -982,18 +982,23 @@ and right-trivialized. Derivations: [`maths/splines.md`](./maths/splines.md).
   $n_{s,k} = C(K-1, k)\sum_{l=s}^{K-1}(-1)^{l-s}\,C(K, l-s)\,(K-1-l)^{K-1-k}$ is an integer, and the
   non-cumulative basis is $b_s(u) = \sum_k n_{s,k}u^k / (K-1)!$. The cumulative numerators are
   $\tilde n_{j,k} = \sum_{s=j}^{K-1} n_{s,k}$. Every $\lvert n\rvert$, $\lvert\tilde n\rvert$,
-  $k\lvert\tilde n_{j,k}\rvert$ and $k(k-1)\lvert\tilde n_{j,k}\rvert$ for $K \le 6$ is below $2^{24}$,
+  $k\lvert\tilde n_{j,k}\rvert$, $k(k-1)\lvert\tilde n_{j,k}\rvert$ and $k(k-1)(k-2)\lvert\tilde n_{j,k}\rvert$
+  for $K \le 6$ is below $2^{24}$,
   and a `const` assertion keeps it so.
 - **Weights.** For $j \ge 1$:
   - $\lambda_j = H_j / (K-1)!$ with $H_j$ Horner on $\tilde n_{j,K-1}, \dots, \tilde n_{j,0}$ at $u$;
   - $\dot\lambda_j = h^{-1}\,(\dot H_j/(K-1)!)$, with $\dot H_j$ Horner on $k\,\tilde n_{j,k}$,
     $k \ge 1$;
   - $\ddot\lambda_j = (h^{-1}h^{-1})\,(\ddot H_j/(K-1)!)$, with $\ddot H_j$ Horner on
-    $k(k-1)\,\tilde n_{j,k}$, $k \ge 2$.
+    $k(k-1)\,\tilde n_{j,k}$, $k \ge 2$;
+  - $\dddot\lambda_j = (h^{-1}h^{-1}h^{-1})\,(\dddot H_j/(K-1)!)$, with $\dddot H_j$ Horner on
+    $k(k-1)(k-2)\,\tilde n_{j,k}$, $k \ge 3$; for $K < 4$ it is not formed and reads $+0$
+    ([`0120`](./decisions/0120-the-spline-owes-a-third-derivative.md)).
 
   Each coefficient is `S::lit` of an integer, the division is one correctly rounded operation, and
-  the $h^{-1}$ product is formed last. $\lambda_0 = 1$ and $\dot\lambda_0 = \ddot\lambda_0 = 0$. A
-  weight above the requested derivative order $D$ is not formed and reads 0.
+  the $h^{-1}$ product is formed last. $\lambda_0 = 1$ and $\dot\lambda_0 = \ddot\lambda_0 = \dddot\lambda_0 = 0$.
+  A weight above the requested derivative order $D \le 3$ is not formed and reads 0. The rows below
+  $D$ are the same operations at every $D$.
 - **Increments** (per segment). $d_j = \mathrm{Log}(X_{j-1}^{-1}X_j)$ for $j = 1, \dots, K-1$, with
   `rminus`'s body. A Jacobian segment also holds $J_r^{-1}(d_j)$ and $J_l^{-1}(d_j)$, through the
   group's own `jr_inv` and `jl_inv`.
@@ -1005,13 +1010,20 @@ and right-trivialized. Derivations: [`maths/splines.md`](./maths/splines.md).
   \dot\omega^{(j)} = R_j\,\dot\omega^{(j-1)} + \ddot\lambda_j\,d_j + \dot\lambda_j\,\mathrm{ad}\big(\omega^{(j)}\big)\,d_j,$$
   and $\omega = \omega^{(K-1)}$, $\dot\omega = \dot\omega^{(K-1)}$: the right-trivialized
   $(X^{-1}\dot X)^\vee$ and its time derivative. The last term uses $\mathrm{ad}(d_j)\,d_j = 0$.
+- **Jerk** ([`0120`](./decisions/0120-the-spline-owes-a-third-derivative.md)). With
+  $\beta_j = \mathrm{ad}(\omega^{(j)})\,d_j$ and $\ddot\omega^{(0)} = 0$:
+  $$\ddot\omega^{(j)} = R_j\,\ddot\omega^{(j-1)} + \dddot\lambda_j\,d_j + \ddot\lambda_j\,\beta_j + \dot\lambda_j\,\mathrm{ad}(d_j)\big(\dot\lambda_j\,\beta_j - 2\,\dot\omega^{(j)}\big),$$
+  and $\ddot\omega = \ddot\omega^{(K-1)}$. $\beta_j$ is formed once, unscaled, and
+  $\dot\omega^{(j)}$'s last term is $\beta_j$ scaled by $\dot\lambda_j$. The right-hand side is
+  evaluated left to right, the argument of $\mathrm{ad}(d_j)$ first. A Jacobian evaluation at
+  $D = 3$ forms $\ddot\omega$ by the same operations and no Jacobian of it.
 
-  | Group | $\omega$, $\dot\omega$ |
-  |---|---|
-  | SO(3) | body rate $\omega_B$, body angular acceleration $\alpha_B$ |
-  | $\mathbb R^n$ ($R_j = I$, $\mathrm{ad} = 0$) | $\dot p = \sum_j\dot\lambda_j d_j$, $\ddot p = \sum_j\ddot\lambda_j d_j$, world frame |
-  | `Product<SO3, R3>` | componentwise: $(\omega_B, \dot p_W)$ and $(\alpha_B, \ddot p_W)$ |
-  | SE(3) | the body twist and its derivative; $\ddot p_W = R(\dot v + \omega \times v)$ downstream |
+  | Group | $\omega$, $\dot\omega$ | $\ddot\omega$ |
+  |---|---|---|
+  | SO(3) | body rate $\omega_B$, body angular acceleration $\alpha_B$ | $\dot\alpha_B$ |
+  | $\mathbb R^n$ ($R_j = I$, $\mathrm{ad} = 0$) | $\dot p = \sum_j\dot\lambda_j d_j$, $\ddot p = \sum_j\ddot\lambda_j d_j$, world frame | $\dddot p = \sum_j\dddot\lambda_j d_j$ |
+  | `Product<SO3, R3>` | componentwise: $(\omega_B, \dot p_W)$ and $(\alpha_B, \ddot p_W)$ | $(\dot\alpha_B, \dddot p_W)$ |
+  | SE(3) | the body twist and its derivative; $\ddot p_W = R(\dot v + \omega \times v)$ downstream | the body twist's second derivative |
 - **Jacobians, right** (`::<Right>`). Every control is perturbed as $X_m\,\mathrm{Exp}(\delta_m)$ and
   the value as $X\,\mathrm{Exp}(\epsilon)$; $\omega$ and $\dot\omega$ are tangents with no output side.
   - *Increments:* $\partial d_j/\partial\delta_j = J_r^{-1}(d_j)$ and
@@ -1048,7 +1060,7 @@ and right-trivialized. Derivations: [`maths/splines.md`](./maths/splines.md).
   finite and positive (`debug_assert!`). $d_j$ inherits `Log`'s domain: as the relative rotation of
   $X_{j-1}$ and $X_j$ approaches $\pi$, $d_j$ follows §3.2 and §12. $X$ is $C^{K-2}$ across a knot:
   segment $i$ at $u = 1$ and segment $i + 1$ at $u = 0$ agree in value and in derivatives up to
-  order $\min(K - 2, 2)$.
+  order $\min(K - 2, 3)$.
 
 ## 22. The 3×3 RQ and LQ factorizations
 
