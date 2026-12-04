@@ -56,6 +56,9 @@ its time comes to matter". It now matters.
 4. **The nightly job stays one runner, unsharded and with no cache**, with a 120-minute timeout. It
    is the ground truth for the memo and for the shards, and it is the run `just corpus-check
    fresh` makes locally.
+5. **The nightly job runs only for a corpus key it has not proven.** After a run it saves its own
+   marker, `corpus-nightly-<key>`, beside `corpus-verified-<key>`. Where the marker exists, the
+   job stops after `corpus-key`. `workflow_dispatch` takes `force` to run anyway.
 
 ## Rationale
 
@@ -81,6 +84,12 @@ its time comes to matter". It now matters.
 - **Not taken: cheaper references or checks.** The cross-checks are what the corpus's trust rests
   on (`0108`, *Not taken*). A faster reference is a numerics change: it owes its own record, and
   it must leave every byte unchanged.
+- **The key, not the commits, says what changed.** A fresh run's bytes are a function of
+  `corpus-key`'s inputs: the generator's files (with `uv.lock`, so mpmath), the exact interpreter
+  build, the machine and the manifest. A commit that touches none of them proves nothing new; a
+  runner update that moves the interpreter changes no commit, and it is the drift the nightly run
+  exists to catch. Its own marker keeps it independent of `main`'s sharded proof. An evicted
+  marker (unread for 7 days, or the 10 GB cap) means one more run, never a skip.
 - **Not taken: larger runners.** They cost money, which is the owner's call. With shards, the
   standard runners are enough.
 
@@ -89,6 +98,7 @@ its time comes to matter". It now matters.
 - A run has six more jobs. Each uploads its entries as an artifact for one day: about 33 MB in
   all, gzip, so a run's artifacts are about the memo's size.
 - `corpus-check` keeps its name and stays not required. It now starts when the last shard ends.
+- A night with no new corpus key costs a minute of setup, not a 45-minute run.
 - An edit to `gen/corpus.py` or `gen/memo.py` re-runs every task once (`0108`); this record's PR
   is one, and its CI is the first sharded run of every task.
 
