@@ -8,6 +8,10 @@ defined by the status tables in `docs/`; they win over this file.
 
 ## [Unreleased]
 
+## [0.0.14] - 2026-12-04
+
+The spline jerk release. `helicoid-spline` evaluates the third derivative, `ω̈` (on Rⁿ `p⃛`), as a value in the same pass as the velocity and acceleration, with no jerk Jacobian (`0120`). **API break:** `Weights` and `Kinematics` each gain a public field. Every existing output keeps its bits, except one `NaN` that becomes `+0` (below).
+
 ### Added
 
 - **The spline's third derivative**
@@ -17,7 +21,13 @@ defined by the status tables in `docs/`; they win over this file.
   in the same pass, and its Jacobians are the `D = 2` ones to the bit; there is no jerk Jacobian.
   One recursion step on what `D = 2` already forms: one `R_j`, one `ad(d_j)` bracket. **API
   break:** `Weights` and `Kinematics` each gain a public field, so a struct literal of either needs
-  it. Every existing output keeps its bits.
+  it. Every existing output keeps its bits but one `NaN` (*Fixed*).
+
+### Fixed
+
+- **`Weights<S, 2, D>::ddot` is `+0` where `inv_h²` overflows**, as at any `inv_h`
+  ([`0120`](docs/decisions/0120-the-spline-owes-a-third-derivative.md)). At `K = 2` the second
+  derivative's row is zero, and it is no longer multiplied by `inv_h²`: `inf · 0` gave `NaN` there.
 
 ### Instrument
 
@@ -26,32 +36,12 @@ Not shipped in the crates.
   ([`0120`](docs/decisions/0120-the-spline-owes-a-third-derivative.md)): the third derivative,
   scaled by `h³`, on `0116`'s strata, with two seeded defects (the jerk's factor 2, `λ⃛`'s `h⁻³`).
 
-## [0.0.13] - 2026-11-19
-
-The `eig_sym` to 64 release. `helicoid_linalg::eig_sym` accepts `4 <= N <= 64`, from `4 <= N <= 16`: the same Jacobi with its sweep cap measured at every `N` (`0118`). It is also 3 to 16% faster from `N = 9`. **No API break**, and every existing output keeps its bits.
-
-### Changed
-
-- **`eig_sym` accepts `4 <= N <= 64`**, from `4 <= N <= 16`
-  ([`0118`](docs/decisions/0118-eig-sym-reaches-n-64.md)). It is the same Jacobi with its sweep cap
-  measured at every `N` to 64. At `N <= 16` every output keeps its bits.
-- **`eig_sym` is 3 to 16% faster from `N = 9`**, every output's bits unchanged: row `p` of the
-  working matrix is mirrored once per row of pairs, not after each rotation
-  ([`0118`](docs/decisions/0118-eig-sym-reaches-n-64.md) decision 9).
-
-### Instrument
-
-Not shipped in the crates.
-- **The corpus ids `eig_sym_n{24,40,64}`**
-  ([`0118`](docs/decisions/0118-eig-sym-reaches-n-64.md)): `0111`'s 45 strata at 2, 1 and 1 records
-  each (64, 32 and 16 in the deep tier), against nalgebra and Eigen. The committed corpus cap is
-  100 MiB, up from 80.
-
 ## Released versions
 
 Frozen history, newest first, in [`docs/changelog/`](./docs/changelog/); leave it
 out of searches and sweeps.
 
+- [`0.0.13`](./docs/changelog/0.0.13.md) — 2026-11-19 (`eig_sym` to `N = 64`)
 - [`0.0.12`](./docs/changelog/0.0.12.md) — 2026-11-18 (the fused preintegration step `exp_gamma_apply`)
 - [`0.0.11`](./docs/changelog/0.0.11.md) — 2026-11-15 (the triangular factorizations `rq3` and `lq3`)
 - [`0.0.10`](./docs/changelog/0.0.10.md) — 2026-11-13 (the continuous-time spline, `helicoid-spline`)
