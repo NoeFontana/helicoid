@@ -4,12 +4,13 @@ The reference (`gen.spline`) is a product of exponentials differentiated by `mp.
 Boor's basis. Every record is held to what shares neither:
 
 - **docs/NUMERICS.md section 21 itself**, evaluated here at the working precision: its integer
-  basis `n_{s,k}`, the velocity and acceleration recursions, and for the SO(3) Jacobians the
+  basis `n_{s,k}`, the velocity, acceleration and jerk recursions (docs/decisions/0120), and for
+  the SO(3) Jacobians the
   forward and backward passes with `J_r^-1` and `J_l^-1` as `mp.inverse` of the series. `Exp` is
   the quaternion series (`gen.so3.exp_series`, `gen.sen3.exp`) where the reference takes mpmath's
   sine and cosine, and `d_j` the closed `atan2` form where the reference takes Newton's method.
 - **Continuity across a knot** (section 21's domains): the window shifted by one control, at
-  `u = 0`, against the record's window at `u = 1`, to order `min(K - 2, 2)`, both by the reference.
+  `u = 0`, against the record's window at `u = 1`, to order `min(K - 2, 3)`, both by the reference.
 - **R^n**: the non-cumulative sum `sum_s b_s c_s` on section 21's integers, exactly; each `k` as
   the exact difference of the value at `c_m = e_1` and `c_m = 0`, which is `d p / d c_m` since the
   value is linear in the controls.
@@ -112,10 +113,11 @@ class Recursion:
             self.d = [None] + [self._se3_log(a, b) for a, b in zip(self.x, self.x[1:])]
         k, u = len(self.x), mpf(inputs["u"])
         self.k = k
-        self.lam = [weights(k, u, r) for r in range(3)]
+        self.lam = [weights(k, u, r) for r in range(4)]
         m = 3 if group == "so3" else 6
         self.m = m
         self.R, self.om, self.al = [None] * k, [[mpf(0)] * m], [[mpf(0)] * m]
+        self.je = [[mpf(0)] * m]
         value = self.x[0]
         for j in range(1, k):
             a = self._exp([self.lam[0][j] * c for c in self.d[j]])
@@ -127,8 +129,17 @@ class Recursion:
                 x + self.lam[2][j] * dc + self.lam[1][j] * a_
                 for x, dc, a_ in zip(_mv(self.R[j], self.al[-1]), self.d[j], ad_d)
             ]
+            # The jerk: `beta = ad(omega) d` is `ad_d` above, one bracket with `d` on the rest.
+            arg = [self.lam[1][j] * b - 2 * a_ for b, a_ in zip(ad_d, al)]
+            je = [
+                x + self.lam[3][j] * dc + self.lam[2][j] * b + self.lam[1][j] * e
+                for x, dc, b, e in zip(
+                    _mv(self.R[j], self.je[-1]), self.d[j], ad_d, _mv(self._ad(self.d[j]), arg)
+                )
+            ]
             self.om.append(om)
             self.al.append(al)
+            self.je.append(je)
         self.value = value
 
     @staticmethod
@@ -166,7 +177,7 @@ class Recursion:
     def jacobians(self, order: int) -> list:
         """`[J_0 ... J_{K-1}]` of the output of `order`, rows of a 3 x 3K matrix (SO(3))."""
         k, I = self.k, so3.identity()
-        lam, dlam, ddlam = self.lam
+        lam, dlam, ddlam = self.lam[:3]
         J = [None] + [so3.jr([lam[j] * c for c in self.d[j]]) for j in range(1, k)]
         jr_inv = [None] + [so3.inverse(so3.jr(self.d[j])) for j in range(1, k)]
         jl_inv = [None] + [so3.inverse(so3.jl(self.d[j])) for j in range(1, k)]
@@ -242,8 +253,8 @@ def group_output(group: str, order: int):
                 _agree("spline: value against section 21", out["q"], rec.value[0])
                 _agree("spline: translation against section 21", out["x"], rec.value[1])
         else:
-            want = (rec.om if order == 1 else rec.al)[-1]
-            key = {"so3": ("omega", "alpha")[order - 1], "se3": "twist"}[group]
+            want = (rec.om, rec.al, rec.je)[order - 1][-1]
+            key = {"so3": ("omega", "alpha", "jerk")[order - 1], "se3": "twist"}[group]
             _agree(f"spline: order {order} against section 21", out[key], want)
         _knot(evaluate, inputs, order, len(inputs["q"]) // 4, fields)
 
@@ -260,7 +271,7 @@ def so3_jacobian(order: int):
 
 
 def rn_output(order: int):
-    key = ("p", "v", "a")[order]
+    key = ("p", "v", "a", "j")[order]
     evaluate = spline.rn_output(order)
 
     def check(inputs: dict, out: dict) -> None:
