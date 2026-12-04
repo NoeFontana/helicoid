@@ -2,8 +2,10 @@
 
 import dataclasses
 import gzip
+import hashlib
 import json
 import os
+import shutil
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -161,6 +163,44 @@ def _special(file: str, cache: memo.Memo | None = None) -> tuple[list, str]:
     return memo.run(cache, ("@file", file), builder, compute)
 
 
+# A task: (kind, name, stratum, weight). `kind` is "id" for one (id, stratum) of the registry and
+# "file" for one of `SPECIAL`; the weight orders the pool, largest first.
+Task = tuple[str, str, str, int]
+
+
+def tasks(specials: bool = False) -> list[Task]:
+    """Every task of a run in catalogue order: one per (id, stratum), then with `specials` each
+    file of `SPECIAL`."""
+    out = [("id", name, s.name, s.count) for name, spec in FUNCTIONS.items() for s in spec.strata]
+    if specials:
+        out += [("file", file, "", SPECIAL_WEIGHT) for file in SPECIAL]
+    return out
+
+
+def memo_name(task: Task) -> tuple[str, str]:
+    """The name the memo keeps a task's entry under (`memo.run`)."""
+    kind, name, stratum, _ = task
+    return (name, stratum) if kind == "id" else ("@file", name)
+
+
+def run_tasks(todo: list[Task], jobs: int | None, cache: memo.Memo | None) -> list[tuple]:
+    """Each task's `(value, how)` in `todo`'s order, run on `jobs` workers (default: every core),
+    largest first."""
+
+    def call(kind: str, name: str, stratum: str):
+        return (_registered, name, stratum, cache) if kind == "id" else (_special, name, cache)
+
+    jobs = jobs or os.cpu_count() or 1
+    if jobs == 1:
+        return [f(*args) for f, *args in (call(k, n, s) for k, n, s, _ in todo)]
+    with ProcessPoolExecutor(jobs) as pool:
+        futures = {
+            i: pool.submit(*call(k, n, s))
+            for i, (k, n, s, _) in sorted(enumerate(todo), key=lambda t: -t[1][3])
+        }
+        return [futures[i].result() for i in range(len(todo))]
+
+
 def build_all(
     jobs: int | None = None,
     cache: memo.Memo | None = None,
@@ -168,36 +208,53 @@ def build_all(
     stats: Counter | None = None,
 ) -> dict[str, tuple[bytes, int, int]]:
     """Every registered id, and with `specials` every file of `SPECIAL`, keyed by file name then.
-    One task per (id, stratum) or file, largest first, joined in catalogue order: the bytes are
-    those of a serial run whatever `jobs` (default: every core) and whatever `cache` replays.
-    `stats` counts the tasks by how they were had."""
-    tasks = [("id", name, s.name, s.count) for name, spec in FUNCTIONS.items() for s in spec.strata]
-    if specials:
-        tasks += [("file", file, "", SPECIAL_WEIGHT) for file in SPECIAL]
-
-    def call(kind: str, name: str, stratum: str):
-        return (_registered, name, stratum, cache) if kind == "id" else (_special, name, cache)
-
-    jobs = jobs or os.cpu_count() or 1
-    if jobs == 1:
-        results = [f(*args) for f, *args in (call(k, n, s) for k, n, s, _ in tasks)]
-    else:
-        with ProcessPoolExecutor(jobs) as pool:
-            futures = {
-                i: pool.submit(*call(k, n, s))
-                for i, (k, n, s, _) in sorted(enumerate(tasks), key=lambda t: -t[1][3])
-            }
-            results = [futures[i].result() for i in range(len(tasks))]
+    One task per (id, stratum) or file, joined in catalogue order: the bytes are those of a serial
+    run whatever `jobs` and whatever `cache` replays. `stats` counts the tasks by how they were
+    had."""
+    todo = tasks(specials)
+    results = run_tasks(todo, jobs, cache)
     if stats is not None:
         stats.update(how for _, how in results)
     parts: dict[str, list] = {name: [] for name in FUNCTIONS}
     out: dict[str, tuple[bytes, int, int]] = {}
-    for (kind, name, _, _), (value, _) in zip(tasks, results, strict=True):
+    for (kind, name, _, _), (value, _) in zip(todo, results, strict=True):
         if kind == "id":
             parts[name].append(tuple(value))
         else:
             out[name] = (value[0].encode(), value[1], value[2])
     return {**{name: _assemble(p) for name, p in parts.items()}, **out}
+
+
+def shard_of(task: Task, count: int) -> int:
+    """The shard of `count` that runs `task`: a hash of its memo name, so every job of a run
+    agrees with no plan passed between them, and a shard's cost is a uniform sample of the run's
+    (docs/decisions/0121)."""
+    digest = hashlib.sha256("\0".join(memo_name(task)).encode()).digest()
+    return int.from_bytes(digest[:8], "big") % count
+
+
+def fill_shard(
+    cache: memo.Memo,
+    index: int,
+    count: int,
+    export: Path,
+    jobs: int | None = None,
+    stats: Counter | None = None,
+) -> int:
+    """Run shard `index` of `count` through `cache`, then copy each of its tasks' entries to
+    `export`: what a later run replays from (docs/decisions/0121). The number of tasks run."""
+    if not 0 <= index < count:
+        raise ValueError(f"shard {index} of {count}")
+    mine = [t for t in tasks(specials=True) if shard_of(t, count) == index]
+    results = run_tasks(mine, jobs, cache)
+    if stats is not None:
+        stats.update(how for _, how in results)
+    export.mkdir(parents=True, exist_ok=True)
+    for task in mine:
+        entry = memo.entry(cache, memo_name(task))
+        if entry.is_file():
+            shutil.copyfile(entry, export / entry.name)
+    return len(mine)
 
 
 class PrefixError(Exception):

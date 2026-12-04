@@ -127,7 +127,7 @@ runs it into a temporary directory and compares every file byte for byte with `c
 then runs the generator's tests (`just corpus-test`, a test class per core). `just corpus-verify`
 checks in seconds that the manifest names this generator and every file's hash; CI skips the
 regeneration on a pull request whose generator, interpreter and manifest a full check already
-passed (`0108`).
+passed (`0108`), and otherwise runs it in shards whose memo entries one join replays (`0121`).
 
 ### 4.2 Record schema
 

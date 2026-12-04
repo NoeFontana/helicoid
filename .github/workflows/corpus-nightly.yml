@@ -1,12 +1,18 @@
-# The corpus regenerates byte for byte with every task run and no cache, nightly (`0108`): the
-# ground truth the per-PR skip and memo stand on, caught up with runner and interpreter updates
-# even when nothing merges.
+# The corpus regenerates byte for byte with every task run and no cache, nightly (`0108`), on one
+# runner and unsharded (`0121`): the ground truth the per-PR skip, the memo and `ci.yml`'s shards
+# stand on. It runs when nothing it proves has been proven by a run of its own: a new generator,
+# corpus, interpreter build or machine moves `corpus-key`, merged or not.
 name: corpus nightly
 
 on:
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: run even where a nightly run already passed for this corpus key
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -15,7 +21,7 @@ jobs:
   corpus-check-fresh:
     name: corpus-check (fresh)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.3.3
@@ -25,16 +31,36 @@ jobs:
       - run: just corpus-verify
       - id: key
         run: echo "key=$(just corpus-key)" >> "$GITHUB_OUTPUT"
-      - run: just corpus-regen fresh
-      - run: just corpus-test
+      # Its own marker, not `corpus-verified-`: `main`'s sharded run writes that one.
+      - id: proven
+        if: ${{ !inputs.force }}
+        uses: actions/cache/restore@v6
+        with:
+          path: .corpus-nightly
+          key: corpus-nightly-${{ steps.key.outputs.key }}
+          lookup-only: true
+      - if: steps.proven.outputs.cache-hit != 'true'
+        run: just corpus-regen fresh
+      - if: steps.proven.outputs.cache-hit != 'true'
+        run: just corpus-test
       # On the default branch, where pull requests can read them: the proof and the memo of a run
       # of every task, under an interpreter a runner update may have moved.
-      - run: echo "${{ steps.key.outputs.key }}" > .corpus-verified
-      - uses: actions/cache/save@v6
+      - if: steps.proven.outputs.cache-hit != 'true'
+        run: |
+          echo "${{ steps.key.outputs.key }}" > .corpus-verified
+          echo "${{ steps.key.outputs.key }}" > .corpus-nightly
+      - if: steps.proven.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
         with:
           path: .corpus-verified
           key: corpus-verified-${{ steps.key.outputs.key }}
-      - uses: actions/cache/save@v6
+      - if: steps.proven.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: .corpus-nightly
+          key: corpus-nightly-${{ steps.key.outputs.key }}
+      - if: steps.proven.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
         with:
           path: conformance/generate/.memo
           key: corpus-memo-${{ runner.os }}-${{ github.run_id }}
