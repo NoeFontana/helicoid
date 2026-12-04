@@ -48,8 +48,10 @@ where
 }
 
 /// The kinematics as closed-form sums over explicit suffix products, not the recursion:
-/// `ω = Σ_j Ad_{P_j⁻¹} λ̇_j d_j` and `ω̇ = Σ_j Ad_{P_j⁻¹} (λ̈_j d_j + λ̇_j ad(ω^(j)) d_j)`, with
-/// `ω^(j)` the partial sum up to `j` and `P_j = A_{j+1} ⋯ A_{K-1}` (`docs/maths/splines.md` BS.6).
+/// `ω = Σ_j Ad_{P_j⁻¹} λ̇_j d_j`, `ω̇ = Σ_j Ad_{P_j⁻¹} (λ̈_j d_j + λ̇_j β_j)` and
+/// `ω̈ = Σ_j Ad_{P_j⁻¹} (λ⃛_j d_j + λ̈_j β_j + λ̇_j ad(d_j)(λ̇_j β_j − 2ω̇^(j)))`, with
+/// `β_j = ad(ω^(j)) d_j`, `ω^(j)` and `ω̇^(j)` the partial sums up to `j` and
+/// `P_j = A_{j+1} ⋯ A_{K-1}` (`docs/maths/splines.md` BS.6, BS.9).
 pub fn spline_kinematics<S: Real, G: LieGroup<S>, const K: usize, const D: usize>(
     window: &[G; K],
     w: &Weights<S, K, D>,
@@ -67,19 +69,40 @@ where
         }
         s
     };
-    let (mut vel, mut acc) = (G::Tangent::zero(), G::Tangent::zero());
+    // The source of `ω̇` at `i`, and `ω̇^(j) = Σ_{i ≤ j} Ad_{(A_{i+1} ⋯ A_j)⁻¹}` of it.
+    let acc_source = |i: usize| {
+        d[i].scale(w.ddot[i])
+            .add(&G::ad(&partial(i)).apply(&d[i]).scale(w.dot[i]))
+    };
+    let partial_acc = |j: usize| {
+        let mut s = G::Tangent::zero();
+        for i in 1..=j {
+            let ad = product(&a, i + 1, j).inverse().adjoint();
+            s = s.add(&ad.apply(&acc_source(i)));
+        }
+        s
+    };
+    let zero = G::Tangent::zero();
+    let (mut vel, mut acc, mut jerk) = (zero, zero, zero);
     for (j, dj) in d.iter().enumerate().skip(1) {
         let t = product(&a, j + 1, K - 1).inverse().adjoint();
         vel = vel.add(&t.apply(&dj.scale(w.dot[j])));
+        acc = acc.add(&t.apply(&acc_source(j)));
+        let beta = G::ad(&partial(j)).apply(dj);
+        let inner = beta
+            .scale(w.dot[j] * w.dot[j])
+            .sub(&partial_acc(j).scale(w.dot[j] + w.dot[j]));
         let own = dj
-            .scale(w.ddot[j])
-            .add(&G::ad(&partial(j)).apply(dj).scale(w.dot[j]));
-        acc = acc.add(&t.apply(&own));
+            .scale(w.dddot[j])
+            .add(&beta.scale(w.ddot[j]))
+            .add(&G::ad(dj).apply(&inner));
+        jerk = jerk.add(&t.apply(&own));
     }
     Kinematics {
         value: spline_value(window, w),
         vel,
         acc,
+        jerk,
     }
 }
 

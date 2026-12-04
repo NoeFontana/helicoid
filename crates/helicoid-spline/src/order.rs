@@ -197,12 +197,13 @@ pub(crate) struct Tables<const K: usize>;
 impl<const K: usize> Tables<K> {
     /// `ñ_{j,k}`, row `j`, power `k`.
     pub(crate) const CUMULATIVE: [[i64; K]; K] = cumulative::<K>();
-    /// `ñ` differentiated `r = 0, 1, 2` times: the integers `S::lit` takes, so `EXACT` checks the
-    /// very numbers Horner reads rather than a bound on them.
-    pub(crate) const ROWS: [[[i64; K]; K]; 3] = [
+    /// `ñ` differentiated `r = 0, 1, 2, 3` times (`3`: `0120`): the integers `S::lit` takes, so
+    /// `EXACT` checks the very numbers Horner reads rather than a bound on them.
+    pub(crate) const ROWS: [[[i64; K]; K]; 4] = [
         Self::CUMULATIVE,
         differentiated(&Self::CUMULATIVE, 1),
         differentiated(&Self::CUMULATIVE, 2),
+        differentiated(&Self::CUMULATIVE, 3),
     ];
     /// `(K - 1)!`, the basis denominator.
     pub(crate) const FACTORIAL: i64 = factorial(K - 1);
@@ -222,7 +223,7 @@ impl<const K: usize> Tables<K> {
     /// fails to build rather than rounding twice (`0115` decision 4).
     pub(crate) const EXACT: () = {
         let mut r = 0;
-        while r < 3 {
+        while r < 4 {
             assert!(below_exact(&Self::ROWS[r]));
             r += 1;
         }
@@ -247,6 +248,18 @@ mod tests {
             [[6, 0, 0, 0], [5, 3, -3, 1], [1, 3, 3, -2], [0, 0, 0, 1]]
         );
         assert_eq!(Tables::<4>::FACTORIAL, 6);
+    }
+
+    #[test]
+    fn the_third_derivative_rows_are_0120s() {
+        // `k(k-1)(k-2) ñ_{j,k}`: zero below K = 4, at most 360 at K = 6 (`0120` decision 1).
+        assert!(Tables::<3>::ROWS[3].iter().flatten().all(|&c| c == 0));
+        assert_eq!(
+            Tables::<4>::ROWS[3],
+            [[0; 4], [0, 0, 0, 6], [0, 0, 0, -12], [0, 0, 0, 6]]
+        );
+        let max = |rows: &[[i64; 6]; 6]| rows.iter().flatten().map(|c| c.abs()).max();
+        assert_eq!(max(&Tables::<6>::ROWS[3]), Some(360));
     }
 
     #[test]

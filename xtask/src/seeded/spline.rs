@@ -2,8 +2,8 @@
 //! `helicoid`'s groups, the clean subject the planted spline defects are measured against, and
 //! those defects.
 //!
-//! - **Value, velocity, acceleration, jerk** run one generic recursion over `LieGroup`'s `exp`, `log`
-//!   (through `rminus`), `adjoint` and `ad`, on SO(3), SE(3) and `Rn<_, 3>`.
+//! - **Value, velocity, acceleration, jerk** run one generic recursion over `LieGroup`'s `exp`,
+//!   `log` (through `rminus`), `adjoint` and `ad`, on SO(3), SE(3) and `Rn<_, 3>`.
 //! - **The SO(3) Jacobians** are §21's forward and backward passes in dense `Mat3` arithmetic, which
 //!   SO(3)'s `Jac = Mat3` allows, so they share nothing with `helicoid-spline`'s generic
 //!   accumulation through `Jac::add` (`0112`).
@@ -12,7 +12,8 @@
 //!   then `h⁻¹` raised to `2r − 1` by repeated products.
 //!
 //! A derivative output is scaled to unit size as its id states: `ω / h⁻¹`, `ω̇ / (h⁻¹ h⁻¹)`,
-//! `ω̈ / (h⁻¹ h⁻¹ h⁻¹)`, the product formed as the weight's is. Every input reaches the group exactly (`shipped::scalars`).
+//! `ω̈ / (h⁻¹ h⁻¹ h⁻¹)`, the product formed as the weight's is. Every input reaches the group
+//! exactly (`shipped::scalars`).
 
 use helicoid::{Jac, LieGroup, Tangent, SO3};
 use helicoid_linalg::{Mat3, Precision, Real, StridedMut};
@@ -169,10 +170,11 @@ pub(crate) fn weights<S: Real>(k: usize, u: S, inv_h: S, planted: Option<Planted
             Some(Planted::NoInvHSquared) => second,
             _ => (inv_h * inv_h) * second,
         });
-        // Zero below K = 4: Horner over no coefficient.
+        // `+0` below K = 4, never `inv_h³ · 0`, as `helicoid_spline::Weights` (`0120` decision 1).
         let c3 = |c: usize| (c as i64) * (c as i64 - 1) * (c as i64 - 2) * row[c];
         let third = horner(&c3, 3) / fact;
         dddot.push(match planted {
+            _ if k < 4 => S::zero(),
             Some(Planted::NoInvHCubed) => third,
             _ => (inv_h * inv_h * inv_h) * third,
         });

@@ -1,5 +1,5 @@
-//! The spline's latency (`0116` decision 6), the gate's no-regress rows; no absolute number is
-//! set (`0113`).
+//! The spline's latency (`0116` decision 6, `0120` decision 7), the gate's no-regress rows; no
+//! absolute number is set (`0113`).
 //!
 //! One sample is what a caller pays per evaluation: `Weights::at` plus the evaluation, on a
 //! segment formed outside the timed loop. `segment_new` rows time the per-segment work alone, and
@@ -49,7 +49,12 @@ where
         seg.value(&w).log()
     } else {
         let k = seg.kinematics(&w);
-        k.acc.add(&k.vel)
+        // `D` is a constant: the `D ≤ 2` rows read what they read before the jerk existed.
+        if D == 3 {
+            k.jerk.add(&k.acc).add(&k.vel)
+        } else {
+            k.acc.add(&k.vel)
+        }
     }
 }
 
@@ -63,7 +68,7 @@ where
 {
     let w = Weights::<f64, K, D>::at(u, INV_H);
     let (k, j) = seg.kinematics_jacobians::<Right, D>(&w);
-    (k.vel, j.value[K / 2])
+    (if D == 3 { k.jerk } else { k.vel }, j.value[K / 2])
 }
 
 #[inline(never)]
@@ -111,6 +116,12 @@ fn rows<G: LieGroup<f64>, const K: usize>(
     g.bench_function(format!("{p}/kin2/jac"), |b| {
         b.iter(|| eval_jac::<G, K, 2>(black_box(&jseg), black_box(U)))
     });
+    g.bench_function(format!("{p}/kin3/plain"), |b| {
+        b.iter(|| eval::<G, K, 3>(black_box(&seg), black_box(U)))
+    });
+    g.bench_function(format!("{p}/kin3/jac"), |b| {
+        b.iter(|| eval_jac::<G, K, 3>(black_box(&jseg), black_box(U)))
+    });
     if with_new {
         g.bench_function(format!("{p}/segment_new"), |b| {
             b.iter(|| segment_new::<G, K>(black_box(&ctrl)))
@@ -154,6 +165,14 @@ fn spline(c: &mut Criterion) {
         b.iter(|| {
             for &u in &us {
                 black_box(eval_jac::<Split, 6, 2>(black_box(&jseg), u));
+            }
+        })
+    });
+    // `0120`'s consumer: the `D = 2` Jacobians and the jerk at one sample.
+    g.bench_function("so3xr3/6/batch64/kin3_jac", |b| {
+        b.iter(|| {
+            for &u in &us {
+                black_box(eval_jac::<Split, 6, 3>(black_box(&jseg), u));
             }
         })
     });

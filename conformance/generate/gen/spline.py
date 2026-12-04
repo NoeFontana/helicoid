@@ -320,9 +320,8 @@ def se3_output(order: int):
         y2 = _rt(R, ds[2][4:])
         if order == 2:
             return {"twist": alpha + [a - c for a, c in zip(y2, _cross(omega, v))]}
-        jerk = _vec2(
-            [a + b for a, b in zip(so3.qmul(conj, ds[3][:4]), so3.qmul(so3.qconj(ds[1][:4]), ds[2][:4]))]
-        )
+        third, cross = so3.qmul(conj, ds[3][:4]), so3.qmul(so3.qconj(ds[1][:4]), ds[2][:4])
+        jerk = _vec2([a + b for a, b in zip(third, cross)])
         y3 = _rt(R, ds[3][4:])
         trans = [
             a - 2 * b - c + e
