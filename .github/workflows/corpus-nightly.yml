@@ -17,15 +17,19 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   corpus-check-fresh:
     name: corpus-check (fresh)
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10.4.0
-      - uses: taiki-e/install-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
         with:
           tool: just
       - run: just corpus-verify
@@ -34,7 +38,7 @@ jobs:
       # Its own marker, not `corpus-verified-`: `main`'s sharded run writes that one.
       - id: proven
         if: ${{ !inputs.force }}
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .corpus-nightly
           key: corpus-nightly-${{ steps.key.outputs.key }}
@@ -50,17 +54,17 @@ jobs:
           echo "${{ steps.key.outputs.key }}" > .corpus-verified
           echo "${{ steps.key.outputs.key }}" > .corpus-nightly
       - if: steps.proven.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .corpus-verified
           key: corpus-verified-${{ steps.key.outputs.key }}
       - if: steps.proven.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: .corpus-nightly
           key: corpus-nightly-${{ steps.key.outputs.key }}
       - if: steps.proven.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: conformance/generate/.memo
           key: corpus-memo-${{ runner.os }}-${{ github.run_id }}
