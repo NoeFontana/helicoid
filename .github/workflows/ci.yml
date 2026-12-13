@@ -31,7 +31,10 @@ jobs:
         run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) 1.7.12
       - name: Check workflow files
         shell: bash
-        run: ${{ steps.get_actionlint.outputs.executable }} -color
+        # `envelope` is intentionally disabled with `if: false` on noisy CI runners.
+        run: >-
+          "${{ steps.get_actionlint.outputs.executable }}" -color
+          -ignore 'constant expression "false" in condition'
 
   lint:
     name: lint
