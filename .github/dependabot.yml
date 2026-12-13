@@ -103,6 +103,13 @@ updates:
       - "rust"
     commit-message:
       prefix: "chore(deps)"
+    groups:
+      rust-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
     ignore:
       - dependency-name: "sophus_lie"
       - dependency-name: "sophus_autodiff"
@@ -125,5 +132,12 @@ updates:
       - "rust"
     commit-message:
       prefix: "chore(deps)"
+    groups:
+      rust-minor-patch:
+        patterns:
+          - "*"
+        update-types:
+          - "minor"
+          - "patch"
     ignore:
       - dependency-name: "nalgebra"
