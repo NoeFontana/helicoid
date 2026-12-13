@@ -10,10 +10,14 @@
       "Bash(cargo deny check *)",
       "Bash(cargo tree *)",
       "Bash(just --list)",
+      "Bash(just dev*)",
+      "Bash(just test-fast)",
+      "Bash(just check-fast)",
       "Bash(just build)",
       "Bash(just test)",
       "Bash(just lint)",
       "Bash(just doc)",
+      "Bash(just book)",
       "Bash(just msrv)",
       "Bash(just no-std)",
       "Bash(just wasm)",
@@ -21,10 +25,15 @@
       "Bash(git status*)",
       "Bash(git diff*)",
       "Bash(git log*)",
+      "Bash(git show*)",
+      "Bash(git branch*)",
       "Bash(just corpus-check)",
       "Bash(just thresholds-check)",
+      "Bash(just atan-fit-check)",
+      "Bash(just conformance*)",
       "Bash(just determinism)",
-      "Bash(just envelope --check)"
+      "Bash(just envelope --check)",
+      "Bash(just publish-check)"
     ],
     "deny": [
       "Read(./conformance/corpus/**)",
@@ -35,19 +44,49 @@
       "Read(./baseline/bench/**)",
       "Read(./target*/**)",
       "Read(./runners/*/target/**)",
+      "Read(./Cargo.lock)",
+      "Read(./conformance/generate/uv.lock)",
+      "Read(./runners/*/Cargo.lock)",
+      "Read(./.claude/worktrees/**)",
+      "Read(./.env*)",
+      "Read(./**/.env*)",
       "Edit(./crates/helicoid/src/coeffs/generated*.rs)",
+      "Edit(./xtask/src/seeded/generated.rs)",
+      "Edit(./crates/helicoid-linalg/src/math/generated.rs)",
       "Edit(./conformance/corpus/**)",
       "Edit(./conformance/sweeps/**)"
     ]
   },
   "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r '.tool_input.file_path // empty'); case \"$f\" in crates/helicoid/src/coeffs/generated*.rs|*/crates/helicoid/src/coeffs/generated*.rs|xtask/src/seeded/generated.rs|*/xtask/src/seeded/generated.rs|crates/helicoid-linalg/src/math/generated.rs|*/crates/helicoid-linalg/src/math/generated.rs) echo \"Blocked: $f is generated. Regenerate with just thresholds or just atan-fit.\" >&2; exit 2 ;; esac; case \"$(basename \"$f\")\" in Cargo.lock|uv.lock|.env|.env.*) echo \"Blocked: $f is generated or secret. Update lockfiles via cargo/uv commands only; never edit .env files.\" >&2; exit 2 ;; esac; exit 0"
+          }
+        ]
+      }
+    ],
     "PostToolUse": [
       {
         "matcher": "Edit|Write",
         "hooks": [
           {
             "type": "command",
-            "command": "f=$(jq -r '.tool_input.file_path // empty'); case \"$f\" in *.rs) rustfmt --edition 2021 \"$f\" >/dev/null 2>&1;; esac; exit 0"
+            "command": "f=$(jq -r '.tool_input.file_path // empty'); case \"$f\" in *.rs) rustfmt --edition 2021 \"$f\" 2>&1 | head -20 ;; esac; exit 0"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "timeout": 120,
+            "command": "in=$(cat); [ \"$(echo \"$in\" | jq -r '.stop_hook_active // false')\" = true ] && exit 0; git status --porcelain | grep -qE '\\.rs$|Cargo\\.toml$' || exit 0; cargo check --workspace --all-targets --message-format=short 1>&2 || exit 2"
           }
         ]
       }
