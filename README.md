@@ -6,7 +6,7 @@ and their products, with structured Jacobians, charts and geodesics — `no_std`
 x86_64, aarch64 and wasm32.
 
 **Status:** early implementation; each spec's §0.0 table is the source of truth. The design is in [`docs/`](./docs/); start at
-[`docs/PROJECT.md`](./docs/PROJECT.md). Agents: [`CLAUDE.md`](./CLAUDE.md).
+[`docs/PROJECT.md`](./docs/PROJECT.md). Agents: [`AGENTS.md`](./AGENTS.md).
 
 Crates: `helicoid-linalg` (the leaf: scalar model, fixed-size linear algebra), `helicoid` (groups,
 Jacobians, charts, geodesics), `helicoid-spline` (uniform cumulative B-splines on any group,

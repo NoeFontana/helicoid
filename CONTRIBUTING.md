@@ -1,6 +1,6 @@
 # Contributing
 
-Agents also read [`CLAUDE.md`](./CLAUDE.md).
+Agents also read [`AGENTS.md`](./AGENTS.md).
 
 [`docs/PROJECT.md`](./docs/PROJECT.md) is the contract; read it, then
 [`docs/NUMERICS.md`](./docs/NUMERICS.md) if you touch a formula, then the spec of the phase you
@@ -49,14 +49,15 @@ A release is cut from committed state on `main` ([`0100`](./docs/decisions/0100-
      first.
    - It moves the previous version's section to `docs/changelog/`: links become `](../`, and the
      index line goes in.
-   - It bumps `[workspace.package] version` and the two path dependencies' `version`, then
-     `Cargo.lock`, `CLAUDE.md`'s and `SUPPORT.md`'s current version.
+   - It bumps `[workspace.package] version` and the three internal path dependencies' `version`
+     (`helicoid`, `helicoid-linalg`, `helicoid-spline`), then `Cargo.lock`, `AGENTS.md`'s and
+     `SUPPORT.md`'s current version.
    - `cargo xtask release-notes X.Y.Z` previews the release page.
 2. **`just publish-check`** on the merged commit.
 3. **Tag the merged commit `vX.Y.Z` and push the tag.** `.github/workflows/release.yml` then:
    - writes the notes, and fails before publishing if the tag is not the workspace's version or
      the changelog has no section for it;
-   - publishes `helicoid-linalg`, then `helicoid`, to crates.io;
+   - publishes `helicoid-linalg`, `helicoid`, then `helicoid-spline` to crates.io;
    - creates the GitHub release from the notes, with the merged pull requests appended.
 
 ## License
