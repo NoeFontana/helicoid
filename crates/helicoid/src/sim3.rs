@@ -541,6 +541,13 @@ impl<S: Real> LieGroup<S> for Sim3<S> {
         self.inv_mul(base).log()
     }
 
+    /// The inherent [`inv_mul`](Sim3::inv_mul), to the bit: the subtraction before the rotation
+    /// (`0124`).
+    #[inline]
+    fn inv_mul(&self, base: &Self) -> Self {
+        Sim3::inv_mul(self, base)
+    }
+
     /// `Log(self · other⁻¹)` through [`mul_inv`](Sim3::mul_inv).
     #[inline]
     fn lminus(&self, base: &Self) -> Sim3Tangent<S> {

@@ -679,6 +679,60 @@ pub(crate) fn jacobians_match_dual<S: Real, G: LieGroup<Dual<S, D>>, const D: us
     worst
 }
 
+/// [`LieGroup::inv_mul_jacobians`] at `(y, x)` against `NUMERICS.md` §14's `*_jacobians` row
+/// (`0124`): `∂/∂y` against `compose_jacobians(x⁻¹, y)`'s second, and `∂/∂x` against the dense
+/// chain of its first with `inverse_jacobian(x)`, each entry summed left to right from its first
+/// term at `S`. Both sides; the worst in `u` ([`e`]).
+pub(crate) fn inv_mul_jacobians_match_reference<S: Real, G: LieGroup<S>, const D: usize>(
+    y: &G,
+    x: &G,
+) -> f64 {
+    fn side<S: Real, G: LieGroup<S>, Sd: Side, const D: usize>(y: &G, x: &G) -> f64 {
+        const { assert!(D == G::DOF && D == <G::Tangent as Tangent<S>>::DOF) };
+        let rm = |j: &G::Jac| crate::reference::dense::<S, G::Tangent, G::Jac, D>(j);
+        let f = |m: [[S; D]; D]| m.map(|r| r.map(S::value_f64));
+        let (dy, dx) = y.inv_mul_jacobians::<Sd>(x);
+        let (cx, cy) = x.inverse().compose_jacobians::<Sd>(y);
+        let (a, b) = (rm(&cx), rm(&x.inverse_jacobian::<Sd>()));
+        let chain: [[S; D]; D] = array::from_fn(|r| {
+            array::from_fn(|c| (1..D).fold(a[r][0] * b[0][c], |acc, k| acc + a[r][k] * b[k][c]))
+        });
+        worst(
+            e::<S>(f(rm(&dy)).as_flattened(), f(rm(&cy)).as_flattened()),
+            e::<S>(f(rm(&dx)).as_flattened(), f(chain).as_flattened()),
+        )
+    }
+    worst(side::<S, G, Right, D>(y, x), side::<S, G, Left, D>(y, x))
+}
+
+/// [`LieGroup::inv_mul_jacobians`] against `Dual<S, D>` differentiation of `x⁻¹ y`, the
+/// composition and not `inv_mul`, as [`jacobians_match_dual`] differentiates every other row:
+/// `y ⊕ δ` and `x ⊕ δ` on each side, read through `Log` of the correction on that side (`0124`).
+pub(crate) fn inv_mul_jacobians_match_dual<S: Real, G: LieGroup<Dual<S, D>>, const D: usize>(
+    a: &[f64; D],
+    b: &[f64; D],
+) -> f64 {
+    let y = G::exp(&lift_dual::<S, G::Tangent, D>(a));
+    let x = G::exp(&lift_dual::<S, G::Tangent, D>(b));
+    let delta = seeded::<S, G::Tangent, D>();
+    let f = x.inverse() * y;
+    let check = |closed: &G::Jac, got: &G::Tangent| {
+        let want = dense_value::<S, G::Tangent, G::Jac, D>(closed);
+        let got = lanes::<S, G::Tangent, D>(got);
+        e::<Dual<S, D>>(want.as_flattened(), got.as_flattened())
+    };
+    let (ry, rx) = y.inv_mul_jacobians::<Right>(&x);
+    let (ly, lx) = y.inv_mul_jacobians::<Left>(&x);
+    [
+        check(&ry, &(x.inverse() * y.rplus(&delta)).rminus(&f)),
+        check(&rx, &(x.rplus(&delta).inverse() * y).rminus(&f)),
+        check(&ly, &(x.inverse() * y.lplus(&delta)).lminus(&f)),
+        check(&lx, &(x.lplus(&delta).inverse() * y).lminus(&f)),
+    ]
+    .into_iter()
+    .fold(0.0, worst)
+}
+
 /// Every method of `G` at the tangents `a`, `b`, as value parts: run over `f64` and over
 /// `Dual<f64, D>`, the two must agree to the bit (`dual_value_is_plain_value`).
 pub(crate) fn probe<S: Real, G: LieGroup<S>, const D: usize>(
