@@ -34,6 +34,7 @@ use crate::seeded::{exact_input, input, Coeff, Host, Input, Swept};
 mod chordal;
 mod composed_inv_act;
 mod exp_gamma;
+pub(crate) mod frame;
 mod homogeneous_r;
 mod libm_atan2;
 mod r_times_u;
@@ -861,6 +862,7 @@ impl Subject for Helicoid {
             || InvActId::of_fn(fn_id).is_some()
             || SplineId::of_fn(fn_id).is_some()
             || fn_id == chordal::ID
+            || frame::IDS.contains(&fn_id)
     }
 
     fn eval(&self, fn_id: &str, record: &Record, precision: Precision) -> Output {
@@ -922,6 +924,12 @@ where
         return match precision {
             Precision::F64 => chordal::answer::<D>(record),
             Precision::F32 => chordal::answer::<F>(record),
+        };
+    }
+    if frame::IDS.contains(&fn_id) {
+        return match precision {
+            Precision::F64 => frame::answer::<D>(fn_id, record),
+            Precision::F32 => frame::answer::<F>(fn_id, record),
         };
     }
     if let Some(id) = So3::of_fn(fn_id) {
