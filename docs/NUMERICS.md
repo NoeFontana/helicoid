@@ -96,6 +96,36 @@ exact. `LieGroup::inv_mul` is $X^{-1}Y$ itself: the composition by default, `SEn
 `Sim3::inv_mul` (the subtraction before the rotation, [`0048`](./decisions/0048-the-relative-transform-pair-earns-the-surface-dot-and-norm-do-not.md))
 where they exist.
 
+**A joint law through a group operation** (`Gaussian::{between, compose}`,
+[`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md), GG.15). The joint
+`Gaussian<S, Product<G, G>, Sd, 2D>` stores $\Sigma = \begin{bmatrix}\Sigma_{aa} & \Sigma_{ab}\\ \Sigma_{ba} & \Sigma_{bb}\end{bmatrix}$,
+$\Sigma_{ab} = \mathbb E[\xi_a\xi_b^\top]$ above the diagonal, $\Sigma_{ba} = \Sigma_{ab}^\top$ exactly
+(`0066`). The output covariance is $[J_a\ J_b]\,\Sigma\,[J_a\ J_b]^\top$ with $[J_a\ J_b]$ a row of
+the table above, each with one block $\pm I$ or both sharing a factor, so two kernels serve the
+four cases and no dense Jacobian is formed:
+
+| | $[J_a\ J_b]$ | kernel |
+|---|---|---|
+| right `between` ($a^{-1}b$) | $[-A,\ I]$, $A = \mathrm{Ad}_{F^{-1}}$ = `a.inv_mul(&b).adjoint()`, $F = a^{-1}b$ | K1, $p = a$, $q = b$, $s = -1$ |
+| right `compose` ($ab$) | $[A,\ I]$, $A$ = `b.inverse().adjoint()` | K1, $p = a$, $q = b$, $s = +1$ |
+| left `compose` | $[I,\ A]$, $A$ = `a.adjoint()` | K1, $p = b$, $q = a$, $s = +1$ |
+| left `between` | $A[-I,\ I]$, $A$ = `a.inverse().adjoint()` | K2 |
+
+- **K1** $= A\Sigma_{pp}A^\top + s(X + X^\top) + \Sigma_{qq}$, $X = A\Sigma_{pq}$: $A\Sigma_{pp}A^\top$ by
+  `Jac::sandwich::<D>`, $X$ by `Jac::apply` on the $D$ columns of $\Sigma_{pq}$ (through
+  `read_dense`/`write_dense`), and the lower triangle as
+  $((S_{rc} + sX_{rc}) + sX_{cr}) + (\Sigma_{qq})_{rc}$, $r \ge c$, $s = -1$ a subtraction.
+- **K2** $= A\,T\,A^\top$, $T_{rc} = (((\Sigma_{aa})_{rc} - (\Sigma_{ba})_{rc}) - (\Sigma_{ba})_{cr}) + (\Sigma_{bb})_{rc}$
+  on the lower triangle, mirrored, then `Jac::sandwich::<D>`.
+- `Gaussian::new` mirrors the lower triangle, so the output is exactly symmetric. The means are
+  `b.inv_mul(&a)` and `a * b`. First order: the covariance is right to relative $O(\Sigma)$, the mean
+  to $O(\Sigma)$, and with correlated factors the second-order mean $\tfrac12\mathbb E[u, v]$
+  (GG.15(c)) is not applied. Rounding: componentwise within $\gamma_{24}\lvert J\rvert\lvert\Sigma\rvert\lvert J\rvert^\top$
+  of the dense twin (§14); where the factors are strongly correlated the four terms cancel, and the
+  loss is in the stored $\Sigma$ (GG.15(d): about ten digits at binary64, one at binary32).
+- `Gaussian::inverse` is exact and changes the side (GG.15(a)): $\mathcal N_R(\mu, \Sigma)^{-1} =
+  \mathcal N_L(\mu^{-1}, \Sigma)$ and back, the covariance copied bit for bit.
+
 ### 2.4 Action Jacobians (SE(3), rotation-first)
 
 $\partial(X p)/\partial X$: right $[\,-R[p]_\times,\ R\,]$; left $[\,-[Rp + t]_\times,\ I\,]$.
@@ -721,6 +751,8 @@ row spells the composition and the proptest writes it inline
 | `SE3::geodesic` (screw power, §10) | $X_0\,\mathrm{Exp}(t\,\mathrm{Log}(X_0^{-1}X_1))$ — `reference::geodesic`; `se3_geodesic_matches_reference` ($10^5$ pairs per precision, three regimes, extrapolation its own row), `the_screw_twin_differentiates_like_the_reference` and the `twin` leg of `laws::geodesic`, 8.051 `u` at binary64 and 8.579 at binary32 ([`0054`](./decisions/0054-the-screw-twin-takes-two-arms-in-the-world-frame.md)) | 4 |
 | `geodesic_jacobians` | `Dual` through the reference geodesic | 4 |
 | `Gaussian::to_left` / `to_right` | dense $\mathrm{Ad}\,\Sigma\,\mathrm{Ad}^\top$: `reference::sen3jac_sandwich` with $J = \mathrm{Ad}$, componentwise within $2\gamma_{2D}\lvert A\rvert\lvert\Sigma\rvert\lvert A\rvert^\top$ (`to_left_and_to_right_match_reference_*`, [`0065`](./decisions/0065-a-gaussian-names-its-side-and-is-stored-symmetric.md)) | 5 |
+| `Gaussian::between`, `Gaussian::compose` (K1, K2 of §2.3) | the dense $J\Sigma J^\top$, $J = [J_a\ J_b]$ written by `write_dense` into a $D\times 2D$ matrix from `inv_mul_jacobians` / `compose_jacobians`, sums left to right: `reference::gaussian_between`, `reference::gaussian_compose`; componentwise within $\gamma_{24}\lvert J\rvert\lvert\Sigma\rvert\lvert J\rvert^\top$, both sides, binary64 and binary32, SO(3), SE(3), SE₂(3), Sim(3), ℝ³ (`gaussian_between_matches_reference`, `gaussian_compose_matches_reference`); the laws `the_side_diagram_commutes`, `between_is_compose_after_inverse`, `independence_recovers_gg9c`, and the negative controls `between_rejects_*` ([`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)) | 5 |
+| `Gaussian::inverse` | none: the covariance and `mean.inverse()` bit for bit (`gaussian_inverse_is_exact`, [`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)) | 5 |
 | `gamma_apply_jacobians` | `Dual` through `reference::gamma_apply`: the first 40 terms of $\sum W^n v/(n+m)!$, left to right, for $\theta \le \pi$ and $m!$ exact at `S`; tolerance per $\theta$ band (`gamma_apply_jacobians_matches_reference_*`, [`0064`](./decisions/0064-the-integrated-exponentials-reuse-the-swept-switches.md), [`0066`](./decisions/0066-gamma-shares-its-coefficients-and-a-gaussian-factors-once.md)) | 5 |
 | `so3::exp_gamma_apply`, `exp_gamma_apply_jacobians` | the separate calls `SO3::exp`, `gamma1(φ) * v`, `gamma2(φ) * v` and `gamma_apply_jacobians::<1 \| 2>`, **to the bit** on every lane, `Dual` included (`exp_gamma_apply_matches_reference_*`; on the corpus, `exp_gamma_apply_is_the_separate_calls_on_the_corpus`, [`0119`](./decisions/0119-exp-and-gamma-share-one-evaluation.md)) | 5 |
 | `so3::chordal_mean` | `reference::chordal_mean`: the composition of public functions, $M$ and $W$ by `Matrix` sums of `to_matrix` times $w_i$ in the samples' order, `SO3::from_matrix(&nearest_rotation(&M))` and `eig3_values` of $\tfrac12(P + P^\top)$ over $W$, **to the bit** at `f64`, `f32`, `Dual<f64, 1>` and `Dual<f32, 1>` (`chordal_mean_matches_reference`, [`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)) | 6 |

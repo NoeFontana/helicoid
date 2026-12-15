@@ -41,6 +41,17 @@ defined by the status tables in `docs/`; they win over this file.
   Provided methods: `SEn3` and `Sim3` override `inv_mul` with their inherent body, to the bit, so a
   generic caller now reaches the subtraction-first form; `Product` overrides both with its factors'.
   An outside implementor gets the defaults. No existing body changes.
+- **A joint law's operations, `Gaussian::{between, compose, inverse}`**
+  ([`0124`](docs/decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)): on
+  `Gaussian<S, Product<G, G>, Sd, 2D>`, built by `Gaussian::new(Product::from_parts(a, b), cov)`
+  with `Σ_ab = E[ξ_a ξ_bᵀ]` above the diagonal, `between::<D>()` is the law of `a⁻¹ b` (mean
+  `b.inv_mul(&a)`) and `compose::<D>()` that of `a b`, first order, on the joint's side. They take
+  no Jacobian: the side is read from the law, so the left pair cannot meet a right law. Two kernels
+  (`NUMERICS.md` §2.3) and no dense Jacobian; componentwise within `γ₂₄ |J||Σ||J|ᵀ` of the new
+  twins `reference::gaussian_{between, compose}`. A strongly correlated joint cancels in the stored
+  `Σ` (about one digit left at `f32` on a rigid camera pair): hold it at `f64`. `inverse` is exact
+  and changes the side, `Right` → `Left` and back, the covariance copied bit for bit. Bench rows
+  `gaussian/{between,compose}_se3/{right,left}`.
 
 ### Fixed
 

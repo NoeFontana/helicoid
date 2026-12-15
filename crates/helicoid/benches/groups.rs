@@ -43,7 +43,7 @@ use core::time::Duration;
 use criterion::measurement::WallTime;
 use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkGroup, Criterion};
 use helicoid::{
-    reference, so3, Chart, Gaussian, Jac, Left, LieGroup, Right, RnTangent, S2Chart, SEn3,
+    reference, so3, Chart, Gaussian, Jac, Left, LieGroup, Product, Right, RnTangent, S2Chart, SEn3,
     SEn3Tangent, SO3Tangent, Side, Sim3, Sim3Jac, Sim3Tangent, Tangent, S2, SE3, SO3,
 };
 use helicoid_linalg::{Mat2, Mat3, Matrix, Point, Point3, Real, Vec3, Vector};
@@ -616,6 +616,43 @@ fn gaussian<S: Fixture, const N: usize, const D: usize>(
     });
 }
 
+/// A joint law's operations on SE(3) (`0124`): `between` and `compose` of a `12 x 12` joint, a
+/// fixed pair of means at `θ = 1` and a fixed `Σ` with a cross block, since neither kernel branches
+/// on either. The left rows read the same matrix as a left law.
+fn gaussian_joint<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>) {
+    let ta = SEn3Tangent {
+        phi: phi::<S>(1.0, false),
+        rho: rho::<S, 1>(false),
+    };
+    let a = <SE3<S> as LieGroup<S>>::exp(&ta);
+    let b = a * <SE3<S> as LieGroup<S>>::exp(&ta.scale(S::of(0.1)));
+    // `A Aᵀ + I` with `A`'s entries in `[-0.2, 0.2]`, as `gaussian`'s.
+    let m: [[f64; 12]; 12] = core::array::from_fn(|r| {
+        core::array::from_fn(|c| ((r * 7 + c * 3) % 5) as f64 * 0.1 - 0.2)
+    });
+    let cov = Matrix::from_cols(core::array::from_fn(|c| {
+        Vector(core::array::from_fn(|r| {
+            let dot: f64 = (0..12).map(|k| m[r][k] * m[c][k]).sum();
+            S::of(dot + if r == c { 1.0 } else { 0.0 })
+        }))
+    }));
+    let mean = Product::from_parts(a, b);
+    let right = Gaussian::<S, Product<SE3<S>, SE3<S>>, Right, 12>::new(mean, cov);
+    let left = Gaussian::<S, Product<SE3<S>, SE3<S>>, Left, 12>::new(mean, cov);
+    g.bench_function("gaussian/between_se3/right", |b| {
+        b.iter(|| black_box(&right).between::<6>());
+    });
+    g.bench_function("gaussian/between_se3/left", |b| {
+        b.iter(|| black_box(&left).between::<6>());
+    });
+    g.bench_function("gaussian/compose_se3/right", |b| {
+        b.iter(|| black_box(&right).compose::<6>());
+    });
+    g.bench_function("gaussian/compose_se3/left", |b| {
+        b.iter(|| black_box(&left).compose::<6>());
+    });
+}
+
 /// `SO3::from_matrix` over 64 rotations whose angles and axes come from a fixed LCG, so the pivot
 /// (`tr R` or one of the three diagonals) changes unpredictably from call to call: the per-stratum
 /// rows feed one matrix and never pay a mispredicted pivot (`0079`).
@@ -725,6 +762,7 @@ fn groups(c: &mut Criterion) {
     so3_frame::<f64>(&mut g);
     gaussian::<f64, 1, 6>(&mut g, "se3");
     gaussian::<f64, 2, 9>(&mut g, "se23");
+    gaussian_joint::<f64>(&mut g);
     g.finish();
 
     let mut g = c.benchmark_group("groups/f32");
@@ -742,6 +780,7 @@ fn groups(c: &mut Criterion) {
     so3_frame::<f32>(&mut g);
     gaussian::<f32, 1, 6>(&mut g, "se3");
     gaussian::<f32, 2, 9>(&mut g, "se23");
+    gaussian_joint::<f32>(&mut g);
     g.finish();
 }
 
