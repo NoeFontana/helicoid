@@ -220,3 +220,16 @@ fn out_of_domain_does_not_panic_in_release() {
     inv.write_dense(&mut StridedMut::col_major(d.as_flattened_mut(), 3, 3));
     assert_eq!(bits(d.as_flattened())[0], f64::INFINITY.to_bits());
 }
+
+proptest::proptest! {
+    /// `0125`: `Rn` is `(Rⁿ, +)` bit for bit, at both precisions; no other group claims it.
+    #[test]
+    fn rn_is_a_vector_space_bit_for_bit(
+        a in crate::laws::sample::<3>(),
+        b in crate::laws::sample::<3>(),
+    ) {
+        crate::laws::vector_space_identities::<f64, G<f64>>(&a, &b);
+        let (a32, b32) = (a.map(|x| x as f32), b.map(|x| x as f32));
+        crate::laws::vector_space_identities::<f32, G<f32>>(&a32, &b32);
+    }
+}

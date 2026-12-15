@@ -300,6 +300,8 @@ where
 // `NUMERICS.md` §2.3 is the factors' rows side by side.
 impl<A: LieGroup, B: LieGroup<Scalar = A::Scalar>> LieGroup for Product<A, B> {
     type Jac = ProductJac<A::Jac, B::Jac>;
+    // Componentwise, every map is its factors' (`0125`).
+    const VECTOR_SPACE: bool = A::VECTOR_SPACE && B::VECTOR_SPACE;
 
     #[inline]
     fn identity() -> Self {
