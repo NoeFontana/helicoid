@@ -1,6 +1,8 @@
 //! `Gaussian` (`docs/PHASE5.md` §5, `0065`): the round trip `to_right ∘ to_left` within the
 //! sandwich bound, the `to_left`/`to_right` twins of `NUMERICS.md` §14, `mahalanobis_sq` against
-//! a dense shadow and across sides (GG.10), the mask, and the stored symmetry.
+//! a dense shadow and across sides (GG.10), the mask, and the stored symmetry; and a joint law's
+//! `between`, `compose` and `inverse` (`0124`, GG.15), from the section that says how its cases are
+//! built.
 //!
 //! A case is a pose `Exp(τ)` with its translation scaled by a lever up to `10³` (GG.13's regime),
 //! and `Σ = D₀ C D₀`, `D₀ = diag(σ_φ I, σ_ρ I)` over three decades each,
@@ -9,7 +11,7 @@
 //! bound for `d²` needs. The measured figures are `measure_gaussian`'s.
 
 use crate::laws::{self, Sample};
-use crate::{reference, Gaussian, Jac, Left, LieGroup, Product, Right, Rn, SEn3, Side, SO3};
+use crate::{reference, Gaussian, Jac, Left, LieGroup, Product, Right, Rn, SEn3, Side, Sim3, SO3};
 use core::array;
 use helicoid_linalg::{Mask, Matrix, Real, StridedMut, Vector};
 use proptest::prelude::*;
@@ -18,6 +20,7 @@ use std::format;
 type Se3<S> = SEn3<S, 1>;
 type Se23<S> = SEn3<S, 2>;
 type So3R3<S> = Product<SO3<S>, Rn<S, 3>>;
+type Rn3<S> = Rn<S, 3>;
 
 /// What one case is built from (module docs).
 #[derive(Clone, Copy, Debug)]
@@ -394,4 +397,646 @@ fn measure_gaussian() {
         );
     }
     std::println!("twins: se3 {:.4}, se23 {:.4}", t[0], t[1]);
+}
+
+// Joint laws (`0124`, GG.15): `between`, `compose` and `inverse`.
+//
+// A joint case is a pair of means and a `2D x 2D` covariance built in `f64` and rounded once. The
+// first mean is `Exp(τ_a)`, its translation scaled by a lever up to `10³` as above; the second is
+// `Exp(τ_b)` the same way, or (`rigid`) `a Δ` with `Δ = Exp(τ_b / 10)`, a second sensor attached
+// to the first. The covariance is `D₀ C D₀` over both factors, `C = (1 − ρ) I + ρ v vᵀ`, or, rigid,
+// GG.15(d)'s: `Σ_aa` that over the first factor, `ξ_b = Ad_{Δ⁻¹} ξ_a + η`, `Σ_η = 10⁻⁶ D₀²`, so the
+// four terms of the right `between` cancel to `Σ_η`.
+
+#[derive(Clone, Copy, Debug)]
+struct Joint<const D: usize, const D2: usize> {
+    a: [f64; D],
+    b: [f64; D],
+    lever: f64,
+    sphi: f64,
+    srho: f64,
+    v: [f64; D2],
+    rho: f64,
+    rigid: bool,
+}
+
+fn joint_case<const D: usize, const D2: usize>() -> impl Strategy<Value = Joint<D, D2>> {
+    (
+        laws::sample::<D>(),
+        laws::sample::<D>(),
+        0_i32..=3,
+        -3_i32..=0,
+        -3_i32..=0,
+        laws::sample::<D2>(),
+        0.0_f64..0.9,
+        proptest::bool::ANY,
+    )
+        .prop_map(|(a, b, l, p, r, v, rho, rigid)| Joint {
+            a,
+            b,
+            lever: 10_f64.powi(l),
+            sphi: 10_f64.powi(p),
+            srho: 10_f64.powi(r),
+            v,
+            rho,
+            rigid,
+        })
+}
+
+impl<const D: usize, const D2: usize> Joint<D, D2> {
+    fn from_rng(rng: &mut laws::Rng) -> Self {
+        let (a, b, v) = (rng.shaped::<D>(), rng.shaped::<D>(), rng.shaped::<D2>());
+        let mut e = || (rng.next() % 4) as i32;
+        let (l, p, r) = (e(), -e(), -e());
+        let rigid = rng.next() % 2 == 0;
+        Joint {
+            a,
+            b,
+            lever: 10_f64.powi(l),
+            sphi: 10_f64.powi(p),
+            srho: 10_f64.powi(r),
+            v,
+            rho: 0.45 * (rng.unif() + 1.0),
+            rigid,
+        }
+    }
+
+    /// The lever scales the translation components: not `φ` (`i < 3`), and not Sim(3)'s `σ`.
+    fn pose<S: Sample, G: LieGroup<S>>(&self, t: &[f64; D]) -> G {
+        let tau: [f64; D] = array::from_fn(|i| {
+            let scaled = i >= 3 && !(D == 7 && i == 6);
+            t[i] * if scaled { self.lever } else { 1.0 }
+        });
+        G::exp(&laws::tangent::<S, G, D>(&tau))
+    }
+
+    fn delta<S: Sample, G: LieGroup<S>>(&self) -> G {
+        G::exp(&laws::tangent::<S, G, D>(&self.b.map(|x| x / 10.0)))
+    }
+
+    fn means<S: Sample, G: LieGroup<S>>(&self) -> (G, G) {
+        let a = self.pose::<S, G>(&self.a);
+        let b = if self.rigid {
+            a * self.delta::<S, G>()
+        } else {
+            self.pose::<S, G>(&self.b)
+        };
+        (a, b)
+    }
+
+    fn d0(&self, i: usize) -> f64 {
+        if i % D < 3 {
+            self.sphi
+        } else {
+            self.srho
+        }
+    }
+
+    /// The joint covariance in `f64`; `t` is `Ad_{Δ⁻¹}` from the `f64` group, read when rigid.
+    fn cov64(&self, t: &[[f64; D]; D]) -> [[f64; D2]; D2] {
+        let n = laws::norm(&self.v).max(f64::MIN_POSITIVE);
+        let v: [f64; D2] = array::from_fn(|i| self.v[i] / n);
+        let c = |i: usize, j: usize| {
+            let cij = if i == j { 1.0 - self.rho } else { 0.0 } + self.rho * v[i] * v[j];
+            self.d0(i) * cij * self.d0(j)
+        };
+        if !self.rigid {
+            return array::from_fn(|i| array::from_fn(|j| c(i, j)));
+        }
+        let aa: [[f64; D]; D] = array::from_fn(|i| array::from_fn(|j| c(i, j)));
+        let ab: [[f64; D]; D] =
+            array::from_fn(|i| array::from_fn(|j| (0..D).map(|k| aa[i][k] * t[j][k]).sum()));
+        let bb: [[f64; D]; D] = array::from_fn(|i| {
+            array::from_fn(|j| {
+                let tat: f64 = (0..D).map(|k| t[i][k] * ab[k][j]).sum();
+                tat + if i == j {
+                    1e-6 * self.d0(i) * self.d0(i)
+                } else {
+                    0.0
+                }
+            })
+        });
+        array::from_fn(|i| {
+            array::from_fn(|j| match (i < D, j < D) {
+                (true, true) => aa[i][j],
+                (true, false) => ab[i][j - D],
+                (false, true) => ab[j][i - D],
+                (false, false) => bb[i - D][j - D],
+            })
+        })
+    }
+
+    fn joint<S: Sample, G: LieGroup<S>, Sd: Side>(
+        &self,
+        t: &[[f64; D]; D],
+    ) -> Gaussian<S, Product<G, G>, Sd, D2> {
+        let (a, b) = self.means::<S, G>();
+        let c = self.cov64(t);
+        let cov = Matrix::from_cols(array::from_fn(|j| {
+            Vector(array::from_fn(|i| S::constant(c[i][j])))
+        }));
+        Gaussian::new(Product::from_parts(a, b), cov)
+    }
+}
+
+/// `Ad_{Δ⁻¹}` of the case's `Δ`, dense in `f64`.
+fn ad_dinv<G: LieGroup<f64>, const D: usize, const D2: usize>(c: &Joint<D, D2>) -> [[f64; D]; D] {
+    ad::<f64, G, D>(&c.delta::<f64, G>().inverse())
+}
+
+fn f64_rect<S: Real, const R: usize, const C: usize>(m: &Matrix<S, R, C>) -> [[f64; C]; R] {
+    array::from_fn(|r| array::from_fn(|c| m.get(r, c).value_f64()))
+}
+
+/// The dense `[J_a J_b]` in `f64`, row-major.
+fn jdense<S: Real, G: LieGroup<S>, const D: usize, const D2: usize>(
+    ja: &G::Jac,
+    jb: &G::Jac,
+) -> [[f64; D2]; D] {
+    let (a, b) = (
+        reference::dense::<S, G::Tangent, G::Jac, D>(ja),
+        reference::dense::<S, G::Tangent, G::Jac, D>(jb),
+    );
+    array::from_fn(|r| {
+        array::from_fn(|c| {
+            if c < D {
+                a[r][c].value_f64()
+            } else {
+                b[r][c - D].value_f64()
+            }
+        })
+    })
+}
+
+/// `m s mᵀ` in `f64` for a `D x D2` `m`, each sum left to right; `abs` takes `|m| |s| |m|ᵀ`.
+fn rect_sandwich<const D: usize, const D2: usize>(
+    m: &[[f64; D2]; D],
+    s: &[[f64; D2]; D2],
+    abs: bool,
+) -> [[f64; D]; D] {
+    let f = |x: f64| if abs { x.abs() } else { x };
+    array::from_fn(|i| {
+        array::from_fn(|k| {
+            (0..D2)
+                .map(|p| {
+                    (0..D2)
+                        .map(|q| f(m[i][p]) * f(s[p][q]) * f(m[k][q]))
+                        .sum::<f64>()
+                })
+                .sum()
+        })
+    })
+}
+
+fn add<const D: usize>(a: &[[f64; D]; D], b: &[[f64; D]; D]) -> [[f64; D]; D] {
+    array::from_fn(|i| array::from_fn(|j| a[i][j] + b[i][j]))
+}
+
+fn scaled<const D: usize>(a: &[[f64; D]; D], k: f64) -> [[f64; D]; D] {
+    a.map(|r| r.map(|x| k * x))
+}
+
+/// `[J_a J_b]` of `between` (`first`) or `compose`, from the same rows the twins read.
+fn rows<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: usize>(
+    a: &G,
+    b: &G,
+    compose: bool,
+) -> [[f64; D2]; D] {
+    let (ja, jb) = if compose {
+        a.compose_jacobians::<Sd>(b)
+    } else {
+        let (jb, ja) = b.inv_mul_jacobians::<Sd>(a);
+        (ja, jb)
+    };
+    jdense::<S, G, D, D2>(&ja, &jb)
+}
+
+/// The kernel against its dense twin, in units of `u |J||Σ||J|ᵀ` componentwise: the `k` of
+/// `γ_k`, measured.
+fn twin_k<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: usize>(
+    joint: &Gaussian<S, Product<G, G>, Sd, D2>,
+    compose: bool,
+) -> f64 {
+    let got = if compose {
+        joint.compose::<D>()
+    } else {
+        joint.between::<D>()
+    };
+    let mut out = [[S::zero(); D]; D];
+    let mut view = StridedMut::with_strides(out.as_flattened_mut(), D, D, D, 1);
+    if compose {
+        reference::gaussian_compose::<S, G, Sd, D, D2>(joint, &mut view);
+    } else {
+        reference::gaussian_between::<S, G, Sd, D, D2>(joint, &mut view);
+    }
+    let (a, b) = joint.mean.parts();
+    let j = rows::<S, G, Sd, D, D2>(a, b, compose);
+    let bound = scaled(
+        &rect_sandwich(&j, &f64_rect(joint.cov()), true),
+        laws::unit::<S>(),
+    );
+    ratio(
+        &f64_of(got.cov()),
+        &out.map(|r| r.map(S::value_f64)),
+        &bound,
+    )
+}
+
+/// The right `between` taken to the left equals the joint taken to the left and then `between`,
+/// in units of `u (M_R|Σ|M_Rᵀ + M_L|Σ|M_Lᵀ)`: `M_R = |Ad_F||J_R|` and
+/// `M_L = |Ad_{a⁻¹}| |[−I, I]| |diag(Ad_a, Ad_b)|`, the two paths' products of absolute values.
+fn diagram_k<S: Sample, G: LieGroup<S>, const D: usize, const D2: usize>(
+    c: &Joint<D, D2>,
+    t: &[[f64; D]; D],
+) -> f64 {
+    let r = c.joint::<S, G, Right>(t);
+    let (a, b) = r.mean.parts();
+    let p = r.between::<D>().to_left();
+    let q = r.to_left().between::<D>();
+    let jr = rows::<S, G, Right, D, D2>(a, b, false);
+    let adf = ad::<S, G, D>(&b.inv_mul(a)).map(|r| r.map(f64::abs));
+    let mr: [[f64; D2]; D] =
+        array::from_fn(|i| array::from_fn(|j| (0..D).map(|k| adf[i][k] * jr[k][j].abs()).sum()));
+    let (aai, aa, ab) = (
+        ad::<S, G, D>(&a.inverse()),
+        ad::<S, G, D>(a),
+        ad::<S, G, D>(b),
+    );
+    let (la, lb) = (abs_mul(&aai, &aa), abs_mul(&aai, &ab));
+    let ml: [[f64; D2]; D] =
+        array::from_fn(|i| array::from_fn(|j| if j < D { la[i][j] } else { lb[i][j - D] }));
+    let s = f64_rect(r.cov());
+    let bound = scaled(
+        &add(&rect_sandwich(&mr, &s, true), &rect_sandwich(&ml, &s, true)),
+        laws::unit::<S>(),
+    );
+    ratio(&f64_of(p.cov()), &f64_of(q.cov()), &bound)
+}
+
+/// `joint` with its first factor inverted: mean `(a⁻¹, b)`, `Σ'_aa = aa`, `Σ'_ab = −T Σ_ab`.
+fn first_inverted<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: usize>(
+    joint: &Gaussian<S, Product<G, G>, Sd, D2>,
+    aa: &Matrix<S, D, D>,
+    t: &G::Jac,
+) -> Gaussian<S, Product<G, G>, Sd, D2> {
+    let (a, b) = joint.mean.parts();
+    let s = joint.cov();
+    let nt = t.neg();
+    let y: [[S; D]; D] = array::from_fn(|c| {
+        let col: [S; D] = array::from_fn(|r| s.get(r, D + c));
+        let mut out = [S::zero(); D];
+        crate::Tangent::write_dense(
+            &nt.apply(&<G::Tangent as crate::Tangent<S>>::read_dense(&col)),
+            &mut out,
+        );
+        out
+    });
+    let cov = Matrix::from_cols(array::from_fn(|j| {
+        Vector(array::from_fn(|i| match (i < D, j < D) {
+            (true, true) => aa.get(i, j),
+            (true, false) => y[j - D][i],
+            (false, true) => y[i - D][j],
+            (false, false) => s.get(i, j),
+        }))
+    }));
+    Gaussian::new(Product::from_parts(a.inverse(), *b), cov)
+}
+
+/// `between` against `compose` of the joint with its first factor's law inverted (GG.15(a)) and
+/// taken back to its side, its cross block mapped by `−T`: `T = Ad_a` on the right, `Ad_{a⁻¹}` on
+/// the left. In units of `u (|J_β||Σ||J_β|ᵀ + M|Σ|Mᵀ)`, `M = |J_κ| diag(|T|, I)`.
+fn via_inverse_k<S: Sample, G: LieGroup<S>, const D: usize, const D2: usize>(
+    c: &Joint<D, D2>,
+    t: &[[f64; D]; D],
+) -> f64 {
+    fn score<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: usize>(
+        joint: &Gaussian<S, Product<G, G>, Sd, D2>,
+        inverted: &Gaussian<S, Product<G, G>, Sd, D2>,
+        t: &G::Jac,
+    ) -> f64 {
+        let (a, b) = joint.mean.parts();
+        let (ai, _) = inverted.mean.parts();
+        let jb = rows::<S, G, Sd, D, D2>(a, b, false);
+        let jk = rows::<S, G, Sd, D, D2>(ai, b, true);
+        let td = reference::dense::<S, G::Tangent, G::Jac, D>(t).map(|r| r.map(S::value_f64));
+        let m: [[f64; D2]; D] = array::from_fn(|i| {
+            array::from_fn(|j| {
+                if j < D {
+                    (0..D).map(|k| jk[i][k].abs() * td[k][j].abs()).sum()
+                } else {
+                    jk[i][j].abs()
+                }
+            })
+        });
+        let s = f64_rect(joint.cov());
+        let bound = scaled(
+            &add(&rect_sandwich(&jb, &s, true), &rect_sandwich(&m, &s, true)),
+            laws::unit::<S>(),
+        );
+        let (p, q) = (joint.between::<D>(), inverted.compose::<D>());
+        ratio(&f64_of(p.cov()), &f64_of(q.cov()), &bound)
+    }
+    let r = c.joint::<S, G, Right>(t);
+    let a = *r.mean.parts().0;
+    let aa = Gaussian::<S, G, Right, D>::new(a, block::<S, D, D2>(r.cov(), 0, 0));
+    let ta = a.adjoint();
+    let right = score::<S, G, Right, D, D2>(
+        &r,
+        &first_inverted(&r, aa.inverse().to_right().cov(), &ta),
+        &ta,
+    );
+    let l = c.joint::<S, G, Left>(t);
+    let al = Gaussian::<S, G, Left, D>::new(a, block::<S, D, D2>(l.cov(), 0, 0));
+    let tl = a.inverse().adjoint();
+    let left = score::<S, G, Left, D, D2>(
+        &l,
+        &first_inverted(&l, al.inverse().to_left().cov(), &tl),
+        &tl,
+    );
+    laws::worst(right, left)
+}
+
+fn block<S: Real, const D: usize, const D2: usize>(
+    m: &Matrix<S, D2, D2>,
+    r0: usize,
+    c0: usize,
+) -> Matrix<S, D, D> {
+    Matrix::from_cols(array::from_fn(|c| {
+        Vector(array::from_fn(|r| m.get(r0 + r, c0 + c)))
+    }))
+}
+
+/// With `Σ_ab = 0`, `compose` is GG.9(c): `propagate` of the first factor's law by `Ad_{b⁻¹}` plus
+/// `Σ_bb` on the right, `Σ_aa` plus `propagate` of the second's by `Ad_a` on the left, **as
+/// values**, every entry (`x − y` is `±0` exactly when the two are equal).
+fn independent_is_gg9c<S: Sample, G: LieGroup<S>, const D: usize, const D2: usize>(
+    c: &Joint<D, D2>,
+    t: &[[f64; D]; D],
+) -> bool {
+    fn one<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: usize>(
+        joint: &Gaussian<S, Product<G, G>, Sd, D2>,
+    ) -> bool {
+        let s = joint.cov();
+        let cov = Matrix::from_cols(array::from_fn(|j| {
+            Vector(array::from_fn(|i| {
+                if (i < D) == (j < D) {
+                    s.get(i, j)
+                } else {
+                    S::zero()
+                }
+            }))
+        }));
+        let (a, b) = (*joint.mean.parts().0, *joint.mean.parts().1);
+        let got = Gaussian::<S, Product<G, G>, Sd, D2>::new(Product::from_parts(a, b), cov)
+            .compose::<D>();
+        let (aa, bb) = (block::<S, D, D2>(&cov, 0, 0), block::<S, D, D2>(&cov, D, D));
+        let want = |r: usize, c: usize| match Sd::IS_RIGHT {
+            true => {
+                let p =
+                    Gaussian::<S, G, Sd, D>::new(a, aa).propagate(&b.inverse().adjoint(), a * b);
+                p.cov().get(r, c) + bb.get(r, c)
+            }
+            false => {
+                let p = Gaussian::<S, G, Sd, D>::new(b, bb).propagate(&a.adjoint(), a * b);
+                aa.get(r, c) + p.cov().get(r, c)
+            }
+        };
+        (0..D).all(|r| (0..D).all(|c| (got.cov().get(r, c) - want(r, c)).value_f64() == 0.0))
+    }
+    one::<S, G, Right, D, D2>(&c.joint::<S, G, Right>(t))
+        && one::<S, G, Left, D, D2>(&c.joint::<S, G, Left>(t))
+}
+
+/// `inverse` copies the covariance bit for bit and takes `mean.inverse()`, and twice returns the
+/// covariance bit for bit, on both sides.
+fn inverse_is_exact<S: Sample, G: LieGroup<S>, const D: usize, const D2: usize>(
+    c: &Joint<D, D2>,
+) -> bool {
+    let (a, _) = c.means::<S, G>();
+    let s = block::<S, D, D2>(c.joint::<S, G, Right>(&[[0.0; D]; D]).cov(), 0, 0);
+    let bits = |m: &Matrix<S, D, D>| -> [[u64; D]; D] {
+        array::from_fn(|r| array::from_fn(|c| m.get(r, c).value_f64().to_bits()))
+    };
+    let tbits = |g: &G| -> [u64; D] {
+        let mut out = [S::zero(); D];
+        crate::Tangent::write_dense(&g.log(), &mut out);
+        out.map(|x| x.value_f64().to_bits())
+    };
+    let r = Gaussian::<S, G, Right, D>::new(a, s);
+    let l = Gaussian::<S, G, Left, D>::new(a, s);
+    let (ri, li) = (r.inverse(), l.inverse());
+    bits(ri.cov()) == bits(r.cov())
+        && bits(li.cov()) == bits(l.cov())
+        && tbits(&ri.mean) == tbits(&a.inverse())
+        && tbits(&li.mean) == tbits(&a.inverse())
+        && bits(ri.inverse().cov()) == bits(r.cov())
+        && bits(li.inverse().cov()) == bits(l.cov())
+}
+
+/// The three misreadings of GG.15(d), each a dense `f64` law, against the right `between`'s twin
+/// in the twin's units (`twin_k`'s): the left pair on the right law, `Ad_F` for `Ad_F⁻¹`, and the
+/// cross block transposed. Each must exceed the bound by far, so the twin is seen to fail.
+fn misreadings_k<G: LieGroup<f64>, const D: usize, const D2: usize>(
+    c: &Joint<D, D2>,
+    t: &[[f64; D]; D],
+) -> [f64; 3] {
+    let joint = c.joint::<f64, G, Right>(t);
+    let (a, b) = joint.mean.parts();
+    let mut out = [[0.0; D]; D];
+    let mut view = StridedMut::with_strides(out.as_flattened_mut(), D, D, D, 1);
+    reference::gaussian_between::<f64, G, Right, D, D2>(&joint, &mut view);
+    let s = f64_rect(joint.cov());
+    let jr = rows::<f64, G, Right, D, D2>(a, b, false);
+    let bound = scaled(&rect_sandwich(&jr, &s, true), laws::unit::<f64>());
+    let left = rows::<f64, G, Left, D, D2>(a, b, false);
+    let adf = jdense::<f64, G, D, D2>(
+        &b.inv_mul(a).adjoint().neg(),
+        &<G::Jac as Jac<f64, G::Tangent>>::identity(),
+    );
+    let transposed: [[f64; D2]; D2] = array::from_fn(|i| {
+        array::from_fn(|j| match (i < D, j < D) {
+            (true, false) => s[j - D][i + D],
+            (false, true) => s[i - D][j + D],
+            _ => s[i][j],
+        })
+    });
+    [
+        rect_sandwich(&left, &s, false),
+        rect_sandwich(&adf, &s, false),
+        rect_sandwich(&jr, &transposed, false),
+    ]
+    .map(|bad| ratio(&bad, &out, &bound))
+}
+
+/// The fewest `u` by which each misreading of [`misreadings_k`] misses, over `n` seeded cases.
+fn misreadings_min<G: LieGroup<f64>, const D: usize, const D2: usize>(n: usize) -> [f64; 3] {
+    let mut rng = laws::Rng(0x0124_6D69_7372_6561);
+    let mut w = [f64::INFINITY; 3];
+    for _ in 0..n {
+        let c = Joint::<D, D2>::from_rng(&mut rng);
+        let got = misreadings_k::<G, D, D2>(&c, &ad_dinv::<G, D, D2>(&c));
+        for (acc, v) in w.iter_mut().zip(got) {
+            // NaN is no evidence of a miss.
+            *acc = if v.is_nan() { f64::NAN } else { acc.min(v) };
+        }
+    }
+    w
+}
+
+macro_rules! joint_for {
+    ($m:ident, $G:ident, $D:literal, $D2:literal) => {
+        mod $m {
+            use super::*;
+            const D: usize = $D;
+            const D2: usize = $D2;
+
+            fn t(c: &Joint<D, D2>) -> [[f64; D]; D] {
+                ad_dinv::<$G<f64>, D, D2>(c)
+            }
+            fn twins(c: &Joint<D, D2>, compose: bool) -> f64 {
+                let t = t(c);
+                [
+                    twin_k::<f64, $G<f64>, Right, D, D2>(&c.joint(&t), compose),
+                    twin_k::<f64, $G<f64>, Left, D, D2>(&c.joint(&t), compose),
+                    twin_k::<f32, $G<f32>, Right, D, D2>(&c.joint(&t), compose),
+                    twin_k::<f32, $G<f32>, Left, D, D2>(&c.joint(&t), compose),
+                ]
+                .into_iter()
+                .fold(0.0, laws::worst)
+            }
+            fn diagram(c: &Joint<D, D2>) -> f64 {
+                let t = t(c);
+                laws::worst(
+                    diagram_k::<f64, $G<f64>, D, D2>(c, &t),
+                    diagram_k::<f32, $G<f32>, D, D2>(c, &t),
+                )
+            }
+            fn via_inverse(c: &Joint<D, D2>) -> f64 {
+                let t = t(c);
+                laws::worst(
+                    via_inverse_k::<f64, $G<f64>, D, D2>(c, &t),
+                    via_inverse_k::<f32, $G<f32>, D, D2>(c, &t),
+                )
+            }
+
+            proptest! {
+                #[test]
+                fn gaussian_between_matches_reference(c in joint_case::<D, D2>()) {
+                    laws::within(twins(&c, false), JOINT_TWIN)?;
+                }
+                #[test]
+                fn gaussian_compose_matches_reference(c in joint_case::<D, D2>()) {
+                    laws::within(twins(&c, true), JOINT_TWIN)?;
+                }
+                #[test]
+                fn the_side_diagram_commutes(c in joint_case::<D, D2>()) {
+                    laws::within(diagram(&c), JOINT_DIAGRAM)?;
+                }
+                #[test]
+                fn between_is_compose_after_inverse(c in joint_case::<D, D2>()) {
+                    laws::within(via_inverse(&c), JOINT_VIA_INVERSE)?;
+                }
+                #[test]
+                fn independence_recovers_gg9c(c in joint_case::<D, D2>()) {
+                    let t = t(&c);
+                    prop_assert!(independent_is_gg9c::<f64, $G<f64>, D, D2>(&c, &t));
+                    prop_assert!(independent_is_gg9c::<f32, $G<f32>, D, D2>(&c, &t));
+                }
+                #[test]
+                fn gaussian_inverse_is_exact(c in joint_case::<D, D2>()) {
+                    prop_assert!(inverse_is_exact::<f64, $G<f64>, D, D2>(&c));
+                    prop_assert!(inverse_is_exact::<f32, $G<f32>, D, D2>(&c));
+                }
+            }
+
+            /// The worst of each law over `10⁵` seeded cases, in its own units, and the fewest
+            /// `u` each misreading misses by over `10⁴`: the figures the bounds are recorded from.
+            #[test]
+            #[ignore = "measurement: prints the figures the bounds are recorded from"]
+            #[allow(clippy::print_stdout)]
+            fn measure_joint() {
+                let mut rng = laws::Rng(0x0124_6A6F_696E_7400);
+                let mut w = [0.0_f64; 4];
+                for _ in 0..100_000 {
+                    let c = Joint::<D, D2>::from_rng(&mut rng);
+                    let got = [
+                        twins(&c, false),
+                        twins(&c, true),
+                        diagram(&c),
+                        via_inverse(&c),
+                    ];
+                    for (acc, v) in w.iter_mut().zip(got) {
+                        *acc = laws::worst(*acc, v);
+                    }
+                }
+                let m = misreadings_min::<$G<f64>, D, D2>(10_000);
+                std::println!(
+                    "{}: between {:.3} compose {:.3} diagram {:.3} via inverse {:.3}; \
+                     misreadings left pair {:.3e} Ad_F {:.3e} transposed {:.3e}",
+                    stringify!($m),
+                    w[0],
+                    w[1],
+                    w[2],
+                    w[3],
+                    m[0],
+                    m[1],
+                    m[2]
+                );
+            }
+        }
+    };
+}
+
+/// [`misreadings_k`]'s three, each over `10³` seeded cases: the fewest `u` by which it misses must
+/// be far above the twin's bound. Not on `R³`, whose adjoint is `I`: there the left pair and
+/// `Ad_F` are the right law.
+macro_rules! rejects_for {
+    ($m:ident, $G:ident, $D:literal, $D2:literal) => {
+        mod $m {
+            use super::*;
+            fn misses(i: usize) -> f64 {
+                misreadings_min::<$G<f64>, $D, $D2>(1_000)[i]
+            }
+            #[test]
+            fn between_rejects_the_left_pair_on_a_right_law() {
+                assert!(misses(0) > MISREADING, "{}", misses(0));
+            }
+            #[test]
+            fn between_rejects_ad_f_for_its_inverse() {
+                assert!(misses(1) > MISREADING, "{}", misses(1));
+            }
+            #[test]
+            fn between_rejects_the_cross_block_transposed() {
+                assert!(misses(2) > MISREADING, "{}", misses(2));
+            }
+        }
+    };
+}
+
+// Worst of `measure_joint` (10⁵ cases each, both sides, `f64` and `f32` folded), in `u` of each
+// law's componentwise bound — between / compose / diagram / via inverse: SO3 7.787 / 6.371 /
+// 4.582 / 3.894, SE3 11.035 / 10.540 / 4.787 / 12.509, SE23 10.961 / 11.475 / 5.745 / 11.732,
+// Sim3 11.614 / 10.967 / 6.081 / 36.741, R3 3.834 / 3.513 / 1.930 / 1.926. Each bound is twice the
+// worst over the groups, rounded up: the twins' `k` of `γ_k |J||Σ||J|ᵀ` is `24` (`0124` decision
+// 6). The misreadings miss the twin by at least 1.428e9 `u` (SO3's left pair; SE3 5.6e10, SE23
+// 4.0e10, Sim3 1.3e12) over 10⁴ cases, so `1e6` is far from both.
+const JOINT_TWIN: f64 = 24.0;
+const JOINT_DIAGRAM: f64 = 13.0;
+const JOINT_VIA_INVERSE: f64 = 74.0;
+const MISREADING: f64 = 1e6;
+
+mod joint {
+    use super::*;
+    joint_for!(so3, SO3, 3, 6);
+    joint_for!(se3, Se3, 6, 12);
+    joint_for!(se23, Se23, 9, 18);
+    joint_for!(sim3, Sim3, 7, 14);
+    joint_for!(rn3, Rn3, 3, 6);
+    mod rejects {
+        use super::*;
+        rejects_for!(so3, SO3, 3, 6);
+        rejects_for!(se3, Se3, 6, 12);
+        rejects_for!(se23, Se23, 9, 18);
+        rejects_for!(sim3, Sim3, 7, 14);
+    }
 }

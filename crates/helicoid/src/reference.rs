@@ -30,7 +30,7 @@ use crate::product::ProductJac;
 use crate::side::Side;
 use crate::so3::SO3Tangent;
 use crate::traits::{Jac, LieGroup, Tangent};
-use crate::{Chart, Quat, RnTangent, S2Chart, Sim3Jac, S2, SE3, SO3};
+use crate::{Chart, Gaussian, Product, Quat, RnTangent, S2Chart, Sim3Jac, S2, SE3, SO3};
 use helicoid_linalg::{Mask, Mat3, Matrix, Point3, Precision, Real, StridedMut, Vec3, Vector};
 
 /// The terms added left to right from the first, `+0` when there are none.
@@ -607,6 +607,77 @@ pub fn productjac_sandwich<S, TA, TB, JA, JB, const D: usize>(
         "productjac_sandwich: the view is not D x D"
     );
     sandwich_dense(&dense::<S, (TA, TB), ProductJac<JA, JB>, D>(j), cov, out);
+}
+
+/// The twin of [`Gaussian::between`] (`NUMERICS.md` §14, `0124`): `J Σ Jᵀ` with the dense
+/// `D x 2D` `J = [J_a J_b]`, `(J_b, J_a)` being `b.inv_mul_jacobians::<Sd>(&a)` written by
+/// `write_dense`. Writes the covariance to the `D x D` view `out`; the mean is `b.inv_mul(&a)`.
+///
+/// Entry `(i, k)` is `Σ_p Σ_q J_ip Σ_pq J_kq`, the inner sum over `q` left to right from its first
+/// term, then those `2D` sums over `p` the same way: every one of the `4D²` products per entry is
+/// formed, the identity block and the structural zeros included. The result is not symmetrized.
+///
+/// # Domain
+///
+/// `D2 == 2 D == 2 G::DOF` (a build-time assertion) and `out` is `D x D`, checked by
+/// `debug_assert!`; a smaller view panics in the strided access, the one documented panic class
+/// (D11).
+pub fn gaussian_between<S, G, Sd, const D: usize, const D2: usize>(
+    joint: &Gaussian<S, Product<G, G>, Sd, D2>,
+    out: &mut StridedMut<'_, S>,
+) where
+    S: Real,
+    G: LieGroup<S>,
+    Sd: Side,
+{
+    let (a, b) = joint.mean.parts();
+    let (jb, ja) = b.inv_mul_jacobians::<Sd>(a);
+    joint_sandwich::<S, G, D, D2>(&ja, &jb, joint.cov(), out);
+}
+
+/// The twin of [`Gaussian::compose`] (`NUMERICS.md` §14, `0124`): [`gaussian_between`]'s dense
+/// `J Σ Jᵀ` with `(J_a, J_b) = a.compose_jacobians::<Sd>(&b)`. Writes the covariance to the
+/// `D x D` view `out`; the mean is `a * b`.
+///
+/// # Domain
+///
+/// As [`gaussian_between`].
+pub fn gaussian_compose<S, G, Sd, const D: usize, const D2: usize>(
+    joint: &Gaussian<S, Product<G, G>, Sd, D2>,
+    out: &mut StridedMut<'_, S>,
+) where
+    S: Real,
+    G: LieGroup<S>,
+    Sd: Side,
+{
+    let (a, b) = joint.mean.parts();
+    let (ja, jb) = a.compose_jacobians::<Sd>(b);
+    joint_sandwich::<S, G, D, D2>(&ja, &jb, joint.cov(), out);
+}
+
+/// `[J_a J_b] Σ [J_a J_b]ᵀ`, dense, summed as [`gaussian_between`] states: the body of both joint
+/// twins.
+fn joint_sandwich<S: Real, G: LieGroup<S>, const D: usize, const D2: usize>(
+    ja: &G::Jac,
+    jb: &G::Jac,
+    cov: &Matrix<S, D2, D2>,
+    out: &mut StridedMut<'_, S>,
+) {
+    const { assert!(D2 == 2 * D && D == <G as LieGroup<S>>::DOF) };
+    debug_assert!(
+        out.rows() == D && out.cols() == D,
+        "joint_sandwich: the view is not D x D"
+    );
+    let mut j = [[S::zero() / S::zero(); D2]; D];
+    let mut view = StridedMut::with_strides(j.as_flattened_mut(), D, D2, D2, 1);
+    ja.write_dense(&mut view.block(0, 0, D, D));
+    jb.write_dense(&mut view.block(0, D, D, D));
+    for (i, ji) in j.iter().enumerate() {
+        for (k, jk) in j.iter().enumerate() {
+            let row = |p: usize| sum((0..D2).map(|q| ji[p] * cov.get(p, q) * jk[q]));
+            out.set(i, k, sum((0..D2).map(row)));
+        }
+    }
 }
 
 /// [`sen3jac_mul`]'s twin for [`Sim3Jac`]: the dense `7 x 7` product

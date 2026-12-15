@@ -123,8 +123,9 @@ reach `inv_mul`: it is inherent on `SEn3` and `Sim3`, not on `LieGroup`.
      $u = -\mathrm{Ad}_{F^{-1}}\xi_a$, $v = \xi_b$ for the right `between`, is linear in $\Sigma_{ab}$
      and does not vanish: about $\sigma$ of one standard deviation. It is not applied.
    - rounding: componentwise within $\gamma_k\lvert J\rvert\lvert\Sigma\rvert\lvert J\rvert^\top$
-     ($k$ measured at step 2), against the inputs. Where the factors are strongly correlated the four
-     terms cancel: on GG.15(d)'s example the result keeps about ten digits at `f64`
+     ($k = 24$, measured at step 2: twice the worst kernel-to-twin gap, $11.6$ on Sim(3), over
+     $10^5$ cases per group, both sides and precisions), against the inputs. Where the factors are
+     strongly correlated the four terms cancel: on GG.15(d)'s example the result keeps about ten digits at `f64`
      ($9.5\times10^{-11}$ relative on the diagonal) and one at `f32` ($6.8\times10^{-2}$). The loss is
      in the stored $\Sigma$: perturbing its entries by $u$ already moves the answer by
      $u\lvert\Sigma\rvert$, so no algorithm on a stored $\Sigma$ recovers it. `mahalanobis_sq`'s mask
