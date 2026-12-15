@@ -451,14 +451,14 @@ impl<S: Real> SO3<S> {
         (block, rt)
     }
 
-    /// One Newton step back onto the unit sphere (`NUMERICS.md` §3.6): [`Quat::renormalize`] on
+    /// One step back onto the unit sphere (`NUMERICS.md` §3.6, `0127`): [`Quat::renormalize`] on
     /// the stored quaternion, bit for bit.
     ///
     /// # Domain
     ///
-    /// None is asserted, as for [`Quat::renormalize`]: the step is a normalization only for
-    /// `|‖q‖² − 1| ≤ 2^-26.29` (`f64`) or `2^-11.79` (`f32`), the drift a composition chain
-    /// accumulates, and is defined everywhere else (`NUMERICS.md` §12).
+    /// None is asserted, as for [`Quat::renormalize`]: the step is a normalization for
+    /// `|‖q‖² − 1| ≤ 2^-17.44` (`f64`) or `2^-7.77` (`f32`), which holds the drift band a
+    /// composition chain accumulates, and is defined everywhere else (`NUMERICS.md` §12).
     #[inline]
     pub fn renormalize(&mut self) {
         self.0.renormalize();

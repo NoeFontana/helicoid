@@ -125,7 +125,7 @@ $5.7\times10^{-101}$; singular values (`mp.svd_r`) against $\frac12$ and $2$: $2
   *One repeated step* (a constant rate: fixed axis and angle): a systematic bias, $\eta$ **linear** in $n$, about $0.7u$ per retraction, of a size and a sign that depend on the angle ($+0.78$, $-0.05$, $+0.71$, $+0.65$, $+0.75$ at step angles $10^{-3}$, $10^{-2}$, $0.05$, $0.1$, $1$; mean over $200$ axes).
   At four of these five angles $\lvert\eta\rvert$ reaches the bound of `from_wxyz_unchecked`, $2^{-40} = 8192u$, after $\approx10^4$ retractions; the random walk would need $\sim5\times10^7$ (an extrapolation of the $\sqrt n$ law, whose runs stop at $10^5$). In `f32` (unit roundoff $u_{32}$) the repeated
   step biases by $0.3$ to $0.8u_{32}$ per retraction (angles $10^{-2}$ to $1$) and the bound $2^{-16} = 256u_{32}$ is met after $3\times10^2$ to $9\times10^2$ retractions.
-- (c) Within that domain the pair is a left-inverse pair only to $\lvert\eta\rvert \le 2^{-40}$ ($8192u$), not to rounding. `renormalize` sends $\eta \mapsto -\frac34\eta^2 + \frac14\eta^3$ exactly (SO.14), below $u$ from $2^{-40}$.
+- (c) Within that domain the pair is a left-inverse pair only to $\lvert\eta\rvert \le 2^{-40}$ ($8192u$), not to rounding. `renormalize` sends $\eta \mapsto \frac58\eta^3 - \frac{15}{64}\eta^4 + \frac9{64}\eta^5$ exactly (SO.14(b), `0127`), below $u$ from $2^{-40}$ (from $2^{-17.44}$ on).
 - (d) *Three readings of "the Jacobian at a stored non-unit $q$".* A: the printed formulas, $P(q)$ and $M(q)$. B: the derivative of the definition at $q$, $P(q)$ and $M(q)/\lVert q\rVert^2$. C: the derivative at the projected point
   $\hat q$ (the reading of `so3_act`, `PHASE1.md` §4.3: $R(q/\lVert q\rVert)$), $P(q)/\lVert q\rVert$ and $M(q)/\lVert q\rVert$. A and B agree for $P$; $M$ differs between A and B by $\lvert\eta\rvert$, and every other pair by $\lvert\eta\rvert/2$ (to first order): at the `q:nonunit` stratum,
   $\lvert\eta\rvert = 2^{-45}$ (`PHASE1.md` §4.4), $256u$ and $128u$ of pure disagreement about the reference.
@@ -247,7 +247,7 @@ The options-off modes of (a) and the coupling of the two options are read from `
 - (d) *Drift.* For a non-unit stored $q$ the pair is exact but $MP = \lVert q\rVert^2I$ (AJ.5): in the model of AJ.5(b), $\lvert\eta\rvert$ is $\approx1.1\sqrt n\,u$ (rms; a fit over $n \le 10^5$) after $n$ independent retractions and grows linearly, $\approx0.7u$ per retraction, for a repeated step; a consumer that needs the stored $q$ to stay inside `from_wxyz_unchecked`'s domain ($\lvert\eta\rvert \le 2^{-40}$ in `f64`, $2^{-16}$ in `f32`; `NUMERICS.md` §3.6) renormalizes (`renormalize`) at a fixed cadence
   set by the linear case — about $10^4$ retractions in `f64` ($2^{-40} = 8192u$, so $8192/0.7 = 1.2\times10^4$), a few hundred in `f32` ($2^{-16} = 256u_{32}$, $366$) — not by the random walk. $MP = I$ *to rounding* is a
   stricter requirement and this cadence does not meet it: $10^4$ retractions leave $\lvert\eta\rvert \approx 7000u = 2^{-40.2}$, which is the domain bound and what AJ.5(c) calls *not* to rounding. A consumer that needs
-  $MP = I$ to rounding renormalizes after every retraction, one step costing $\approx0.7u$ and `renormalize` reaching below $u$ only from $2^{-40}$ (SO.14).
+  $MP = I$ to rounding renormalizes after every retraction, one step costing $\approx0.7u$ and `renormalize` reaching rounding level from $2^{-40}$ (SO.14(b), SO.15(a)).
 
 *Proof.* (a), (b) AJ.3, AJ.4, AJ.6. (c) The inner-product bound of [Higham], ch. 3, and $\lVert P\rVert_2 = \frac12$. (d) AJ.5. $\square$
 

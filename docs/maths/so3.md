@@ -28,7 +28,7 @@ not the tangent dimension of the index.
 | SO.9 | $\mathrm{Ad}_R = R$, $\mathrm{ad}_\varphi = W$ | §3.5 | `adjoint`, `ad` |
 | SO.10 | $\partial(Rp)/\partial R$ (both sides), $\partial/\partial p$; the SE(3) rows | §2.4 | `act_jacobians` |
 | SO.11–SO.13 | $4qq^\top = K(R) + I$; Shepperd's four extractions, pivot rule, error bound $\tfrac74\varepsilon$, the output sign; non-orthogonal input; nearest rotation | §3.4 | `SO3::from_matrix` |
-| SO.14–SO.15 | Newton step: $\lVert q'\rVert^2 - 1 = -\tfrac34\eta^2 + \tfrac14\eta^3$ exactly; the $2^{-40}$, $2^{-16}$ bounds | §3.6 | `renormalize`, `Quat::from_wxyz_unchecked` |
+| SO.14–SO.15 | the steps: first-order (Newton) $\lVert q'\rVert^2 - 1 = -\tfrac34\eta^2 + \tfrac14\eta^3$, second-order $\tfrac58\eta^3 - \tfrac{15}{64}\eta^4 + \tfrac9{64}\eta^5$, exactly; the bands, the $2^{-40}$, $2^{-16}$ bounds; the exact $\eta$ of the split and the correctly rounded result (`0127`) | §3.6 | `renormalize` (second-order), `S2::renormalize` (first-order), `Quat::from_wxyz_unchecked` |
 
 ## 1. Quaternions and $R(q)$
 
@@ -497,8 +497,10 @@ saying how: open item, maths index), the step assumes $\lvert\eta\rvert \lesssim
 (SO.15(a)). By SO.12(d) $\lvert\eta\rvert \le 6\varepsilon$ for $M$ within $\varepsilon$ of
 $\mathrm{SO}(3)$ in max-entry norm, so that holds for $\varepsilon \lesssim 2\times10^{-9}$
 (measured maximum $4.5\varepsilon$: $3\times10^{-9}$). Beyond that, project first (`NUMERICS.md`
-§3.4: `svd3` then this): the step is not merely inaccurate but destructive once $\eta \ge 2$
-(SO.14): $M = \frac{11}{3}I$ extracts $(\sqrt3, 0, 0, 0)$, $\eta = 2$, and the step returns $0$.
+§3.4: `svd3` then this): the first-order step is not merely inaccurate but destructive once
+$\eta \ge 2$ (SO.14(a)): $M = \frac{11}{3}I$ extracts $(\sqrt3, 0, 0, 0)$, $\eta = 2$, and the step
+returns $0$. The second-order step of `renormalize` (SO.14(b), `0127`) reaches $\lvert\eta\rvert
+\lesssim 2^{-17}$ and never zeroes $q$, but it grows $q$ from $\eta = \frac43$ on.
 
 **Checked (SO.11–SO.13):** mpmath 1.3.0, 80 digits. SO.11: 50 random non-unit $q$ and random $M$:
 (a) $3.4\times10^{-80}$; (b), (c) exactly $0$ (inputs short enough for exact arithmetic at 269
@@ -533,32 +535,55 @@ proptest `from_matrix_never_iterates`; the SVD route is `svd3`'s (PHASE2 §6), a
 
 ## 7. Renormalization
 
-**Proposition SO.14 (the Newton step).** For $q \ne 0$ and $\eta = \lVert q\rVert^2 - 1$,
-$q' = q\,(3 - \lVert q\rVert^2)/2 = q\,(1 - \eta/2)$ is the first Newton iterate, from
-$\lambda_0 = 1$, of $g(\lambda) = \lambda^{-2} - \lVert q\rVert^2$ (root
-$\lambda = \lVert q\rVert^{-1}$): $\lambda - g/g' = \lambda(3 - \lVert q\rVert^2\lambda^2)/2$. For all $\eta$
-$$
-\lVert q'\rVert^2 - 1 = -\tfrac34\eta^2 + \tfrac14\eta^3 \quad(\text{exactly}).
-$$
-For $\eta < 2$, $q'$ is the positive multiple $1 - \eta/2$ of $q$ (it keeps the direction) and
-$\lVert q' - \hat q\rVert = \big\lvert\lVert q'\rVert - 1\big\rvert = \tfrac38\eta^2\,(1 + O(\eta))$.
-At $\eta = 2$, $q' = 0$; for $\eta > 2$, $q'$ is a negative multiple of $q$ (reversed): the step is
-destructive there, not merely inaccurate. For $\lvert\eta\rvert < 1$ the deviation decreases strictly
-($\lvert\eta'\rvert \le \frac34\eta^2 + \frac14\lvert\eta\rvert^3 < \lvert\eta\rvert$); iterating
-gives quadratic convergence with constant $-\frac34$. No `sqrt`, no division.
+**Proposition SO.14 (the steps).** For $q \ne 0$, $s = \lVert q\rVert^2$ and $\eta = s - 1$:
 
-*Proof.* $\lVert q'\rVert^2 = (1 - \eta/2)^2(1 + \eta) = 1 - \frac34\eta^2 + \frac14\eta^3$.
-$\lVert q'\rVert - 1 = (\lVert q'\rVert^2 - 1)/(\lVert q'\rVert + 1)$, and $q' - \hat q = (\lVert q'\rVert - 1)\hat q$
-when $1 - \eta/2 > 0$. $\square$
+- (a) *First order (Newton).* $q' = q\,(3 - s)/2 = q\,(1 - \eta/2)$ is the first Newton iterate, from
+  $\lambda_0 = 1$, of $g(\lambda) = \lambda^{-2} - s$ (root $\lambda = s^{-1/2}$):
+  $\lambda - g/g' = \lambda(3 - s\lambda^2)/2$. For all $\eta$
+  $$
+  \lVert q'\rVert^2 - 1 = -\tfrac34\eta^2 + \tfrac14\eta^3 \quad(\text{exactly}).
+  $$
+  For $\eta < 2$, $q'$ is the positive multiple $1 - \eta/2$ of $q$ (it keeps the direction) and
+  $\lVert q' - \hat q\rVert = \big\lvert\lVert q'\rVert - 1\big\rvert = \tfrac38\eta^2\,(1 + O(\eta))$.
+  At $\eta = 2$, $q' = 0$; for $\eta > 2$, $q'$ is a negative multiple of $q$ (reversed): the step is
+  destructive there, not merely inaccurate. For $\lvert\eta\rvert < 1$ the deviation decreases
+  strictly ($\lvert\eta'\rvert \le \frac34\eta^2 + \frac14\lvert\eta\rvert^3 < \lvert\eta\rvert$);
+  iterating gives quadratic convergence with constant $-\frac34$. `S2::renormalize` takes this step,
+  and `Quat::renormalize` took it until `0127`.
+- (b) *Second order.* $q' = q\,k$, $k = 1 - h$, $h = \eta\,(\frac12 - \frac38\eta)$: $k$ is the
+  Taylor polynomial of $(1 + \eta)^{-1/2}$ to second order, $k = (15 - 10s + 3s^2)/8$, the
+  second-order Householder iterate of $g$ from $\lambda_0 = 1$. For all $\eta$
+  $$
+  \lVert q'\rVert^2 - 1 = \tfrac58\eta^3 - \tfrac{15}{64}\eta^4 + \tfrac9{64}\eta^5 \quad(\text{exactly}).
+  $$
+  $k > 0$ for every $\eta$ (discriminant $\frac14 - \frac32 < 0$; least value $\frac56$ at
+  $\eta = \frac23$), so $q'$ keeps the direction of $q$ everywhere and
+  $\lVert q' - \hat q\rVert = \big\lvert\lVert q'\rVert - 1\big\rvert = \tfrac5{16}\lvert\eta\rvert^3\,(1 + O(\eta))$.
+  The map $s \mapsto f(s) = s\,k^2$ has the fixed points $0$ (repelling, $f'(0) = \frac{225}{64}$),
+  $1$ and $\frac73$ (repelling, $f'(\frac73) = \frac{10}3$; $k = 1$ there, $3s^2 - 10s + 7 = 0$).
+  On $(0, \frac73)\setminus\{1\}$, $\lvert f(s) - 1\rvert < \lvert s - 1\rvert$ and $f(s) > 0$, so
+  iterates stay in $(0, \frac73)$ and converge to $1$, cubically with constant $\frac58$; from
+  $s > \frac73$, $f(s) > s$ and they grow without bound. No `sqrt`, no division.
+
+*Proof.* (a) $\lVert q'\rVert^2 = (1 - \eta/2)^2(1 + \eta) = 1 - \frac34\eta^2 + \frac14\eta^3$.
+(b) $k^2 = 1 - \eta + \eta^2 - \frac38\eta^3 + \frac9{64}\eta^4$, and multiplying by $1 + \eta$ gives
+$1 + \frac58\eta^3 - \frac{15}{64}\eta^4 + \frac9{64}\eta^5$; $f(s) = s$ for $s \ne 0$ iff $k = \pm1$,
+and $k = -1$ has no real root. In both, $\lVert q'\rVert - 1 = (\lVert q'\rVert^2 - 1)/(\lVert q'\rVert + 1)$,
+and $q' - \hat q = (\lVert q'\rVert - 1)\hat q$ when the multiplier is positive. Limits: a decreasing
+$\lvert s_n - 1\rvert$ converges, a limit point $L$ has $\lvert f(L) - 1\rvert = \lvert L - 1\rvert$,
+so $L \in \{0, 1, \frac73\}$; $0$ and $\frac73$ repel, so $L = 1$. $\square$
 
 **Corollary SO.15 (the bounds of `NUMERICS.md` §3.6).**
 
-- (a) *Reach.* One step leaves a truncation term $\frac34\eta^2$; it is below rounding
-  ($\le\mathsf u$) iff $\lvert\eta\rvert \le \sqrt{4\mathsf u/3} = 2^{-26.29}$ (`f64`) or
-  $2^{-11.79}$ (`f32`). The `debug_assert!` bounds $2^{-40}$ and $2^{-16}$ are $2^{14}$ and $2^{4}$
-  inside it:
-a quaternion accepted by `from_wxyz_unchecked` is repaired to rounding level by one step (truncation
-$\le\frac34\cdot2^{-80}$ in `f64`).
+- (a) *Reach.* The second-order step leaves a truncation term $\frac58\eta^3$ in
+  $\lVert q'\rVert^2 - 1$; it is below rounding ($\le\mathsf u$) iff
+  $\lvert\eta\rvert \le (8\mathsf u/5)^{1/3} = 2^{-17.44}$ (`f64`) or $2^{-7.77}$ (`f32`). The
+  first-order step's $\frac34\eta^2$ is below it iff $\lvert\eta\rvert \le \sqrt{4\mathsf u/3} =
+  2^{-26.29}$ (`f64`) or $2^{-11.79}$ (`f32`): that is the *drift band* of `0058` and the band of
+  `0056`'s strata, $2^{8.85}$ ($2^{4.02}$) inside the second-order band. The `debug_assert!` bounds
+  $2^{-40}$ and $2^{-16}$ are $2^{22.56}$ and $2^{8.23}$ inside it: a quaternion accepted by
+  `from_wxyz_unchecked` is repaired to rounding level by one step (truncation
+  $\le\frac58\cdot2^{-120}$ in `f64`).
 - (b) *Drift of composition* ("composition never normalizes"). Each component of $pq$ is a sum of 4
   signed products using each $p_i$, $q_j$ once, so
   $\lvert\mathrm{fl}(pq) - pq\rvert_k \le \gamma_4\lVert p\rVert\lVert q\rVert$ (Cauchy–Schwarz;
@@ -570,17 +595,54 @@ drift like $\sqrt m\,\mathsf u$.
 - (c) *Consumers.* Up to the bound, `Log` does not care (SO.5(c)); `act` and `to_matrix`, one map
   since `0092` (draft), err by $\eta(R(\hat q) - I)v$, up to $2\lvert\eta\rvert\lVert v\rVert$
   ($\le 2^{14}\mathsf u\lVert v\rVert$ at the bound) and nothing on the axis (SO.2(d)). Applying
-  $q \mapsto q(3 - \lVert q\rVert^2)/2$ before use removes it.
+  `renormalize` before use removes it.
+- (d) *Evaluation* (`0127`). `renormalize` forms $\eta$ from a split of each component on a fixed
+  grid, $g = 2^{-25}$ (`f64`) or $2^{-11}$ (`f32`): $h_i = \mathrm{fl}(\mathrm{fl}(c_i + \sigma) - \sigma)$,
+  $\sigma = 3g\,2^{p-2}$ with $p$ the precision ($3\cdot2^{26}$, $3\cdot2^{11}$), whose spacing
+  is $g$, and $l_i = \mathrm{fl}(c_i - h_i)$. For $\lvert c_i\rvert < 2^{26}$ ($2^{11}$) both
+  subtractions are exact (Sterbenz; $l_i$ is a multiple of the spacing of $c_i$ below
+  $\frac g2$), so $h_i$ is $c_i$ rounded to the grid and $c_i = h_i + l_i$ exactly. Each $h_i^2$ is
+  an integer times $g^2$, and so is every partial sum of $\sum h_i^2 - 1$ while it stays below
+  $2^{p}g^2$, i.e. $8$ (`f64`) or $4$ (`f32`): that sum is exact. The rest,
+  $\sum (c_i + h_i)\,l_i = \sum (c_i^2 - h_i^2)$, is at most $g\sum\lvert c_i\rvert \le 2g\lVert q\rVert$,
+  so its rounding (two products and a sum each) costs at most about $5\mathsf u\cdot 2g$ in $\eta$,
+  $2^{-21.7}\mathsf u$ (`f64`) or $2^{-7.7}\mathsf u$ (`f32`), and the last sum
+  $\mathsf u\lvert\eta\rvert$. The output $c_i - \mathrm{fl}(c_i h)$ rounds once; its product errs by
+  $\mathsf u\lvert c_ih\rvert$. Inside the drift band the value before that rounding is therefore
+  within about $2^{-22}\mathsf u$ (`f64`) or $2^{-8}\mathsf u$ (`f32`) of $\hat q_i$, relatively:
+  the result is $\hat q$ correctly rounded, but where $\hat q_i$ lies that close to a midpoint.
+  This is the floor no format answer can beat. At the second-order band's edge the truncation adds
+  up to $\frac12\mathsf u$. Of the four errors the first-order step $q\cdot\mathrm{fl}((3 - s)/2)$
+  carries ($\frac38\eta^2$; the rounding of $s$, up to $\approx 3\mathsf u$, half of it in $q'$;
+  that of $k$, up to $\mathsf u$ for $\eta < 0$ where $k > 1$; the product's half ulp) only the last
+  is left. Under `Dual` the lead $(c + \sigma) - \sigma$ carries $\mathrm dc$ and $l$ carries none,
+  so $\mathrm d\eta = \sum 2h_i\,\mathrm dc_i + \sum 2l_i\,\mathrm dc_i = 2\sum c_i\,\mathrm dc_i$:
+  the derivative of the step, not of a constant.
 
-**Checked:** mpmath 1.3.0, 120 digits: the closed form of SO.14, 200 random $\eta\in[-0.9,1.9]$,
-deviation $0$; iterates from $\eta_0 = 10^{-3}$:
-$\eta_{k+1}/\eta_k^2 = -0.74975, -0.75000019, -0.75, -0.75$; $\lVert q'\rVert - 1$ at
-$\eta = 10^{-6}$: $-3.7499988\times10^{-13}$ against $-\frac38\eta^2$. `f64` (Python floats), one
-step from $\lvert\eta\rvert = 2^{-40}, 2^{-30}, 2^{-26}, 2^{-20}$ (2000 random $q$ each):
-$\lvert\eta'\rvert$ at most $2.8, 2.6, 4.0, 6.1\times10^3$ $\mathsf u$ (the last is the truncation
-term $\frac34\eta^2$); `f32` (numpy) at $2^{-16}, 2^{-12}, 2^{-8}$: $2.8, 3.6, 195$ $\mathsf u$.
-(b): $2\times10^4$ random `f64` products, worst relative deviation of $\lVert pq\rVert^2$ from
-$\lVert p\rVert^2\lVert q\rVert^2$ $4.6\mathsf u$ (bound $16\mathsf u$); 20 chains of 512 random
-unit products: $\max\lvert\eta\rvert = 90\mathsf u$ ($2^{-40} = 8192\mathsf u$). Scripts not
-committed. **Permanent:** none specified for the step; corpus `so3_log` stratum `q:nonunit`
-($\lVert q\rVert^2 - 1 = \pm2^{-45}$) covers `Log`'s scale invariance.
+**Checked:** (a) mpmath 1.3.0, 120 digits: the closed form, 200 random $\eta\in[-0.9,1.9]$,
+deviation $0$; iterates from $\eta_0 = 10^{-3}$: $\eta_{k+1}/\eta_k^2 = -0.74975, -0.75000019, -0.75,
+-0.75$. (b) mpmath 1.4.1, 110 digits: the closed form, 200 random
+$\eta\in[-0.9, 5]$, deviation $0$; $k(\frac23) = \frac56$; $f(\frac73) = \frac73$, $f(2.33) < 2.33$,
+$f(2.34) > 2.34$, $\lvert f(s) - 1\rvert < \lvert s - 1\rvert$ on $s = 0.001, 0.002, \ldots, 2.332$
+($s \ne 1$); iterates from $\eta_0 = 10^{-2}$: $\eta_{k+1}/\eta_k^3 = 0.6226703, 0.6249999, 0.625$;
+$\lVert q'\rVert - 1$ at $\eta = 10^{-3}, 10^{-6}$: $3.12383\times10^{-10}$, $3.1249988\times10^{-19}$
+against $\frac5{16}\eta^3$; the bands $2^{-17.4406}$, $2^{-7.7740}$ (and $2^{-26.2925}$,
+$2^{-11.7925}$). (d): the evaluation emulated operation by operation in exact rationals, each
+rounded once to the precision, 4000 Haar draws scaled to $\lvert\eta\rvert = 2^{-k}$: every split,
+square and lead sum exact; the error of $\eta$ at most $8.1\times10^{-8}\mathsf u$ (`f64`,
+$k = 52, 40, 30, 27, 26.29$) and $1.3\times10^{-3}\mathsf u$ (`f32`, $k = 23, 20, 16, 12, 11.79$);
+the value before the last rounding within $4.1\times10^{-8}\mathsf u$ and $8.5\times10^{-4}\mathsf u$
+of $\hat q_i$, relatively, there, $7.1\times10^{-7}$ at $2^{-24}$, $2.4\times10^{-3}$ at $2^{-20}$
+and $0.501\mathsf u$ at $2^{-17.44}$ (`f64`), $6.7\times10^{-3}$ at $2^{-10}$ and $0.513\mathsf u$
+at $2^{-7.77}$ (`f32`). Against `quat_renormalize`'s metric (§11), 5000 draws per stratum of the
+generator's ten: the shipped step is $\hat q$ correctly rounded in 100% of the binary64 draws and
+99.92–100% of the binary32 ones; maxima $0.774$–$0.862\mathsf u$ (`f64`), $0.768$–$0.845\mathsf u$
+(`f32`), each the correctly rounded maximum (`0127`). (b) of SO.15 as before: $2\times10^4$ random
+`f64` products, worst relative deviation of $\lVert pq\rVert^2$ from $\lVert p\rVert^2\lVert q\rVert^2$
+$4.6\mathsf u$ (bound $16\mathsf u$); 20 chains of 512 random unit products:
+$\max\lvert\eta\rvert = 90\mathsf u$ ($2^{-40} = 8192\mathsf u$). Scripts not committed.
+**Permanent:** corpus `quat_renormalize` (`0056`, its ten strata, nalgebra as oracle); proptests
+`one_step_repairs_the_accepted_range`, `renormalize_differentiates_the_step`,
+`renormalize_matches_reference` and the tests `renormalize_converges_cubically`,
+`renormalize_converges_below_seven_thirds_and_grows_beyond`, `renormalize_hand_case`; corpus
+`so3_log` stratum `q:nonunit` ($\lVert q\rVert^2 - 1 = \pm2^{-45}$) covers `Log`'s scale invariance.

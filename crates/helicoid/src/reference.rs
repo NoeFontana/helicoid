@@ -207,6 +207,25 @@ pub fn s2_local<S: Real>(chart: &S2Chart<S>, m: &S2<S>) -> RnTangent<S, 2> {
     }
 }
 
+/// `Quat::renormalize`'s twin, its definition (`NUMERICS.md` §3.6 and §14, `0127`): `q (1 - h)`,
+/// `h = η (1/2 - 3η/8)`, with `η = ‖q‖² - 1` from [`Quat::norm_sq`] and `1 - h` rounded before the
+/// product. Not the fast path's split `η` nor its `q - q h`: this one carries the rounding of the
+/// sum of squares and of `1 - h`, the two sources `0127` removes, so it is a few `u` from it.
+///
+/// # Domain
+///
+/// None, as the fast path's.
+pub fn renormalize<S: Real>(q: &Quat<S>) -> Quat<S> {
+    let eta = q.norm_sq() - S::one();
+    let k = S::one() - eta * (S::lit(0.5) - S::lit(0.375) * eta);
+    Quat {
+        w: q.w * k,
+        x: q.x * k,
+        y: q.y * k,
+        z: q.z * k,
+    }
+}
+
 /// The dense image of `j` in a `D x D` scratch, through the public [`Jac::write_dense`].
 ///
 /// The scratch is NaN-poisoned, so an entry `write_dense` leaves unwritten reaches the result
