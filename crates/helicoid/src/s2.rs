@@ -65,8 +65,9 @@ impl<S: Real> S2<S> {
         Self(p)
     }
 
-    /// One Newton step, `n ← n (3 - ‖n‖²)/2`, in place: the quaternion's step on three
-    /// components (`NUMERICS.md` §3.6, `API.md` R2).
+    /// One Newton step, `n ← n (3 - ‖n‖²)/2`, in place (`NUMERICS.md` §3.6, `API.md` R2): the
+    /// first-order step the quaternion took before `0127`, on three components. The quaternion's
+    /// second-order step is not carried over yet; `0127` leaves it as further work.
     ///
     /// A normalization for `| ‖n‖² - 1 | <= 2^-26.29` (`f64`) or `2^-11.79` (`f32`): one step lands
     /// within `5u` of the sphere there (measured, `0063`). Beyond it, only a better guess.

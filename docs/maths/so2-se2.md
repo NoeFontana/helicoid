@@ -88,7 +88,7 @@ $(c, s) = c + is$, $R(\theta)v \leftrightarrow e^{i\theta}v$.
   no amplification anywhere, and $\delta\theta = 0$ at $\pm\frac\pi2$, $\pm\pi$. $\arccos c$ instead loses the sign
   of $\theta$ and, by SO.6(a)–(b), $\approx u/(2\theta^2)$ relative near $0$ and $\approx u/(2\pi(\pi - \lvert\theta\rvert))$ near $\pm\pi$.
 - (e) The Newton step $w\leftarrow w(3 - \lvert w\rvert^2)/2$ on $w = c + is$ gives, with
-  $\eta = \lvert w\rvert^2 - 1$, $\lvert w'\rvert^2 - 1 = -\tfrac34\eta^2 + \tfrac14\eta^3$ exactly (SO.14's computation is
+  $\eta = \lvert w\rvert^2 - 1$, $\lvert w'\rvert^2 - 1 = -\tfrac34\eta^2 + \tfrac14\eta^3$ exactly (SO.14(a)'s computation is
   scalar, so it is dimension-independent). `NUMERICS.md` specifies no SO(2) normalization; this is not one.
 
 *Proof.* (a) $e^{\theta K} = \sum_j(-1)^j\theta^{2j}/(2j)!\,I + \sum_j(-1)^j\theta^{2j+1}/(2j+1)!\,K$ by $K^2 = -I$;

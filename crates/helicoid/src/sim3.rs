@@ -196,8 +196,8 @@ impl<S: Real> Sim3<S> {
         self.sigma.exp()
     }
 
-    /// The quaternion's Newton step, in place (`API.md` R2): only the rotation drifts, since `t`
-    /// and `σ` carry no constraint.
+    /// The quaternion's step, [`Quat::renormalize`], in place (`API.md` R2): only the rotation
+    /// drifts, since `t` and `σ` carry no constraint.
     #[inline]
     pub fn renormalize(&mut self) {
         self.q.renormalize();

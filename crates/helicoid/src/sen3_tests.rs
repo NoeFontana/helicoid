@@ -631,7 +631,7 @@ mod group {
     /// The drift is *composed*, not scaled on: `Mul` never renormalizes (`0027`), so a chain is
     /// where `η = ‖q‖² − 1` actually comes from and the only case that shows the method is for
     /// the domain it claims. The step itself is `Quat::renormalize`'s and
-    /// `quat_tests::renormalize_converges_quadratically` is where its `−¾η² + ¼η³` is checked
+    /// `quat_tests::renormalize_converges_cubically` is where its `⅝η³ − ¹⁵⁄₆₄η⁴ + ⁹⁄₆₄η⁵` is checked
     /// across scalars; here the claim is the delegation, pinned on an exactly representable `η`
     /// rather than against a second call of the same body, which could not fail.
     #[test]
@@ -644,25 +644,22 @@ mod group {
         }
         let eta = |g: &SE23<f64>| g.parts().0.quat().norm_sq() - 1.0;
         let drifted = eta(&x);
-        // The composed drift is real and inside the one-step domain, `|η| <= 2^-26.29` (§3.6).
+        // The composed drift is real and inside the drift band, `|η| <= 2^-26.29` (§3.6).
         assert!(
             drifted != 0.0 && drifted.abs() <= f64::powf(2.0, -26.29),
-            "200 compositions drifted by {drifted}, outside the one-step domain"
+            "200 compositions drifted by {drifted}, outside the drift band"
         );
         let (_, before) = x.parts();
         let mut repaired = x;
         repaired.renormalize();
         let (_, after) = repaired.parts();
-        // `η' = −¾η² + ¼η³` to rounding, so one step lands at `u` from a drift this size.
-        let predicted = -0.75 * drifted * drifted + 0.25 * f64::powi(drifted, 3);
-        let off = (eta(&repaired) - predicted).abs() / crate::laws::unit::<f64>();
-        assert!(off <= 4.0, "{off} u off the closed form");
+        // The truncation `⅝η³` is far below rounding from a drift this size: one step lands at `u`.
         assert!(eta(&repaired).abs() <= 4.0 * crate::laws::unit::<f64>());
         for (a, b) in after.iter().zip(&before) {
             assert_eq!(a.0.map(f64::to_bits), b.0.map(f64::to_bits));
         }
-        // The delegation, on the golden of `quat_tests::newton_step_hand_case`: `η = 0.5625`,
-        // `k = 0.71875`, both exact in binary, so `1.25` must come back `0.8984375`.
+        // The delegation, on the golden of `quat_tests::renormalize_hand_case`: `η = 0.5625`,
+        // `h = 333/2048`, both exact in binary, so `1.25` must come back `8575/8192`.
         // The struct literal, not `from_wxyz_unchecked`: `η = 0.5625` is far outside that
         // constructor's `2^-40` debug assert, which is the whole point of the case.
         let far = crate::Quat {
@@ -679,7 +676,7 @@ mod group {
         let q = hand.parts().0.quat();
         assert_eq!(
             [q.w, q.x, q.y, q.z].map(f64::to_bits),
-            [0.898_437_5_f64, 0.0, 0.0, 0.0].map(f64::to_bits)
+            [1.046_752_929_687_5_f64, 0.0, 0.0, 0.0].map(f64::to_bits)
         );
     }
 

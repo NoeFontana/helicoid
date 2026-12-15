@@ -130,10 +130,10 @@ below, are collected for decision, with a recommendation each, in the draft reco
   40 digits, identical in mpmath 1.3.0 and 1.4.1; SE.3, `Checked:`), where the geometric $\mathrm{SO}(3)$
   logarithm with a $\Gamma_1$ solve agrees.
 - `NUMERICS.md` §3.4 says "then normalize" without saying how, and gives the output no sign rule.
-  (i) §3.6's Newton step reaches rounding level only for $\lvert\eta\rvert \lesssim 2^{-26}$ (`f64`,
-  SO.15(a)): a matrix further than about $2\times10^{-9}$ (max entry; $\lvert\eta\rvert \le 6\varepsilon$,
-  SO.12(d)) from $\mathrm{SO}(3)$ needs the `svd3` projection or a division by the norm, and from
-  $\eta = 2$ the step returns $0$ (SO.14). (ii) The extraction fixes only the pivot component positive,
+  (i) §3.6's step reaches rounding level only for $\lvert\eta\rvert \le 2^{-17.44}$ (`f64`, SO.15(a);
+  $2^{-26.29}$ for the first-order step before `0127`): a matrix further than about $10^{-6}$ (max
+  entry; $\lvert\eta\rvert \le 6\varepsilon$, SO.12(d)) from $\mathrm{SO}(3)$ needs the `svd3`
+  projection or a division by the norm, and from $\eta = \frac43$ the step grows $q$ (SO.14(b)). (ii) The extraction fixes only the pivot component positive,
   so the result jumps between $q$ and $-q$ at pivot ties, for an exact rotation too (SO.12, *Sign*): a
   canonicalization (for instance $w \ge 0$, which moves the jump to $w = 0$) is a §3.4 decision.
 - `PHASE2.md` §6 says `svd3` is signed with $\det U = \det V = +1$ and "only $\sigma_3$ may be negative",

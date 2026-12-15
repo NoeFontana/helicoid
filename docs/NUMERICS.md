@@ -217,23 +217,34 @@ $\mathrm{Ad}_R = R$, $\mathrm{ad}_\varphi = W$.
 
 ### 3.6 Renormalization
 
-Composition never normalizes. The explicit `renormalize` applies the first-order Newton step
-$q \leftarrow q\,(3 - \|q\|^2)/2$ (exact to $O((\|q\|^2 - 1)^2)$, no `sqrt`); it repairs drift, and
-is a normalization only for $|\|q\|^2 - 1| \le 2^{-26.29}$ (`f64`) or $2^{-11.79}$ (`f32`)
-(`maths/so3.md` SO.15), returning $0$ at $\|q\|^2 = 3$ and reversing $q$ beyond.
+Composition never normalizes. The explicit `renormalize` applies the second-order step
+$q \leftarrow q - q\,h$, $h = \eta\,(\tfrac12 - \tfrac38\eta)$, $\eta = \|q\|^2 - 1$
+([`0127`](./decisions/0127-renormalize-forms-eta-exactly-and-steps-to-second-order.md); exact to
+$O(\eta^3)$, no `sqrt`, no division). $\eta$ is formed from a split of each component $c$ on a fixed
+grid, $h_c = (c + \sigma) - \sigma$ with $\sigma = 3\cdot2^{26}$ (`f64`) or $3\cdot2^{11}$ (`f32`)
+and $l_c = c - h_c$, as $\big((h_w^2 + h_x^2) + ((h_y^2 + h_z^2) - 1)\big) +
+\big(((c_w + h_w)l_w + (c_x + h_x)l_x) + ((c_y + h_y)l_y + (c_z + h_z)l_z)\big)$, the first sum exact;
+and $q\,h$ is subtracted, never $q$ multiplied by a rounded $1 - h$. It repairs drift, and is a
+normalization for $|\eta| \le 2^{-17.44}$ (`f64`) or $2^{-7.77}$ (`f32`) (`maths/so3.md` SO.15(a)),
+where its result is $q/\|q\|$ correctly rounded but within about $2^{-22}u$ ($2^{-8}u$) of a
+midpoint (SO.15(d)). The multiplier $1 - h$ is at least $\tfrac56$, so $q$ keeps its direction for
+every $\eta$; repeated steps converge from every $\|q\|^2 \in (0, \tfrac73)$ and grow $q$ beyond
+(SO.14(b)). The **drift band** is $|\eta| \le 2^{-26.29}$ (`f64`) or $2^{-11.79}$ (`f32`), the band of
+the first-order step $q\,(3 - \|q\|^2)/2$ that `renormalize` took until `0127` (SO.14(a)): it stays
+the carried domain below and `quat_renormalize`'s strata.
 
 Construction from external data **divides by the norm**: $q \leftarrow q/\|q\|$, one `sqrt` and one
 division per component, whose domain is $\|q\|^2$ normal
 ([`0027`](./decisions/0027-a-normalizing-constructor-normalizes.md) — every `*_normalized`
 constructor normalizes, as `API.md` R6 reads it, and the step belongs to `renormalize` alone).
 `from_wxyz_unchecked` debug-asserts $|\|q\|^2 - 1| \le 2^{-40}$ (`f64`; `tf_tree_math`'s `1e-12`)
-or $2^{-16}$ (`f32`); every $q$ it admits is inside the step's accuracy domain by 13.7 bits in
-`f64` and 4.2 in `f32`.
+or $2^{-16}$ (`f32`); every $q$ it admits is inside the step's accuracy domain by 22.6 bits in
+`f64` and 8.2 in `f32`.
 
 **Vouched and carried** ([`0058`](./decisions/0058-a-drifted-quaternion-is-carried-not-vouched-for.md)).
 That bound applies to the caller who *vouches* that $q$ is unit. A consumer whose chains drift by
 design *carries* $q$ instead: it builds a struct literal or uses `from_xyzw`, then moves it into
-`SO3::from_quat_unchecked`. Nothing is asserted, NaN propagates, and the domain is the step's
+`SO3::from_quat_unchecked`. Nothing is asserted, NaN propagates, and the domain is the drift
 band. §12 states each operation's error there. **The budget:** a repeated step drifts up to
 $0.73u$ per product, fresh random steps at most $0.024u$. So about $10^4$ products leave the
 vouched bound and about $10^8$ leave the band. Where in the chain to renormalize is the consumer's
@@ -424,8 +435,8 @@ Storage: unit $n \in \mathbb{R}^3$. The chart at $n$ is frozen at construction:
   $s^2/w^2$ (`maths/charts.md` CH.9(c); `0063`). The form $r(s^2, 1 + w)$ is equal and 3 to 5 times
   less accurate near the antipode.
 - **Unit norm.** `S2` is held unit by the quaternion's three entry points and bounds (§3.6, §12):
-  vouched, normalized, and one Newton step, whose band is measured to hold for three components
-  (`0063`).
+  vouched, normalized, and one step. The step is the first-order Newton step the quaternion took
+  until `0127`, on three components, whose band is measured to hold there (`0063`).
 - **The basis is discontinuous at $n_z = 0$**, and by the hairy ball theorem every global basis is
   discontinuous somewhere. The chart is therefore computed once per linearization and reused; it is
   never recomputed inside $\oplus$ ([`0012`](./decisions/0012-a-retraction-is-a-chart.md)).
@@ -668,7 +679,7 @@ $X(t) = X_0\,\mathrm{Exp}(t\,d)$ with $d = X_1 \ominus_R X_0$ and $\Delta = X_0^
 | `from_wxyz_unchecked` | $\lvert\|q\|^2 - 1\rvert \le 2^{-40}$ (`f64`), $2^{-16}$ (`f32`) | garbage in, garbage out |
 | `SO3::from_quat_unchecked` (carried, §3.6) | $\lvert\eta\rvert \le 2^{-26.29}$ (`f64`), $2^{-11.79}$ (`f32`), $\eta = \|q\|^2 - 1$; nothing asserted, NaN propagates. To first order in $\eta$: `log` returns the `Log` of $q/\|q\|$; `act` returns $Rv + \eta(Rv - v)$; `to_matrix` returns $(1 + \eta)R - \eta I$, `act`'s term ([`0092`](./decisions/0092-r-of-q-takes-the-unit-diagonal.md)); `Mul` gives $\eta_{ab} = \eta_a + \eta_b + \eta_a\eta_b$; `inverse` keeps $\eta$, so `inv_act` returns $R^\top v + \eta(R^\top v - v)$; `geodesic` keeps both endpoints bit-exact and is scale-invariant below `r`'s second switch, while the blend tilts by $\sin((1-t)\alpha)\sin(t\alpha)/\sin\alpha \cdot \lvert\eta_1 - \eta_0\rvert$; SE_N(3)'s columns carry `act`'s term ([`0058`](./decisions/0058-a-drifted-quaternion-is-carried-not-vouched-for.md)) | garbage in, garbage out |
 | `from_wxyz_normalized` | $\|q\|^2$ normal (components within $\approx 10^{\pm154}$ `f64`, $10^{\pm19}$ `f32`); `debug_assert!` on the result (§3.6, [`0027`](./decisions/0027-a-normalizing-constructor-normalizes.md)) | NaN at $q = 0$; zero above the overflow |
-| `renormalize` | none; a normalization only for $\lvert\|q\|^2 - 1\rvert \le 2^{-26.29}$ (`f64`), $2^{-11.79}$ (`f32`) (§3.6) | defined everywhere; $0$ at $\|q\|^2 = 3$, $q$ reversed beyond |
+| `renormalize` | none; a normalization only for $\lvert\|q\|^2 - 1\rvert \le 2^{-17.44}$ (`f64`), $2^{-7.77}$ (`f32`), correctly rounded inside the drift band but for near-ties (§3.6, [`0127`](./decisions/0127-renormalize-forms-eta-exactly-and-steps-to-second-order.md)) | defined everywhere; $q$ never zeroed or reversed (multiplier $\ge \tfrac56$); repeated steps converge from $\|q\|^2 \in (0, \tfrac73)$ and grow $q$ beyond; a NaN or infinite component gives NaN in every component; beyond the overflow of $\|q\|^2$ nothing is finite |
 | `solve_cubic` | every input; the mask is the report: a non-finite coefficient, $a = 0$, or $1/a$, $b/a$, $c/a$ or $d/a$ overflowing gives no valid slot (§16) | — |
 | `eig3` | every input, lower triangle read; every finite matrix (§17's exact power-of-two scaling); a subnormal largest entry keeps only its own digits | a non-finite entry: `NaN` eigenvalues, never a plausible number, and the identity frame; an eigenvalue beyond the largest finite number is infinite ([`0081`](./decisions/0081-eig3-is-four-jacobi-sweeps.md)) |
 | `eig_sym` | every input, lower triangle read, $4 \le N \le 64$ at compile time; every finite matrix (§20's exact power-of-two scaling) | as `eig3` ([`0111`](./decisions/0111-eig-sym-is-eig3-s-jacobi-at-general-n.md)) |
@@ -680,7 +691,7 @@ $X(t) = X_0\,\mathrm{Exp}(t\,d)$ with $d = X_1 \ominus_R X_0$ and $\Delta = X_0^
 | `so3::gamma1`, `gamma2`, `gamma_apply_jacobians` | every finite $\varphi$ with $\theta^2$ finite: $\Gamma_m$ is entire (GG.2), no singular $\theta$; the overflow of $\theta^2$ is `Exp`'s (CO.15(c)) ([`0064`](./decisions/0064-the-integrated-exponentials-reuse-the-swept-switches.md)) | — |
 | `S2::from_vec_unchecked` | $\lvert\|v\|^2 - 1\rvert \le 2^{-40}$ (`f64`), $2^{-16}$ (`f32`); `debug_assert!`, NaN fails (`0063`) | garbage in, garbage out |
 | `S2::from_vec_normalized` | $\|v\|^2$ normal (`0027`) | NaN at $v = 0$; zero above the overflow |
-| `S2::renormalize` | none; a normalization only for $\lvert\|n\|^2 - 1\rvert \le 2^{-26.29}$ (`f64`), $2^{-11.79}$ (`f32`), within $5u$ of the sphere (measured, `0063`) | defined everywhere; as the quaternion's |
+| `S2::renormalize` | none; the first-order step (SO.14(a)), a normalization only for $\lvert\|n\|^2 - 1\rvert \le 2^{-26.29}$ (`f64`), $2^{-11.79}$ (`f32`), within $5u$ of the sphere (measured, `0063`) | defined everywhere; $0$ at $\|n\|^2 = 3$, $n$ reversed beyond |
 | `S2Chart::local` | $m \ne -n$; where $n \cdot m \le 0$, $\lVert n \times m\rVert^2$ normal ($m$ farther than about $1.5\times10^{-154}$ (`f64`), $1.1\times10^{-19}$ (`f32`) from $-n$) ([`0067`](./decisions/0067-the-sphere-takes-plane-coordinates-and-both-precisions.md)) | unspecified finite value; $0$ at $m = -n$ |
 | `sinc`, `sinc_value` | every $z \ge 0$; for $\theta \le \pi$, value and derivative within $5u$ times their condition number (the range `coeff_alpha` scores; beyond it nothing is promised, `0062`) | NaN for NaN; a negative $z$ fails `coeffs`' `debug_assert!` |
 | `Mat2::inverse_adj` | entries of magnitude $m$, $10^{-154} < m < 10^{154}$ (`f64`), $10^{-19} < m < 10^{19}$ (`f32`); the caller decides what `det` means (`0061`) | non-finite at $\det = 0$; outside the range, $\det$ overflows or underflows |
@@ -760,6 +771,7 @@ row spells the composition and the proptest writes it inline
 | `Sim3Jac::add`, `scale` | dense entrywise sum / $x\,k$: `reference::sim3jac_{add, scale}`, bit for bit on every stored entry, a structural zero compared as a zero (`sim3jac_add_matches_reference`, `sim3jac_scale_matches_reference`, [`0112`](./decisions/0112-a-jacobian-sums-by-name.md)) | 7 |
 | `Sim3::jr_inv`, `jl_inv` (block algebra) | dense Gauss–Jordan inverse of `jr`, `jl` | 5 |
 | `S2Chart::local` | $\mathrm{Log}$ of the minimal rotation taking $n$ to $m$, projected on $B$: `reference::s2_local`, the quaternion $(1 + n\cdot m,\ n \times m)$ normalized through `SO3::log`; `s2_local_matches_reference` scores the difference over `local`'s conditioning $\alpha/\sin\alpha$, 5.870 `u` at binary64 and 6.034 at binary32 ([`0067`](./decisions/0067-the-sphere-takes-plane-coordinates-and-both-precisions.md)) | 5 |
+| `Quat::renormalize` (§3.6's split $\eta$ and $q - q\,h$) | $q\,(1 - h)$ with $\eta$ from `norm_sq` and $1 - h$ rounded: `reference::renormalize`; `renormalize_matches_reference` at binary64, binary32 and the `Dual<f64, 4>` lanes, twice the measured `2.00`, `2.00`, `7.00 u`; the step is a primitive too, scored by its corpus id `quat_renormalize` ([`0127`](./decisions/0127-renormalize-forms-eta-exactly-and-steps-to-second-order.md)) | 3 |
 | `helicoid_spline::Segment::value` ($X_0 A_1 \cdots A_{K-1}$, left to right) | $X_0 (A_1 (\cdots A_{K-1}))$ with `Log` of $X_{j-1}^{-1}X_j$ spelled out: `reference::spline_value`; `spline_kinematics_matches_reference` | 7 |
 | `helicoid_spline::Segment::kinematics` (§21's forward recursion) | the closed-form sums $\omega = \sum_j \mathrm{Ad}_{P_j^{-1}}\dot\lambda_jd_j$, $\dot\omega = \sum_j \mathrm{Ad}_{P_j^{-1}}(\ddot\lambda_jd_j + \dot\lambda_j\,\mathrm{ad}(\omega^{(j)})d_j)$ and $\ddot\omega = \sum_j \mathrm{Ad}_{P_j^{-1}}(\dddot\lambda_jd_j + \ddot\lambda_j\beta_j + \mathrm{ad}(d_j)(\dot\lambda_j^2\beta_j - 2\dot\lambda_j\dot\omega^{(j)}))$, $\dot\omega^{(j)}$ an explicit partial sum, over explicit suffix products, $O(K^2)$: `reference::spline_kinematics`; `spline_kinematics_matches_reference`, and `Dual` through the value (`velocity_and_acceleration_are_time_derivatives`) and through $\dot\omega$ (`jerk_is_the_time_derivative_of_acceleration`) | 7 |
 | `helicoid_spline::JacSegment::kinematics_jacobians` (§21's backward accumulation, $O(K)$) | forward accumulation per control, $O(K^2)$, the same side conversion: `reference::spline_jacobians`; `spline_jacobians_matches_reference` at both sides, and `Dual` along $X_m\mathrm{Exp}(\epsilon)$ and $\mathrm{Exp}(\epsilon)X_m$ (`jacobians_match_dual`) | 7 |

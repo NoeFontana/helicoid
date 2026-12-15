@@ -522,7 +522,8 @@ fn solve_cubic<T: Real>(input: &Fields) -> Result<Fields, String> {
 
 /// `Unit::new_unchecked(q).renormalize_fast()`, which nalgebra 0.35.0 computes as
 /// `s = (x² + z²) + (y² + w²)` (`dotx`'s four-lane pairing over `coords = [x, y, z, w]`), then
-/// each component times `0.5 · (3 − s)`: the first-order Newton step of `NUMERICS.md` §3.6.
+/// each component times `0.5 · (3 − s)`: the first-order Newton step (`docs/maths/so3.md` SO.14(a)),
+/// which `helicoid` replaced by `0127`'s second-order step.
 fn quat_renormalize<T: Real>(input: &Fields) -> Result<Fields, String> {
     let mut q = Unit::new_unchecked(helicoid_to_nalgebra_quat(&take::<T>(input, "q", 4)?)?);
     q.renormalize_fast();
