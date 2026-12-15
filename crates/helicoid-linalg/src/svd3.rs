@@ -250,11 +250,18 @@ pub fn svd3<S: Real>(a: &Mat3<S>) -> (Mat3<S>, Vec3<S>, Mat3<S>) {
     // exit (null, or at the cap) far from orthogonal to `b0`; twice is enough. A residual whose
     // square is below the smallest normal keeps too few digits in its root to be normalised: it is
     // below `2^-511` (`f64`), `2^-63` (`f32`), at most `2^-383 |A|`, `2^-56 |A|` inside the window,
-    // and counts as zero.
+    // and counts as zero. So does one still within 45° of `u1`: twice projected, a residual with a
+    // direction of its own is orthogonal to `u1` to `u |w|`, and one that is not is the projection's
+    // rounding. A rank-one `B` whose columns are `u1` to the last bit leaves that, `w ∥ u1`, at any
+    // length: `±J`, the matrix of ones up to signs, whose every operation keeps three equal
+    // magnitudes, gave `u2 = ±u1` and `u3 = 0`.
     let w = b1 - u1.scale(u1.dot(b1));
     let w = w - u1.scale(u1.dot(w));
     let aw = w.norm_sq();
-    let null2 = aw.lt(smallest_normal());
+    let along = u1.dot(w);
+    let null2 = aw
+        .lt(smallest_normal())
+        .or(aw.le(S::lit(2.0) * along * along));
     let s2 = S::select(null2, one, aw).sqrt();
     let u2 = S::branch(null2, || orthogonal(u1), || unit(w.scale(one / s2)));
     let s2 = S::select(null2, zero, s2);

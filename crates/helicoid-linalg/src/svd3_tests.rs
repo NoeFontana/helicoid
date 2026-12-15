@@ -955,3 +955,61 @@ fn measure_svd3() {
         std::println!("{name:22} {a0:7.3} {a1:6.3} {a2:6.3} | {b0:7.3} {b1:6.3} {b2:6.3}");
     }
 }
+
+/// The rank-one `r cᵀ`, `r` and `c` sign vectors times `scale`: the matrix of ones up to the
+/// signs of its rows and columns, which `so3_chordal_mean`'s `gap:0` sums to (the three turns
+/// about a diagonal). Every operation keeps its three magnitudes equal, so the second column's
+/// residual stayed along `u_1` and `U` lost its third column (`u_2 = ±u_1`, `u_3 = 0`).
+pub(crate) fn signed_ones(signs: usize, scale: f64) -> M {
+    let s = |k: usize| if signs >> k & 1 == 1 { -scale } else { scale };
+    array::from_fn(|i| {
+        array::from_fn(|j| s(i) * if signs >> (3 + j) & 1 == 1 { -1.0 } else { 1.0 })
+    })
+}
+
+/// Every sign pattern of the matrix of ones, at three scales: rotations for frames, `sigma =
+/// (3|scale|, 0, 0)` to a few `u`, and the backward error.
+#[test]
+fn a_rank_one_matrix_of_equal_magnitudes_has_rotation_frames() {
+    fn at<S: Lane>() {
+        for signs in 0..64 {
+            for scale in [1.0, 3.0, 2f64.powi(-20)] {
+                let a = round::<S>(&signed_ones(signs, scale));
+                let d = run::<S>(&a);
+                let what = std::format!("signs {signs:06b}, scale {scale}");
+                let r = convention::<S>(&what, &a, &d);
+                assert!(r.is_ok(), "{r:?}");
+                let u = unit::<S>();
+                assert!(
+                    (d.s[0] - 3.0 * scale).abs() <= 8.0 * u * scale,
+                    "{what}: {d:?}"
+                );
+                assert!(d.s[1].abs() <= 8.0 * u * scale, "{what}: {d:?}");
+            }
+        }
+    }
+    at::<f64>();
+    at::<f32>();
+}
+
+proptest! {
+    #![proptest_config(cfg())]
+
+    /// Any rank-one `x yᵀ`, the factors' entries `entry()`'s finite values, so ties, zeros and
+    /// equal magnitudes come often: the convention.
+    #[test]
+    fn any_rank_one_matrix_meets_the_convention(
+        x in prop::array::uniform3(entry()),
+        y in prop::array::uniform3(entry()),
+    ) {
+        prop_assume!(x.iter().chain(&y).all(|v| v.is_finite()));
+        let a: M = array::from_fn(|i| array::from_fn(|j| x[i] * y[j]));
+        for (what, d) in [("f64", run::<f64>(&a)), ("f32", run::<f32>(&round::<f32>(&a)))] {
+            if what == "f64" {
+                convention::<f64>("rank one", &a, &d)?;
+            } else {
+                convention::<f32>("rank one", &round::<f32>(&a), &d)?;
+            }
+        }
+    }
+}
