@@ -186,6 +186,9 @@ scheduled; adding a row is not a decision, removing one is.
 | A specialized `Matrix::mul` for `3 x 3` (`helicoid-linalg`) | [`PHASE2.md`](./PHASE2.md) §4, and the §11 measurement in [`PHASE3.md`](./PHASE3.md) §0.0 | A measurement that separates code generation from arithmetic. Writing out the entries of a *hat* product took `helicoid`'s Jacobians to 0.14–0.62 of their time, where the multiplications saved account for about 1.5x of it: the generic product appears to run a chained `3 x 3` at about 1 flop/ns against 3.2 written out. The structured helpers cover `helicoid`'s own hat products; whether the generic one is worth specializing is a `helicoid-linalg` bench nobody has run |
 | `helicoid-py` | no record | Calibration Python tooling asks for batched NumPy access |
 | Small dense LM solver | [`0009`](./decisions/0009-what-helicoid-does-not-own.md) | Not here: solver tier. Listed so the request has somewhere to be refused |
+| A square-root form of `Gaussian::{between, compose}` | [`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md) | A consumer that supplies the joint's factor itself: the cancellation is in the stored $\Sigma$ (GG.15(d)), which no algorithm on it recovers |
+| The second-order mean of a correlated `between` | [`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md), GG.15(c) | A consumer whose relative-pose bias, about $\sigma$ of one standard deviation, is measured to matter |
+| `Gaussian::marginals` and a block constructor of a joint law | [`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md) | A consumer that holds the blocks rather than the joint matrix |
 
 ## 6. Design smells — stop if you catch yourself doing these
 
