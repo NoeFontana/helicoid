@@ -248,6 +248,8 @@ impl<S: Real, const N: usize> LieGroup<S> for Rn<S, N> {
     type Tangent = RnTangent<S, N>;
     type Jac = RnJac<S, N>;
     const DOF: usize = N;
+    // `exp`, `log` and `adjoint` below are the coordinate maps and `I`, `compose` the sum (`0125`).
+    const VECTOR_SPACE: bool = true;
 
     #[inline]
     fn identity() -> Self {

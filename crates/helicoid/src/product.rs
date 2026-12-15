@@ -313,6 +313,8 @@ impl<S: Real, A: LieGroup<S>, B: LieGroup<S>> LieGroup<S> for Product<A, B> {
     type Tangent = (A::Tangent, B::Tangent);
     type Jac = ProductJac<A::Jac, B::Jac>;
     const DOF: usize = <A as LieGroup<S>>::DOF + <B as LieGroup<S>>::DOF;
+    // Componentwise, every map is its factors' (`0125`).
+    const VECTOR_SPACE: bool = A::VECTOR_SPACE && B::VECTOR_SPACE;
 
     #[inline]
     fn identity() -> Self {
