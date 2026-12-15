@@ -28,6 +28,8 @@
 //!   turned into `M = U R` and put in that record's convention by exact sign changes.
 //! - `so3_chordal_mean` (`docs/decisions/0122` decision 6): `UnitQuaternion::mean_of`, the top
 //!   eigenvector of `Σ qᵢqᵢᵀ`, on the records whose weights are all equal; `q` alone.
+//! - `so3_from_x_z` (`docs/decisions/0123` decision 6): `Rotation3::face_towards(&x, &z)`,
+//!   relabelled to the frame `[x̂ ŷ ẑ]`; `q` alone.
 //!
 //! The matrices of `eig3` and `chol_*` are exactly symmetric, so the triangle read changes nothing;
 //! the corpus test asserts it. In binary64 every record is answered, `@f32` strata included: the protocol
@@ -89,7 +91,7 @@ type Evaluate = fn(&Fields) -> Result<Fields, String>;
 /// The function ids this runner answers, each with its evaluation in binary64 and in binary32:
 /// the one list, so an id cannot be advertised without an answer or answered without being
 /// advertised.
-const TABLE: [(&str, Evaluate, Evaluate); 18] = [
+const TABLE: [(&str, Evaluate, Evaluate); 19] = [
     ("eig3", eig3::<f64>, eig3::<f32>),
     ("eig_sym_n4", eig_sym4::<f64>, eig_sym4::<f32>),
     ("eig_sym_n9", eig_sym9::<f64>, eig_sym9::<f32>),
@@ -120,6 +122,7 @@ const TABLE: [(&str, Evaluate, Evaluate); 18] = [
     ),
     ("rq3", rq3::<f64>, rq3::<f32>),
     ("so3_chordal_mean", chordal_mean::<f64>, chordal_mean::<f32>),
+    ("so3_from_x_z", from_x_z::<f64>, from_x_z::<f32>),
 ];
 
 /// The iterations `SymmetricEigen`, `Schur` and `SVD` get. Their `new` is `try_new(m, T::EPSILON, 0)`,
@@ -409,6 +412,26 @@ fn chordal_mean<T: Real>(input: &Fields) -> Result<Fields, String> {
         Ok(m) => fields([("q", wide(&[m.k, m.w, m.i, m.j]))]),
         Err(_) => nan(),
     })
+}
+
+/// `Rotation3::face_towards(&x, &z)` (`docs/decisions/0123` decision 6): its columns are
+/// `(normalize(z × x̂), x̂ × that, x̂)`, which are this frame's `(ŷ, ẑ, x̂)`, so the frame is
+/// `[x̂ ŷ ẑ] = [c₂ c₀ c₁]` of its columns, and `q` is `UnitQuaternion::from_rotation_matrix` of that.
+/// No mask and no sine: where an input is not finite, either is zero, or `z × x` rounds to zero
+/// (the degenerate records `face_towards` has no answer for), the answer is NaN.
+fn from_x_z<T: Real>(input: &Fields) -> Result<Fields, String> {
+    let (x, z) = (take::<T>(input, "x", 3)?, take::<T>(input, "z", 3)?);
+    let x = SVector::<T, 3>::from_column_slice(&x);
+    let z = SVector::<T, 3>::from_column_slice(&z);
+    let zero = |v: &SVector<T, 3>| v.iter().all(|c| *c == T::zero());
+    let finite = x.iter().chain(z.iter()).all(|c| c.is_finite());
+    if !finite || zero(&x) || zero(&z) || zero(&z.cross(&x)) {
+        return Ok(fields([("q", vec![f64::NAN; 4])]));
+    }
+    let m = *Rotation3::face_towards(&x, &z).matrix();
+    let frame = SMatrix::<T, 3, 3>::from_columns(&[m.column(2), m.column(0), m.column(1)]);
+    let q = UnitQuaternion::from_rotation_matrix(&Rotation3::from_matrix_unchecked(frame));
+    Ok(fields([("q", nalgebra_to_helicoid_quat(q.as_ref()))]))
 }
 
 /// `A.try_inverse()` and `A.determinant()`; `None`: a NaN inverse.
@@ -840,6 +863,30 @@ mod tests {
             .iter()
             .all(|x| x.is_nan()));
         assert!(chordal(q.to_vec(), vec![1.0, 1.0]).is_err());
+        Ok(())
+    }
+
+    /// `x = e_y`, `z = e_y + e_z`: `x̂ = e_y`, `ẑ = e_z`, `ŷ = ẑ × x̂ = −e_x`, a quarter turn about
+    /// `e_z`, `q = (1, 0, 0, 1)/√2` up to sign; degenerate inputs are NaN.
+    #[test]
+    fn face_towards_relabelled_is_the_frame() -> Result<(), String> {
+        let at =
+            |x: Vec<f64>, z: Vec<f64>| get(&from_x_z::<f64>(&input([("x", x), ("z", z)])), "q");
+        let q = at(vec![0.0, 3.0, 0.0], vec![0.0, 1.0, 1.0])?;
+        let h = core::f64::consts::FRAC_1_SQRT_2;
+        let s = q[0].signum();
+        let want = [h, 0.0, 0.0, h];
+        assert!(
+            q.iter().zip(want).all(|(g, w)| (s * g - w).abs() < 1e-15),
+            "{q:?}"
+        );
+        for (x, z) in [
+            (vec![1.0, 2.0, 3.0], vec![2.0, 4.0, 6.0]),
+            (vec![0.0; 3], vec![1.0, 0.0, 0.0]),
+            (vec![1.0, f64::NAN, 0.0], vec![0.0, 1.0, 0.0]),
+        ] {
+            assert!(at(x, z)?.iter().all(|c| c.is_nan()));
+        }
         Ok(())
     }
 

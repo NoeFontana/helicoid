@@ -56,6 +56,19 @@ Not shipped in the crates.
   nalgebra's `UnitQuaternion::mean_of` answers the equal-weight records, read back from the
   component order its 0.35.0 returns. Two seeded defects, the conditioning without `d` and the
   summed quaternions, caught on `det:neg` and `qsign` at both precisions.
+- **The corpus ids `so3_from_x_z` and `so3_from_x_z_jac`**
+  ([`0123`](docs/decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)): the
+  frame of an exact axis and a hint, its sine, its mask and its Jacobians on both sides, against
+  the definition on the stored inputs at 120 digits (the mask in rationals, the Jacobians SO.17's,
+  cross-checked by `mp.diff`), over `psi:*`, `scale:*`, `exact:*` and `nonfinite` with `@f32`
+  strata (720 records, 0.59 MB). `nonfinite` holds the corpus's first non-finite inputs, spelled
+  `nan`, `inf` and `-inf` as `float.hex` spells them, and expects a non-finite answer.
+  `Rule::Frame` weighs the quaternion's direction by the reference `sin ψ` and adds the exact axis
+  `R(q̂) e_x`, unweighted, and the quaternion's norm; `Rule::FrameJac` weighs each block by
+  `sin²ψ` in its units. nalgebra's `Rotation3::face_towards`, relabelled, answers the value: it
+  loses `1/sin ψ` (6.3·10¹⁰ `u` at `ψ = 1e-12`) where helicoid reads at most 3.00. Three seeded
+  defects, the left-handed frame, the single projection and `c = z × x̂`, caught at both
+  precisions.
 
 ## [0.0.14] - 2026-12-04
 

@@ -20,7 +20,7 @@ COMMITTED = manifest.ROOT.parent / "corpus"
 ASKED_FOR_F32 = (
     "solve_cubic", "eig3", "chol_", "quat_", "real_", "mat2_", "gaussian_", "s2_", "sim3_", "svd3",
     "nearest_rotation", "se3_inv_act", "eig_sym_", "so3_spline_", "rn_spline_", "se3_spline_", "rq3",
-    "so3_chordal_mean",
+    "so3_chordal_mean", "so3_from_x_z",
 )
 SUBSET_STRATUM = next(s for s in SCALAR_THETA_STRATA if s.name == "theta:exact0")
 
@@ -243,8 +243,10 @@ class BuildTest(unittest.TestCase):
         names = [n for n in FUNCTIONS if n.startswith(ASKED_FOR_F32)]
         # and 0061's `mat2_inverse_adj`, 0065's two, 0067's two, 0068's two, 0070's eight, 0087's,
         # 0101's, 0102's, 0103's, 0111's three, 0116's sixteen, 0117's, 0118's three, 0120's three,
-        # 0122's
-        self.assertEqual(len(names), 13 + 1 + 2 + 2 + 2 + 8 + 1 + 1 + 1 + 1 + 3 + 16 + 1 + 3 + 3 + 1)
+        # 0122's, 0123's two
+        self.assertEqual(
+            len(names), 13 + 1 + 2 + 2 + 2 + 8 + 1 + 1 + 1 + 1 + 3 + 16 + 1 + 3 + 3 + 1 + 2
+        )
         for name in names:
             strata = FUNCTIONS[name].strata
             flags = [s.f32 for s in strata]
@@ -277,6 +279,7 @@ SUBSET |= {"rq:zero@f32"}  # 0117: zero kappas and signed zeros in the input
 SUBSET |= {"tx:1e6", "tp:1e2@f32"}  # 0103: three matrices in one part
 SUBSET |= {"h:2^10", "h:1@f32"}  # 0116: `rn_spline_gram` alone holds them
 SUBSET |= {"n:1", "gap:0@f32"}  # 0122: exact zeros in the reference
+SUBSET |= {"nonfinite", "exact:zero-x@f32"}  # 0123: non-finite inputs, signed zeros
 
 
 def _priority(name: str) -> int:

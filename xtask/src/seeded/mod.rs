@@ -34,6 +34,7 @@
 //! (`the_dual_value_path_is_the_plain_value`).
 
 pub(crate) mod chordal;
+pub(crate) mod frame;
 mod generated;
 mod host;
 mod kernel;

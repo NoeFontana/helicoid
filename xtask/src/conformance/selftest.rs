@@ -52,8 +52,8 @@ use super::metric::{COEFF_D_BRANCH, COEFF_VALUE};
 use super::report::Row;
 use super::subject::Registered;
 use super::{
-    corpus, evaluate_by, selftest_chordal, selftest_envelope, selftest_gamma, selftest_linalg,
-    selftest_s2, selftest_se3, selftest_sim3, selftest_so3, selftest_spline,
+    corpus, evaluate_by, selftest_chordal, selftest_envelope, selftest_frame, selftest_gamma,
+    selftest_linalg, selftest_s2, selftest_se3, selftest_sim3, selftest_so3, selftest_spline,
 };
 use crate::seeded::{Coeff, Defect, Seeded};
 use crate::thresholds::{Ranker, Ranking};
@@ -434,10 +434,11 @@ fn halves(
     let sim3 = selftest_sim3::check(dir)?;
     let spline = selftest_spline::check(dir)?;
     let chordal = selftest_chordal::check(dir)?;
+    let frame = selftest_frame::check(dir)?;
     let f32 = check(dir, cases_f32(), Precision::F32, WINDOW)?;
     let f32_title = "f32 (the coefficients' @f32 strata, u = 2^-24):";
     let text = format!(
-        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{f32_title}\n{}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{f32_title}\n{}",
         coefficients.text,
         so3.text,
         se3.text,
@@ -448,6 +449,7 @@ fn halves(
         sim3.text,
         spline.text,
         chordal.text,
+        frame.text,
         f32.text
     );
     let mut failures = coefficients.failures;
@@ -460,6 +462,7 @@ fn halves(
     failures.extend(sim3.failures);
     failures.extend(spline.failures);
     failures.extend(chordal.failures);
+    failures.extend(frame.failures);
     failures.extend(f32.failures.into_iter().map(|f| format!("f32: {f}")));
     Ok(Report { text, failures })
 }

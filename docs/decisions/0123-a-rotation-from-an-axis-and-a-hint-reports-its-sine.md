@@ -144,21 +144,38 @@ read at most 8.78, 2.91, and 3.42 $u$ on $\sin\psi$, every output finite.
      `scale:x:1e-150`, `scale:x:1e150`, `scale:z:1e-150`, `scale:z:1e150`, `scale:both:1e150`;
      `exact:parallel` (power-of-two and general exact ratios), `exact:zero-x`, `exact:zero-z`,
      `nonfinite` (expected non-finite, §11). The binary32 strata stop at `psi:1e-6` and
-     `scale:*:1e±30`.
+     `scale:*:1e±30`: `psi:1e-6`, `psi:1e-4`, `psi:1e-1`, `psi:pi/2`, `psi:pi-1e-4`,
+     `scale:*:1e±30`, and the twins of the exact strata and `nonfinite`.
    - **Metric** (`NUMERICS.md` §11 gains it): the largest of the quaternion's direction metric
      (`so3_from_matrix`'s) weighted by $\sin\psi$ of the reference (0 where the reference is not
-     unique); $\lVert\hat R^\top\hat R - I\rVert_F/u$ of $R(\hat q)$; $\lvert\widehat{\sin\psi} -
-     \sin\psi\rvert/u$; and $1/u$ where `valid` is set on an exactly degenerate input, or is clear
-     where the reference $\sin\psi > 4u$. For the Jacobians, forward error against the reference
-     weighted by $\sin^2\psi$ (the $\cot\psi$ entry's derivative is $1/\sin^2\psi$).
+     unique); the angle between $R(\hat q)e_x$ and $x$, unweighted (the exact axis); the
+     orthonormality of $R(\hat q)$ read on the quaternion, $\lvert\lVert\hat q\rVert^2 - 1\rvert/u$;
+     $\lvert\widehat{\sin\psi} - \sin\psi\rvert/u$; and $1/u$ where `valid` is set on an exactly
+     degenerate input, or is clear where the reference $\sin\psi > 4u$. For the Jacobians, forward
+     error against the reference weighted by $\sin^2\psi$ (the $\cot\psi$ entry's derivative is
+     $1/\sin^2\psi$), in each block's units: $\lVert\hat J - J\rVert_F\lVert v\rVert\sin^2\psi/u$, $v$
+     the input the block differentiates by.
+
+     *Amended at implementation.* $\lVert\hat R^\top\hat R - I\rVert_F$ of $R(\hat q)$, as first
+     written, is a quaternion's norm drift and the matrix's own rounding (about $20u$ for
+     `to_matrix`): a frame that is not orthonormal before `SO3::from_matrix` comes out as a unit
+     quaternion whose every axis is tilted by the frame's error, at $u/\sin\psi$, which the
+     $\sin\psi$ weight brings back to $O(u)$. The single projection then read $2.08u$ at
+     $\psi = 10^{-8}$, the clean frame's figure. The exact axis $R(\hat q)e_x$ is conditioned at 1 at
+     every $\psi$ and reads it at $2.1\times10^8u$; the norm drift stays as the orthonormality term.
+     The $\sin^2\psi$ weighting of the Jacobians is kept: it is the relative error over the
+     problem's relative condition number $1/\sin\psi$, $O(1)$ on the shipped blocks at every
+     $\psi$ (at most $4.63u$, binary64, $4.97u$, binary32), where the relative error alone reads
+     the conditioning ($6.1\times10^3u$ at $\psi = 10^{-4}$).
    - **Oracle:** nalgebra's `Rotation3::face_towards(&x, &z)` (`runners/nalgebra`), relabelled
      $[\hat x\ \hat y\ \hat z] = [z'\ x'\ y']$ of its columns. It has no mask and no Jacobians; it
-     answers `so3_from_x_z`'s non-degenerate strata. *Context*'s table predicts it loses
+     answers `so3_from_x_z`'s non-degenerate strata (NaN where an input is not finite, either is
+     zero, or $z \times x$ rounds to zero). *Context*'s table predicts it loses
      orthogonality below $\psi \approx 10^{-1}$, which the metric scores.
    - **Seeded defects:** $\hat y = \hat x \times \hat z$ (a left-handed frame, which `from_matrix`
      turns into some rotation: caught by the forward error at every stratum); the single projection (caught at
-     `psi:1e-8` on orthogonality); $c = z \times \hat x$ in place of $z' \times x'$ (caught at
-     `exact:parallel` on the mask).
+     `psi:1e-8`, `psi:1e-6@f32`, on the exact axis); $c = z \times \hat x$ in place of $z' \times x'$
+     (caught at `exact:parallel` on the mask).
    - **Twin (§14).** The Jacobians: `Dual<S, 6>` through `from_x_axis_z_hint` and `rminus`
      (`lminus` for the left), in $x$ and $z$
      (`from_x_axis_z_hint_jacobians_match_dual`); the value is a primitive with its corpus ids (D7).

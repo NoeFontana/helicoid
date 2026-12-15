@@ -83,6 +83,11 @@ pub(crate) enum Rule {
     /// `so3_chordal_mean` (`0122` decision 6): [`Rule::Polar`]'s reading on the rotation of the
     /// quaternion, its weight from the reference's `λ`, and `λ`'s forward error, [`chordal`].
     Chordal,
+    /// `so3_from_x_z` (`0123` decision 6): the quaternion's direction weighted by the reference
+    /// `sin ψ`, the exact axis, the quaternion's norm, the sine and the mask, [`frame`].
+    Frame,
+    /// `so3_from_x_z_jac` (`0123` decision 6): the four blocks weighted by `sin²ψ`, [`frame_jac`].
+    FrameJac,
     /// `rq3` (`0117` decision 9): the rowwise backward error, the orthogonality, the forward errors
     /// over the reference's `kappa_U` and `kappa_R`, and `1/u` for a structure, a sign or a mask out
     /// of the contract, [`rq`].
@@ -124,6 +129,8 @@ impl Rule {
             Rule::Svd => svd(rec, out, precision),
             Rule::Polar => polar(rec, out, precision),
             Rule::Chordal => chordal(rec, out, precision),
+            Rule::Frame => frame(rec, out, precision),
+            Rule::FrameJac => frame_jac(rec, out, precision),
             Rule::Rq => rq(rec, out, precision),
             Rule::Roots => roots(rec, out, precision),
             Rule::Masked { mask, fields } => masked(mask, fields, rec, out, precision),
@@ -144,6 +151,8 @@ impl Rule {
             Rule::Svd => vec!["U", "sigma", "V"],
             Rule::Polar => vec!["R"],
             Rule::Chordal => vec!["q", "lambda"],
+            Rule::Frame => vec!["q", "sin", "valid"],
+            Rule::FrameJac => vec!["Jx_l", "Jx_r", "Jz_l", "Jz_r", "sin", "valid"],
             Rule::Rq => vec!["U", "R", "kappa_U", "kappa_R"],
             Rule::Roots => vec!["re", "im"],
             Rule::Adjugate => ADJUGATE.iter().map(|f| f.field).collect(),
@@ -397,6 +406,8 @@ const TABLE: &[(&str, Rule)] = &[
     ("svd3", Rule::Svd),
     ("nearest_rotation", Rule::Polar),
     ("so3_chordal_mean", Rule::Chordal),
+    ("so3_from_x_z", Rule::Frame),
+    ("so3_from_x_z_jac", Rule::FrameJac),
     ("rq3", Rule::Rq),
     (
         "chol",
@@ -1511,15 +1522,28 @@ fn direction(
     let a: Vec<BigInt> = yh.iter().map(|d| ex.dyadic(d)).collect();
     let b: Vec<BigInt> = y.iter().map(|d| ex.decimal(d)).collect();
     let n2: BigUint = a.iter().map(square).sum();
+    let angle = angle_u(&a, &b, sign_free, bits);
+    let s2 = ex.square();
+    let excess = if n2 >= s2 { &n2 - &s2 } else { &s2 - &n2 };
+    let excess = excess << (bits - 1);
+    let drift = sqrt_ratio(&(&excess * &excess), &(&s2 * &s2));
+    Ok(finite_or_nonfinite(angle.max(drift)))
+}
+
+/// The angle between the integer vectors `a` and `b` in `u`, [`direction`]'s: the tangent
+/// `‖a ∧ b‖/(a·b)` rounded once, itself below `2^-26` and `atan` of it above; at or past a right
+/// angle `π/2 + atan(|a·b|/‖a ∧ b‖)`. `sign_free` reads `|a·b|`.
+fn angle_u(a: &[BigInt], b: &[BigInt], sign_free: bool, bits: usize) -> f64 {
+    let n2: BigUint = a.iter().map(square).sum();
     let m2: BigUint = b.iter().map(square).sum();
-    let mut dot: BigInt = a.iter().zip(&b).map(|(p, q)| p * q).sum();
+    let mut dot: BigInt = a.iter().zip(b).map(|(p, q)| p * q).sum();
     if sign_free && dot.sign() == Sign::Minus {
         dot = -dot;
     }
     // Cauchy–Schwarz: never negative, and exactly 0 for parallel vectors.
     let wedge2 = &n2 * &m2 - square(&dot);
     let unit = (-(bits as f64)).exp2();
-    let angle = if dot.sign() == Sign::Plus {
+    if dot.sign() == Sign::Plus {
         let t = ratio_u(&wedge2, &square(&dot), bits);
         if t * unit < (-26.0f64).exp2() {
             t
@@ -1531,13 +1555,173 @@ fn direction(
         // ‖ŷ ∧ y‖)`, with an exactly antipodal `ŷ` (`ŷ ∧ y = 0`) at `π`.
         let t = sqrt_ratio(&square(&dot), &wedge2.max(BigUint::from(1u32)));
         (core::f64::consts::FRAC_PI_2 + t.atan()) / unit
-    };
-    let s2 = ex.square();
-    let excess = if n2 >= s2 { &n2 - &s2 } else { &s2 - &n2 };
-    let excess = excess << (bits - 1);
-    let drift = sqrt_ratio(&(&excess * &excess), &(&s2 * &s2));
-    Ok(finite_or_nonfinite(angle.max(drift)))
+    }
 }
+
+/// `x` and `z` of a frame record (`0123`), three values each, as stored: possibly non-finite.
+fn frame_inputs(rec: &Record) -> Result<(&[f64], &[f64]), String> {
+    let get = |k: &str| {
+        rec.input(k)
+            .filter(|v| v.len() == 3)
+            .ok_or_else(|| format!("the record has no 3-vector input `{k}`"))
+    };
+    Ok((get("x")?, get("z")?))
+}
+
+/// `0123` decision 6's expected non-finite reading: a record with a non-finite input is answered
+/// non-finite, every entry of every field in `fields` the subject returns, with a clear `valid`
+/// where it returns one; anything else reads `1/u`.
+fn expected_nonfinite(out: &Output, fields: &[&str], bits: usize) -> Result<Score, String> {
+    let one_over_u = 2f64.powi(bits as i32);
+    for key in fields {
+        if out
+            .get(*key)
+            .is_some_and(|v| v.iter().any(|x| x.is_finite()))
+        {
+            return Ok(Score::Finite(one_over_u));
+        }
+    }
+    if let Some(v) = out.get("valid") {
+        if mask(v, "valid")?.iter().any(|&m| m) {
+            return Ok(Score::Finite(one_over_u));
+        }
+    }
+    Ok(Score::Finite(0.0))
+}
+
+/// `0123` decision 6's metric on `so3_from_x_z`, the largest of:
+///
+/// - the angle between `q̂` and the reference `q`, sign-free (`so3_from_matrix`'s direction
+///   metric), times the reference `sin ψ`, the map's conditioning; weight 0 where the reference has
+///   no frame (`valid` 0, `q` stored 0);
+/// - the angle between `R(q̂) e_x` and `x`, unweighted: `x` is the exact axis, conditioned at 1 for
+///   every `ψ`, and a frame that is not orthonormal before `SO3::from_matrix` reads here, since
+///   Shepperd's quotients then tilt every axis by its error (where `x ≠ 0`);
+/// - the orthonormality of `R(q̂)`, read on the quaternion as `|‖q̂‖² − 1|/u`: `R(q̂)` is a rotation
+///   times `‖q̂‖²`, and forming the matrix would add its own rounding, about `20 u`;
+/// - `|sin ψ̂ − sin ψ|/u`, where the subject returns a sine;
+/// - `1/u` where `valid` is set on an exactly degenerate input or clear where the reference
+///   `sin ψ > 4u`, where the subject returns a mask.
+///
+/// A record with a non-finite input is [`expected_nonfinite`]. An oracle with no sine or mask
+/// (nalgebra's `face_towards`) is scored on `q̂` alone.
+fn frame(rec: &Record, out: &Output, precision: Precision) -> Result<Score, String> {
+    let bits = unit_bits(precision);
+    let one_over_u = 2f64.powi(bits as i32);
+    let (x, z) = frame_inputs(rec)?;
+    let (q, sin, valid) = (
+        reference(rec, "q", 4)?,
+        reference(rec, "sin", 1)?,
+        reference(rec, "valid", 1)?,
+    );
+    if !out.contains_key("q") {
+        return Err("the subject returned no `q`".to_string());
+    }
+    if !x.iter().chain(z).all(|v| v.is_finite()) {
+        return expected_nonfinite(out, &["q", "sin"], bits);
+    }
+    let Some(qh) = values(out, "q", 4, precision)? else {
+        return Ok(Score::NonFinite);
+    };
+    let has_frame = valid[0].mant != 0;
+    // `sin ψ ≥ 0`, rounded once: a weight.
+    let es = Exact::of(sin, core::iter::empty::<&Dyadic>());
+    let s = ratio_to_f64(es.decimal(&sin[0]).magnitude(), &es.scale());
+    let mut worst = 0.0f64;
+    if out.contains_key("valid") {
+        let Some(v) = values(out, "valid", 1, precision)? else {
+            return Ok(Score::NonFinite);
+        };
+        let set = mask(v, "valid")?[0];
+        if (set && !has_frame) || (!set && s > 4.0 / one_over_u) {
+            worst = one_over_u;
+        }
+    }
+    if out.contains_key("sin") {
+        let Some(sh) = values(out, "sin", 1, precision)? else {
+            return Ok(Score::NonFinite);
+        };
+        worst = worst.max(forward_u(sin, sh, &[Dyadic::of(1.0)], false, bits));
+    }
+    let qhd: Vec<Dyadic> = qh.iter().map(|&v| Dyadic::of(v)).collect();
+    let xd: Vec<Dyadic> = x.iter().map(|&v| Dyadic::of(v)).collect();
+    let ex = Exact::of(q, qhd.iter());
+    let a: Vec<BigInt> = qhd.iter().map(|d| ex.dyadic(d)).collect();
+    let s2 = ex.square();
+    let n2: BigUint = a.iter().map(square).sum();
+    let excess = if n2 >= s2 { &n2 - &s2 } else { &s2 - &n2 };
+    worst = worst.max(ratio_u(&square(&BigInt::from(excess)), &(&s2 * &s2), bits));
+    if has_frame {
+        let b: Vec<BigInt> = q.iter().map(|d| ex.decimal(d)).collect();
+        worst = worst.max(angle_u(&a, &b, true, bits) * s);
+    }
+    if xd.iter().any(|d| d.mant != 0) {
+        // R_h(q̂) e_x = (w² + x² − y² − z², 2(xy + wz), 2(xz − wy)), a direction; `x` exactly.
+        let (w, i, j, k) = (&a[0], &a[1], &a[2], &a[3]);
+        let col = [
+            w * w + i * i - j * j - k * k,
+            (i * j + w * k) << 1u32,
+            (i * k - w * j) << 1u32,
+        ];
+        let ex = Exact::of(core::iter::empty::<&Decimal>(), xd.iter());
+        let xi: Vec<BigInt> = xd.iter().map(|d| ex.dyadic(d)).collect();
+        worst = worst.max(angle_u(&col, &xi, false, bits));
+    }
+    Ok(finite_or_nonfinite(worst))
+}
+
+/// `0123` decision 6's metric on `so3_from_x_z_jac`: each block's forward error weighted by
+/// `sin²ψ` of the reference in the block's own units, `‖Ĵ − J‖_F ‖v‖ sin²ψ / u`, `v` the input it
+/// differentiates by (`x` for `Jx_*`, `z` for `Jz_*`): the block is `1/(‖v‖ sin ψ)` in size and
+/// its conditioning `1/sin ψ` again (the `cot ψ` entry's derivative is `1/sin²ψ`), so a block at
+/// its conditioning reads `O(1)` at every `ψ`. Where the reference has no frame the blocks are
+/// zero, scored absolutely, `‖Ĵ‖_F/u`. A record with a non-finite input is
+/// [`expected_nonfinite`].
+fn frame_jac(rec: &Record, out: &Output, precision: Precision) -> Result<Score, String> {
+    let bits = unit_bits(precision);
+    let (x, z) = frame_inputs(rec)?;
+    let (sin, valid) = (reference(rec, "sin", 1)?, reference(rec, "valid", 1)?);
+    for key in FRAME_BLOCKS {
+        if !out.contains_key(key) {
+            return Err(format!("the subject returned no `{key}`"));
+        }
+    }
+    if !x.iter().chain(z).all(|v| v.is_finite()) {
+        return expected_nonfinite(out, &FRAME_BLOCKS, bits);
+    }
+    let mut worst = 0.0f64;
+    for key in FRAME_BLOCKS {
+        let j = reference(rec, key, 9)?;
+        let Some(jh) = values(out, key, 9, precision)? else {
+            return Ok(Score::NonFinite);
+        };
+        if valid[0].mant == 0 {
+            worst = worst.max(forward_u(j, jh, &[Dyadic::of(1.0)], false, bits));
+            continue;
+        }
+        let v = if key.starts_with("Jx") { x } else { z };
+        let (jhd, vd): (Vec<Dyadic>, Vec<Dyadic>) = (
+            jh.iter().map(|&e| Dyadic::of(e)).collect(),
+            v.iter().map(|&e| Dyadic::of(e)).collect(),
+        );
+        let ex = Exact::of(j.iter().chain(sin), jhd.iter().chain(&vd));
+        let diff: BigUint = jhd
+            .iter()
+            .zip(j)
+            .map(|(h, y)| square(&(ex.dyadic(h) - ex.decimal(y))))
+            .sum();
+        let vv: BigUint = vd.iter().map(|d| square(&ex.dyadic(d))).sum();
+        let s2 = square(&ex.decimal(&sin[0]));
+        // (ΔJ S)² (v S)² (sin S)⁴ over S⁸.
+        let sc = ex.square();
+        let den = &sc * &sc * &sc * &sc;
+        worst = worst.max(ratio_u(&(diff * vv * &s2 * &s2), &den, bits));
+    }
+    Ok(finite_or_nonfinite(worst))
+}
+
+/// `so3_from_x_z_jac`'s blocks: `∂δ/∂x` and `∂δ/∂z` on the right, then on the left.
+const FRAME_BLOCKS: [&str; 4] = ["Jx_r", "Jz_r", "Jx_l", "Jz_l"];
 
 /// A shift or power that is non-negative by construction.
 fn nonneg(n: i64) -> usize {
@@ -2124,6 +2308,8 @@ mod tests {
                     | Rule::Svd
                     | Rule::Polar
                     | Rule::Chordal
+                    | Rule::Frame
+                    | Rule::FrameJac
                     | Rule::Rq
                     | Rule::Roots
                     | Rule::Masked { .. }
@@ -2666,6 +2852,175 @@ mod tests {
             Some([f64::NAN, 0.0, 0.0]),
         )?;
         assert_eq!(nan, Score::NonFinite);
+        Ok(())
+    }
+
+    /// `Rule::Frame`'s score of `out` for the inputs `(x, z)` against `(q, sin, valid)`.
+    fn frame_u(
+        x: [f64; 3],
+        z: [f64; 3],
+        reference: ([&str; 4], &str, &str),
+        out: &[(&str, &[f64])],
+    ) -> Result<Score, String> {
+        let (q, s, v) = reference;
+        let rec = record(
+            &[("x", &x), ("z", &z)],
+            &[("q", &q), ("sin", &[s]), ("valid", &[v])],
+        )?;
+        let out: Output = out
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), v.to_vec()))
+            .collect();
+        Rule::Frame.score(&rec, &out, Precision::F64)
+    }
+
+    const E1: [f64; 3] = [1.0, 0.0, 0.0];
+    const E3: [f64; 3] = [0.0, 0.0, 2.0];
+    const FRAME_ID: ([&str; 4], &str, &str) = (["1e0", "0", "0", "0"], "1e0", "1e0");
+
+    #[test]
+    fn a_frame_scores_its_rotation_its_axis_its_sine_and_its_mask() -> Result<(), String> {
+        let id: [f64; 4] = [1.0, 0.0, 0.0, 0.0];
+        let all = |q: &[f64]| -> Vec<(&str, Vec<f64>)> {
+            vec![("q", q.to_vec()), ("sin", vec![1.0]), ("valid", vec![1.0])]
+        };
+        let score = |x, z, r, o: Vec<(&str, Vec<f64>)>| {
+            let o: Vec<(&str, &[f64])> = o.iter().map(|(k, v)| (*k, v.as_slice())).collect();
+            frame_u(x, z, r, &o)
+        };
+        assert_eq!(score(E1, E3, FRAME_ID, all(&id))?, Score::Finite(0.0));
+        // `q̂ = (1, 0, 0, t)`: the rotation and the axis both off by `2 atan t`; the norm by `t²`.
+        let t = 2f64.powi(-30);
+        let Score::Finite(f) = score(E1, E3, FRAME_ID, all(&[1.0, 0.0, 0.0, t]))? else {
+            return Err("non-finite".into());
+        };
+        assert!((f - 2.0 * t / U).abs() <= 1e-6 * f, "{f}");
+        // The sine on a floor of 1; no sine and no mask: `q̂` alone, as nalgebra answers.
+        let off = vec![
+            ("q", id.to_vec()),
+            ("sin", vec![1.0 - f64::EPSILON]),
+            ("valid", vec![1.0]),
+        ];
+        assert_eq!(score(E1, E3, FRAME_ID, off)?, Score::Finite(2.0));
+        assert_eq!(
+            score(E1, E3, FRAME_ID, vec![("q", id.to_vec())])?,
+            Score::Finite(0.0)
+        );
+        // A long quaternion reads its norm: `‖q̂‖² − 1 = 2ε + ε²`.
+        let Score::Finite(f) = score(E1, E3, FRAME_ID, all(&[1.0 + f64::EPSILON, 0.0, 0.0, 0.0]))?
+        else {
+            return Err("non-finite".into());
+        };
+        near(f, (2.0 * f64::EPSILON + f64::EPSILON * f64::EPSILON) / U);
+        Ok(())
+    }
+
+    #[test]
+    fn a_mask_reads_one_over_u_where_it_contradicts_an_exact_degeneracy_or_a_clear_sine(
+    ) -> Result<(), String> {
+        let id: Vec<f64> = vec![1.0, 0.0, 0.0, 0.0];
+        let at = |r: ([&str; 4], &str, &str), valid: f64, sin: f64| {
+            frame_u(
+                E1,
+                E1,
+                r,
+                &[("q", &id), ("sin", &[sin]), ("valid", &[valid])],
+            )
+        };
+        let none = (["0"; 4], "0", "0");
+        // Degenerate: the mask clear reads 0 (`q` weighs 0, its axis is `x`); set, `1/u`.
+        assert_eq!(at(none, 0.0, 0.0)?, Score::Finite(0.0));
+        assert_eq!(at(none, 1.0, 0.0)?, Score::Finite(1.0 / U));
+        // A frame at `sin ψ = 3u` may clear the mask; at `5u` it may not.
+        let small = (
+            ["1e0", "0", "0", "0"],
+            "3.33066907387546962127232551574e-16",
+            "1e0",
+        );
+        assert!(matches!(at(small, 0.0, 0.0)?, Score::Finite(f) if f < 4.0));
+        let five = (
+            ["1e0", "0", "0", "0"],
+            "5.55111512312578270211815834045e-16",
+            "1e0",
+        );
+        assert_eq!(at(five, 0.0, 0.0)?, Score::Finite(1.0 / U));
+        Ok(())
+    }
+
+    #[test]
+    fn a_non_finite_input_expects_a_non_finite_answer_and_a_clear_mask() -> Result<(), String> {
+        let nan4 = [f64::NAN; 4];
+        let x = [f64::INFINITY, 0.0, 0.0];
+        let none = (["0"; 4], "0", "0");
+        let ok = frame_u(
+            x,
+            E3,
+            none,
+            &[("q", &nan4), ("sin", &[f64::NAN]), ("valid", &[0.0])],
+        )?;
+        assert_eq!(ok, Score::Finite(0.0));
+        let finite = frame_u(x, E3, none, &[("q", &[1.0, 0.0, 0.0, 0.0])])?;
+        assert_eq!(finite, Score::Finite(1.0 / U));
+        let set = frame_u(x, E3, none, &[("q", &nan4), ("valid", &[1.0])])?;
+        assert_eq!(set, Score::Finite(1.0 / U));
+        Ok(())
+    }
+
+    #[test]
+    fn a_jacobian_block_is_weighted_by_sin_squared_in_its_units() -> Result<(), String> {
+        // A reference of the record's shape, not this pair's frame: `Jx_r` off by `ε` in one entry,
+        // `‖x‖ = 2`, `sin ψ = 1/2`: `ε · 2 · 1/4 / u = 1`.
+        let zero9 = ["0"; 9];
+        let ones = ["1e0", "0", "0", "0", "1e0", "0", "0", "0", "1e0"];
+        let rec = record(
+            &[("x", &[2.0, 0.0, 0.0]), ("z", &[1.0, 1.0, 0.0])],
+            &[
+                ("Jx_r", &ones),
+                ("Jz_r", &zero9),
+                ("Jx_l", &ones),
+                ("Jz_l", &zero9),
+                ("sin", &["5e-1"]),
+                ("valid", &["1e0"]),
+            ],
+        )?;
+        let eye = vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
+        let mut off = eye.clone();
+        off[0] += f64::EPSILON;
+        let out = |jx: &[f64]| -> Output {
+            Output::from([
+                ("Jx_r".to_string(), jx.to_vec()),
+                ("Jz_r".to_string(), vec![0.0; 9]),
+                ("Jx_l".to_string(), eye.clone()),
+                ("Jz_l".to_string(), vec![0.0; 9]),
+            ])
+        };
+        assert_eq!(
+            Rule::FrameJac.score(&rec, &out(&eye), Precision::F64)?,
+            Score::Finite(0.0)
+        );
+        let got = Rule::FrameJac.score(&rec, &out(&off), Precision::F64)?;
+        assert_eq!(got, Score::Finite(1.0));
+        // A non-finite input expects every block non-finite.
+        let rec = record(
+            &[("x", &[f64::NAN, 0.0, 0.0]), ("z", &[1.0, 1.0, 0.0])],
+            &[
+                ("Jx_r", &zero9),
+                ("Jz_r", &zero9),
+                ("Jx_l", &zero9),
+                ("Jz_l", &zero9),
+                ("sin", &["0"]),
+                ("valid", &["0"]),
+            ],
+        )?;
+        let nan = Output::from(FRAME_BLOCKS.map(|k| (k.to_string(), vec![f64::NAN; 9])));
+        assert_eq!(
+            Rule::FrameJac.score(&rec, &nan, Precision::F64)?,
+            Score::Finite(0.0)
+        );
+        assert_eq!(
+            Rule::FrameJac.score(&rec, &out(&eye), Precision::F64)?,
+            Score::Finite(1.0 / U)
+        );
         Ok(())
     }
 
