@@ -615,7 +615,7 @@ $X(t) = X_0\,\mathrm{Exp}(t\,d)$ with $d = X_1 \ominus_R X_0$ and $\Delta = X_0^
 | `nearest_rotation` | every input | a non-finite entry: a matrix of `NaN`; the zero matrix: $I$ ([`0102`](./decisions/0102-the-nearest-rotation-takes-newton-where-it-is-well-posed.md)) |
 | `rq3`, `lq3` | every input; the mask is the report; every finite matrix (§22's exact row scaling) | a non-finite entry: $(I, I)$ and a clear mask; an entry of the triangle beyond the largest finite number is infinite; the zero matrix: $(0, I)$ ([`0117`](./decisions/0117-rq-and-lq-are-gram-schmidt-twice-on-scaled-rows.md)) |
 | `so3::chordal_mean` | every $w_i$ finite and non-negative, `debug_assert!`ed per sample; no weight, or only zero weights, gives the identity and $\lambda = 0$ ([`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)) | a non-finite sample: a `NaN` rotation and `NaN` $\lambda$ |
-| `SO3::from_x_axis_z_hint` | every input; the mask and $\sin\psi$ are the report, the caller owns the bound on $\sin\psi$; every finite pair (§23's scaling by the largest entry); nothing asserted | a non-finite input: a `NaN` rotation and sine and a clear mask; $x = 0$: the identity; $c = 0$ with $x \ne 0$ ($z$ parallel to $x$ or zero, SO.16): $\hat x$ and `S2Chart`'s basis at it; $\sin\psi = 0$ on both ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)) |
+| `SO3::from_x_axis_z_hint`, `from_x_axis_z_hint_jacobians` | every input; the mask and $\sin\psi$ are the report, the caller owns the bound on $\sin\psi$; every finite pair (§23's scaling by the largest entry); nothing asserted | a non-finite input: a `NaN` rotation, sine and Jacobians and a clear mask; $x = 0$: the identity; $c = 0$ with $x \ne 0$ ($z$ parallel to $x$ or zero, SO.16): $\hat x$ and `S2Chart`'s basis at it; $\sin\psi = 0$ and zero Jacobians on both ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)) |
 | `so3::gamma1`, `gamma2`, `gamma_apply_jacobians` | every finite $\varphi$ with $\theta^2$ finite: $\Gamma_m$ is entire (GG.2), no singular $\theta$; the overflow of $\theta^2$ is `Exp`'s (CO.15(c)) ([`0064`](./decisions/0064-the-integrated-exponentials-reuse-the-swept-switches.md)) | — |
 | `S2::from_vec_unchecked` | $\lvert\|v\|^2 - 1\rvert \le 2^{-40}$ (`f64`), $2^{-16}$ (`f32`); `debug_assert!`, NaN fails (`0063`) | garbage in, garbage out |
 | `S2::from_vec_normalized` | $\|v\|^2$ normal (`0027`) | NaN at $v = 0$; zero above the overflow |
@@ -698,6 +698,7 @@ row spells the composition and the proptest writes it inline
 | `helicoid_spline::Segment::value` ($X_0 A_1 \cdots A_{K-1}$, left to right) | $X_0 (A_1 (\cdots A_{K-1}))$ with `Log` of $X_{j-1}^{-1}X_j$ spelled out: `reference::spline_value`; `spline_kinematics_matches_reference` | 7 |
 | `helicoid_spline::Segment::kinematics` (§21's forward recursion) | the closed-form sums $\omega = \sum_j \mathrm{Ad}_{P_j^{-1}}\dot\lambda_jd_j$, $\dot\omega = \sum_j \mathrm{Ad}_{P_j^{-1}}(\ddot\lambda_jd_j + \dot\lambda_j\,\mathrm{ad}(\omega^{(j)})d_j)$ and $\ddot\omega = \sum_j \mathrm{Ad}_{P_j^{-1}}(\dddot\lambda_jd_j + \ddot\lambda_j\beta_j + \mathrm{ad}(d_j)(\dot\lambda_j^2\beta_j - 2\dot\lambda_j\dot\omega^{(j)}))$, $\dot\omega^{(j)}$ an explicit partial sum, over explicit suffix products, $O(K^2)$: `reference::spline_kinematics`; `spline_kinematics_matches_reference`, and `Dual` through the value (`velocity_and_acceleration_are_time_derivatives`) and through $\dot\omega$ (`jerk_is_the_time_derivative_of_acceleration`) | 7 |
 | `helicoid_spline::JacSegment::kinematics_jacobians` (§21's backward accumulation, $O(K)$) | forward accumulation per control, $O(K^2)$, the same side conversion: `reference::spline_jacobians`; `spline_jacobians_matches_reference` at both sides, and `Dual` along $X_m\mathrm{Exp}(\epsilon)$ and $\mathrm{Exp}(\epsilon)X_m$ (`jacobians_match_dual`) | 7 |
+| `SO3::from_x_axis_z_hint_jacobians` (SO.17's closed forms, §23) | `Dual<S, 6>` through `SO3::from_x_axis_z_hint` and `rminus` (`lminus` for the left), in $x$ and $z$; the value is a primitive with its corpus ids (D7). `from_x_axis_z_hint_jacobians_match_dual`, both sides, binary64 and binary32 ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)) | 6 |
 | `chol_solve` (`helicoid-linalg`) | composition of public fns, no `reference` item: `solve_upper(&l.transpose(), solve_lower(&l, b))` | 2 |
 | `lq3` (`helicoid-linalg`) | composition of public fns, no `reference` item: `rq3` of the reversed matrix, reversed, bit for bit at every `S` (`lq3_matches_reference`, [`0117`](./decisions/0117-rq-and-lq-are-gram-schmidt-twice-on-scaled-rows.md)) | 2 |
 | `eig3_values` (`helicoid-linalg`, the frame not accumulated) | composition of public fns, no `reference` item: `eig3(a).0`, bit for bit at every `S`, a `NaN` one value (`eig3_values_matches_reference`, [`0104`](./decisions/0104-the-eigenvalues-come-without-the-frame.md)) | 2 |
@@ -1153,15 +1154,37 @@ $\mathrm m(c) > 0$. By SO.16, a clear mask on a finite $x \ne 0$ means $z$ is ex
 or zero, or $\sin\psi \le (2 + \sqrt2)\mathsf u$ to first order, or a product $z'_ix'_j$ fell below
 the normal range. The arm goes through `S::branch`, the clear one `#[cold]` on scalars:
 
-- a non-finite input gives a `NaN` rotation and sine, never a plausible rotation;
+- a non-finite input gives a `NaN` rotation, sine and Jacobians, never a plausible rotation;
 - $x = 0$ gives the identity and $\sin\psi = 0$;
 - $x \ne 0$ with $c = 0$ keeps $\hat x$ and takes $(\hat y, \hat z) = (b_1, b_2)$, `S2Chart`'s oriented
-  basis at $\hat x$ (§8, $b_1\times b_2 = \hat x$), with no cancellation; $\sin\psi = 0$.
+  basis at $\hat x$ (§8, $b_1\times b_2 = \hat x$), with no cancellation; $\sin\psi = 0$;
+- the Jacobians of a finite input under a clear mask are zero.
 
 **The sine is the conditioning.** $\lVert\partial R/\partial z\rVert = 1/(\lVert z\rVert\sin\psi)$
 (SO.17): the frame's forward error is $\mathsf u/\sin\psi$, and a set mask at $\psi = 10^{-12}$
 returns a $\hat z$ that is noise at the $10^{-4}$ level. No tolerance is typed (D5); the caller
 compares $\sin\psi$ with its own bound.
+
+**The Jacobians** (`SO3::from_x_axis_z_hint_jacobians::<Sd>`, SO.17), from the same kernel, so the
+rotation, sine and mask are the value's to the bit. For the right side, $R \leftarrow R\,\mathrm{Exp}(\delta)$
+with $\delta$ in the frame's own axes:
+
+$$
+\frac{\partial\delta}{\partial x} = \frac{1}{\lVert x\rVert}
+\begin{bmatrix}\cot\psi\ \hat y^\top\\ -\hat z^\top\\ \hat y^\top\end{bmatrix},\qquad
+\frac{\partial\delta}{\partial z} = -\frac{1}{\lVert z\rVert\sin\psi}
+\begin{bmatrix}\hat y^\top\\ 0\\ 0\end{bmatrix}.
+$$
+
+The left side is $R$ times these ($\mathrm{Ad}_R = R$), formed as the outer products
+$(\cot\psi\,\hat x\hat y^\top - \hat y\hat z^\top + \hat z\hat y^\top)/\lVert x\rVert$ (each entry
+$(a_i\hat y_j - b_i\hat z_j) + c_i\hat y_j$ with $a = (\cot\psi/\lVert x\rVert)\hat x$,
+$b = \hat y/\lVert x\rVert$, $c = \hat z/\lVert x\rVert$) and $-\hat x\hat y^\top/(\lVert z\rVert\sin\psi)$,
+not as a matrix product. $\hat x, \hat y, \hat z$ are the frame's columns, and the scalars come from
+the scaled quantities, with $\mu = \mathrm m(c)\,n_c$ (the sine's numerator):
+$1/\lVert x\rVert = 1/(\mathrm m(x)\,n_x)$, $1/(\lVert z\rVert\sin\psi) = n_x/(\mathrm m(z)\,\mu)$,
+$\cot\psi = (z'\cdot x')/\mu$. The right side's two zero rows of $\partial\delta/\partial z$ are
+$\sin\psi\cdot0$: $+0$, or `NaN` on a non-finite input. Dispatched by `match Sd::IS_RIGHT`.
 
 **Measured** (`so3_frame_tests`, 2 000 draws per $\psi$, norms in $[0.5, 2]$): the frame's
 $\lVert C^\top C - I\rVert_F$ at most $8.49\mathsf u$ for $\psi$ from $10^{-12}$ to $\pi - 10^{-8}$ at
@@ -1170,3 +1193,7 @@ at most $3.00$ and $3.37\mathsf u$; at binary32 against the definition in binary
 times $\sin\psi$ at most $4.09\mathsf u$ and $\sin\psi$ within $4.00\mathsf u$. Every finite scale,
 $10^{\pm150}$ and $(10^{-300}, 10^{300})$ at binary64, $10^{\pm30}$ at binary32, at $\psi = 0.7$: a
 set mask, every output finite, within $7.11\mathsf u$ of the unscaled pair.
+The Jacobians against `Dual<S, 6>` through the value (§14): at most $12.47\mathsf u$ (binary64) and
+$12.04\mathsf u$ (binary32) relative to their size $1/(\lVert v\rVert\sin\psi)$ where
+$\sin\psi \ge \sqrt{\mathsf u}$; below it the two differ at second order in the frame's rounding,
+$(\mathsf u/\sin\psi)^2$, and the $\sin^2\psi$-weighted figure stays at most $12.47\mathsf u$.

@@ -26,9 +26,14 @@ defined by the status tables in `docs/`; they win over this file.
   hint `z` made orthogonal to it, with `sin ψ`, the angle between them, as its conditioning and a
   mask. Three cross products keep the frame orthonormal at every `ψ` (measured at most 8.49 `u`
   from `ψ = 1e-12` at `f64`, 8.81 `u` at `f32`), and division by each input's largest entry reaches every finite scale. The mask is
-  clear on every exactly parallel input (and only within $(2+\sqrt2)u$ of one); a zero axis gives the identity, a hint parallel to the axis
+  clear on every exactly parallel input (and otherwise only within (2 + √2) `u` of one); a zero axis gives the identity, a hint parallel to the axis
   keeps the axis, and a non-finite input gives `NaN`. No tolerance is applied: the caller compares
   `sin ψ` with its own bound.
+- **`SO3::from_x_axis_z_hint_jacobians::<Sd>`**
+  ([`0123`](docs/decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)): the same
+  rotation, sine and mask to the bit, with `∂δ/∂x` and `∂δ/∂z` on either side in closed form:
+  rank one in the hint, `1/(‖z‖ sin ψ)` its size, zero under a clear mask on finite input and `NaN`
+  on a non-finite one. Checked against `Dual` differentiation of the value at both precisions.
 
 ### Fixed
 
