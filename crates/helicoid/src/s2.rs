@@ -125,7 +125,7 @@ fn sign<S: Real>(n: Vec3<S>) -> S {
 /// rounding for a point off the sphere, where the closed form CH.8(d) is off by twice the drift
 /// in `BᵀB` and `Bᵀn` (CH.8(e)).
 #[inline]
-fn basis<S: Real>(n: Vec3<S>) -> (Vec3<S>, Vec3<S>) {
+pub(crate) fn basis<S: Real>(n: Vec3<S>) -> (Vec3<S>, Vec3<S>) {
     let [x, y, z] = n.0;
     let s = sign(n);
     let nu = Vector([x, y, z + s]);

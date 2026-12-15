@@ -29,7 +29,7 @@ not the tangent dimension of the index.
 | SO.10 | $\partial(Rp)/\partial R$ (both sides), $\partial/\partial p$; the SE(3) rows | §2.4 | `act_jacobians` |
 | SO.11–SO.13 | $4qq^\top = K(R) + I$; Shepperd's four extractions, pivot rule, error bound $\tfrac74\varepsilon$, the output sign; non-orthogonal input; nearest rotation | §3.4 | `SO3::from_matrix` |
 | SO.14–SO.15 | the steps: first-order (Newton) $\lVert q'\rVert^2 - 1 = -\tfrac34\eta^2 + \tfrac14\eta^3$, second-order $\tfrac58\eta^3 - \tfrac{15}{64}\eta^4 + \tfrac9{64}\eta^5$, exactly; the bands, the $2^{-40}$, $2^{-16}$ bounds; the exact $\eta$ of the split and the correctly rounded result (`0127`) | §3.6 | `renormalize` (second-order), `S2::renormalize` (first-order), `Quat::from_wxyz_unchecked` |
-| SO.16–SO.17 | a frame from an exact axis and a hint: the mask exact on parallel inputs and clear only below $\sin\psi \le (2 + \sqrt2)\mathsf u$; orthonormal at every $\psi$ by three cross products; the Jacobians, rank one in the hint; conditioning $1/\sin\psi$ | §23 (planned, `0123`) | `SO3::from_x_axis_z_hint`, `from_x_axis_z_hint_jacobians` |
+| SO.16–SO.17 | a frame from an exact axis and a hint: the mask exact on parallel inputs and clear only below $\sin\psi \le (2 + \sqrt2)\mathsf u$; orthonormal at every $\psi$ by three cross products; the Jacobians, rank one in the hint; conditioning $1/\sin\psi$ | §23 (`0123`) | `SO3::from_x_axis_z_hint`, `from_x_axis_z_hint_jacobians` |
 
 ## 1. Quaternions and $R(q)$
 

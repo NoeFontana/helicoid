@@ -9,9 +9,9 @@
 //! so `Log` is trusted wherever a group's tests do not check it first.
 
 use crate::dualmat_tests::Lanes;
-use crate::{Chart, Jac, Left, LieGroup, Right, Side, Tangent};
+use crate::{Chart, Jac, Left, LieGroup, Right, Side, Tangent, SO3};
 use core::array;
-use helicoid_linalg::{Dual, Matrix, Precision, Real};
+use helicoid_linalg::{Dual, Mask, Matrix, Precision, Real, Vec3};
 use proptest::prelude::*;
 use std::{format, vec::Vec};
 
@@ -1360,6 +1360,61 @@ pub(crate) struct ChartBounds {
     pub(crate) transition: f64,
     /// [`change_of_chart`] at the same pair.
     pub(crate) change: f64,
+}
+
+// `SO3::from_x_axis_z_hint` (`0123` decision 6): a constructor, not a group operation, so its laws
+// take the two directions and read the rotation through `rminus`.
+
+/// Equivariance, `from(Q x, Q z) = Q from(x, z)`: `‖from(Qx, Qz) ⊖_R Q from(x, z)‖ sin ψ` in `u`,
+/// `ψ` the unrotated call's. The rotated inputs are rounded, and the frame's forward error is at
+/// its conditioning `u / sin ψ` (SO.17), so the weight is what makes the bound the routine's. `0`
+/// where either mask is clear: a rounded rotation can move a pair onto or off exact parallelism.
+pub(crate) fn frame_equivariance<S: Real>(q: SO3<S>, x: Vec3<S>, z: Vec3<S>) -> f64 {
+    let (r, sin, valid) = SO3::from_x_axis_z_hint(x, z);
+    let (rq, _, valid_q) = SO3::from_x_axis_z_hint(q.act(x), q.act(z));
+    if !(valid.all() && valid_q.all()) {
+        return 0.0;
+    }
+    let d = dt::<S, SO3<S>, 3>(&rq.rminus(&(q * r)));
+    norm(&d) * sin.value_f64() / unit::<S>()
+}
+
+/// Invariance under positive scaling of either argument by `kx`, `kz`, bit for bit: rotation, sine
+/// and mask. `kx`, `kz` are powers of two that keep every input normal, so each scaled input
+/// divided by its largest entry is the same real number and rounds alike (SO.16(a)'s argument).
+pub(crate) fn frame_scaling<S: Real>(x: Vec3<S>, z: Vec3<S>, kx: S, kz: S) -> bool {
+    let bits = |(r, sin, valid): (SO3<S>, S, S::Mask)| {
+        let q = r.quat();
+        (
+            [q.w, q.x, q.y, q.z, sin].map(|v| v.value_f64().to_bits()),
+            valid.all(),
+        )
+    };
+    bits(SO3::from_x_axis_z_hint(x, z)) == bits(SO3::from_x_axis_z_hint(x.scale(kx), z.scale(kz)))
+}
+
+/// `R e_x ∥ x` and `(R e_z) · z > 0` where the mask is set: the angle of `R e_x` from `x` in `u`,
+/// read on `R(q)` and formed in `f64`, and `NaN` where `R e_x` points away from `x` or `R e_z` away
+/// from `z`. The sign of `(R e_z) · z` is a property of `ψ` well above `u`: at a set mask with
+/// `sin ψ` within a few `u`, `ẑ` is noise (SO.16(b)), so the draws keep away from it.
+pub(crate) fn frame_axes<S: Real>(x: Vec3<S>, z: Vec3<S>) -> f64 {
+    let (r, _, valid) = SO3::from_x_axis_z_hint(x, z);
+    if !valid.all() {
+        return 0.0;
+    }
+    let m = r.to_matrix();
+    let f = |v: Vec3<S>| v.0.map(S::value_f64);
+    let (ex, ez, x, z) = (f(m.col(0)), f(m.col(2)), f(x), f(z));
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross = [
+        ex[1] * x[2] - ex[2] * x[1],
+        ex[2] * x[0] - ex[0] * x[2],
+        ex[0] * x[1] - ex[1] * x[0],
+    ];
+    if dot(ex, x) <= 0.0 || dot(ez, z) <= 0.0 {
+        return f64::NAN;
+    }
+    norm(&cross) / (norm(&ex) * norm(&x)) / unit::<S>()
 }
 
 /// The harness's own rules, which no group's laws would show.
