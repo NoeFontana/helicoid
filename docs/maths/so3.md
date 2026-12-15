@@ -1,4 +1,4 @@
-# SO(3): quaternion, Exp, Log, Jacobians, `from_matrix`
+# SO(3): quaternion, Exp, Log, Jacobians, `from_matrix`, a frame from directions
 
 > Non-normative companion to [`NUMERICS.md`](../NUMERICS.md) §2.4 (SO(3) rows), §3 and the
 > *definitions* of $k, a, b, c, r$ in §4 (their series, switch points and cancellation analysis
@@ -29,6 +29,7 @@ not the tangent dimension of the index.
 | SO.10 | $\partial(Rp)/\partial R$ (both sides), $\partial/\partial p$; the SE(3) rows | §2.4 | `act_jacobians` |
 | SO.11–SO.13 | $4qq^\top = K(R) + I$; Shepperd's four extractions, pivot rule, error bound $\tfrac74\varepsilon$, the output sign; non-orthogonal input; nearest rotation | §3.4 | `SO3::from_matrix` |
 | SO.14–SO.15 | the steps: first-order (Newton) $\lVert q'\rVert^2 - 1 = -\tfrac34\eta^2 + \tfrac14\eta^3$, second-order $\tfrac58\eta^3 - \tfrac{15}{64}\eta^4 + \tfrac9{64}\eta^5$, exactly; the bands, the $2^{-40}$, $2^{-16}$ bounds; the exact $\eta$ of the split and the correctly rounded result (`0127`) | §3.6 | `renormalize` (second-order), `S2::renormalize` (first-order), `Quat::from_wxyz_unchecked` |
+| SO.16–SO.17 | a frame from an exact axis and a hint: the mask exact on parallel inputs and clear only below $\sin\psi \le (2 + \sqrt2)\mathsf u$; orthonormal at every $\psi$ by three cross products; the Jacobians, rank one in the hint; conditioning $1/\sin\psi$ | §23 (planned, `0123`) | `SO3::from_x_axis_z_hint`, `from_x_axis_z_hint_jacobians` |
 
 ## 1. Quaternions and $R(q)$
 
@@ -646,3 +647,75 @@ $\max\lvert\eta\rvert = 90\mathsf u$ ($2^{-40} = 8192\mathsf u$). Scripts not co
 `renormalize_matches_reference` and the tests `renormalize_converges_cubically`,
 `renormalize_converges_below_seven_thirds_and_grows_beyond`, `renormalize_hand_case`; corpus
 `so3_log` stratum `q:nonunit` ($\lVert q\rVert^2 - 1 = \pm2^{-45}$) covers `Log`'s scale invariance.
+
+## 8. A frame from an axis and a hint
+
+On this section $x, z \in \mathbb R^3$ are the inputs of `SO3::from_x_axis_z_hint`, $\psi \in [0, \pi]$
+the angle between them, and $R = [\hat x\ \hat y\ \hat z]$ the frame of
+[`0123`](../decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md):
+$\hat x = x/\lVert x\rVert$, $\hat z$ the normalized $z - (z\cdot\hat x)\hat x$, $\hat y = \hat z\times\hat x$
+(for $x \ne 0$, $\sin\psi > 0$). $\mathrm m(v) = \max_i\lvert v_i\rvert$; $x' = \mathrm{fl}(x/\mathrm m(x))$,
+$z' = \mathrm{fl}(z/\mathrm m(z))$ componentwise, $c = \mathrm{fl}(z'\times x')$.
+
+**Proposition SO.16 (the mask and the frame).** For finite stored $x, z$ in binary floating point
+with unit roundoff $\mathsf u$, no product $z'_ix'_j$ below the normal range:
+(a) if $z$ is exactly parallel to $x$ ($z = kx$ for a real $k$, or $z = 0$), then $c = 0$ exactly;
+(b) if $x \ne 0$, $z \ne 0$ and $c = 0$, then $\sin\psi \le (2 + \sqrt2)\,\mathsf u + O(\mathsf u^2)$;
+(c) $R$ is a rotation, $\hat y = \hat z\times\hat x$ (right-handed: $\hat x\times\hat y = \hat z$), and the
+computed $[\hat x\ \hat y\ \hat z]$ of `0123` decision 2 is orthonormal to a few $\mathsf u$ at every
+$\psi$ for which the mask is set (measured, not proved).
+
+*Proof.* (a) $\mathrm m(z) = \lvert k\rvert\,\mathrm m(x)$, so $z_i/\mathrm m(z)$ and $\operatorname{sign}(k)\,x_i/\mathrm m(x)$
+are one real number and round alike (rounding to nearest is odd): $z' = \pm x'$. Each component of
+$z'\times x'$ is then $\mathrm{fl}(\mathrm{fl}(a) - \mathrm{fl}(b))$ with $a = b$ as real numbers, so $0$.
+$z = 0$ gives $z' = 0$ (the safe argument for $\mathrm m = 0$) and $c = 0$. (b) A zero difference of
+two rounded products means $\mathrm{fl}(a_k) = \mathrm{fl}(b_k)$, so $\lvert a_k - b_k\rvert \le
+\mathsf u(\lvert a_k\rvert + \lvert b_k\rvert)$ and $\lVert z'\times x'\rVert^2 \le 2\mathsf u^2\sum_{i\ne j}z_i'^2x_j'^2
+\le 2\mathsf u^2\lVert z'\rVert^2\lVert x'\rVert^2$: the angle of $(z', x')$ has sine at most $\sqrt2\,\mathsf u$.
+Each of $x'$, $z'$ is its input's direction to within an angle of sine $\mathsf u$ (componentwise
+relative error $\mathsf u$). (c) $\hat x\times\hat y = \hat z$ for $\hat y = \hat z\times\hat x$ and orthonormal
+$\hat x \perp \hat z$; the computed $c$ is orthogonal to $x'$ only to $\mathsf u\lVert z'\rVert\lVert x'\rVert$,
+which is $\mathsf u/\sin\psi$ of its length, so $\hat y_0$ is not orthogonal to $\hat x$ at small $\psi$;
+$w = \hat x\times\hat y_0$ and $\hat y = \hat z\times\hat x$ cross factors orthogonal to within that angle,
+whose products are orthogonal to their factors to a few $\mathsf u$ of their own length. $\square$
+
+**Proposition SO.17 (the Jacobians and the conditioning).** For $x \ne 0$, $0 < \psi < \pi$ and the
+right perturbation $R \leftarrow R\,\mathrm{Exp}(\delta)$, $\delta$ in the frame's own axes:
+$$
+\frac{\partial\delta}{\partial x} = \frac{1}{\lVert x\rVert}
+\begin{bmatrix}\cot\psi\ \hat y^\top\\ -\hat z^\top\\ \hat y^\top\end{bmatrix},\qquad
+\frac{\partial\delta}{\partial z} = -\frac{1}{\lVert z\rVert\sin\psi}
+\begin{bmatrix}\hat y^\top\\ 0\\ 0\end{bmatrix},
+$$
+and the left ones are $R$ times these ($\mathrm{Ad}_R = R$, SO.9). $\partial\delta/\partial z$ has rank
+one (the hint turns the frame about $\hat x$ only, through its $\hat y$ component);
+$\partial\delta/\partial x$ annihilates $x$ and has rank two, its roll coupling $\cot\psi$ vanishing at
+$\psi = \pi/2$. The map's condition is $\lVert\partial\delta/\partial z\rVert_2 = 1/(\lVert z\rVert\sin\psi)$ and
+$\lVert\partial\delta/\partial x\rVert_2 = \sqrt{1 + \cot^2\psi}/\lVert x\rVert = 1/(\lVert x\rVert\sin\psi)$:
+the frame's forward error at its conditioning is $\mathsf u/\sin\psi$, and $\sin\psi$ is the number
+`from_x_axis_z_hint` returns.
+
+*Proof.* For a right rotation by $\delta$, $\mathrm d\hat x = R(\delta\times e_1) = \delta_3\hat y - \delta_2\hat z$
+and $\mathrm d\hat z = R(\delta\times e_3) = \delta_2\hat x - \delta_1\hat y$. $\mathrm d\hat x = (I - \hat x\hat x^\top)\,\mathrm dx/\lVert x\rVert$
+gives rows 2 and 3. With $v = z - (z\cdot\hat x)\hat x$, $\lVert v\rVert = \lVert z\rVert\sin\psi$, and
+$\hat y \perp \hat z$: $\delta_1 = -\hat y\cdot\mathrm d\hat z = -\hat y\cdot\mathrm dv/\lVert v\rVert$,
+$\hat y\cdot\mathrm dv = \hat y\cdot\mathrm dz - (z\cdot\hat x)(\hat y\cdot\mathrm d\hat x)$ and
+$\hat y\cdot\mathrm d\hat x = \hat y\cdot\mathrm dx/\lVert x\rVert$. Left: $R\,\mathrm{Exp}(\delta) =
+\mathrm{Exp}(R\delta)R$. With $J = \partial\delta/\partial x$, $J^\top J = \big((1 + \cot^2\psi)\,\hat y\hat y^\top +
+\hat z\hat z^\top\big)/\lVert x\rVert^2$, whose largest eigenvalue is $1/(\lVert x\rVert\sin\psi)^2$. $\square$
+
+**Checked (SO.16–SO.17):** mpmath 1.3.0. SO.17: 12 random $(x, z)$ ($x$ of norm $\sim3$), the frame
+of the definition at 110 digits, $\dot R$ by `mp.diff` in each of the six input coordinates,
+$\delta = \mathrm{vee}(R^\top\dot R)$ against the closed form: $5.0\times10^{-111}$. SO.16, binary64
+(Python floats, IEEE without a fused multiply-add) against 120 digits from the stored inputs, 400
+draws per $\psi$, norms in $[0.5, 2]$: $\lVert\hat R^\top\hat R - I\rVert_F$ at most $7.33\mathsf u$ for
+$\psi$ from $10^{-12}$ to $\pi - 10^{-8}$ (the definition evaluated as written: $6.0\times10^{12}\mathsf u$
+at $10^{-12}$), the forward error times $\sin\psi$ at most $3.39\mathsf u$; binary32 (numpy) at most
+$7.62$ and $3.56\mathsf u$ for $\psi$ from $10^{-6}$. (a) 20,000 exactly parallel pairs with a
+power-of-two ratio and 20,000 with a general exact one: $c = 0$ in every case. (b) 100,000 pairs
+$z$ = $kx$ with each component moved one ulp with probability 0.3: 20,221 had $c = 0$, the largest
+exact $\sin\psi$ among them $0.86\mathsf u$. (c) 264,056 near-parallel pairs with $c \ne 0$ (each
+component of $kx$ moved one ulp up or down with probability 0.5): at most $8.69\mathsf u$ off
+orthonormal. Scales $10^{\pm150}$ on either input, both at $10^{150}$, and $(10^{-300}, 10^{300})$:
+at most $8.78\mathsf u$, every output finite. Scripts not committed. **Permanent:** planned, corpus
+ids `so3_from_x_z` and `so3_from_x_z_jac` and `from_x_axis_z_hint_jacobians_match_dual` (`0123`).

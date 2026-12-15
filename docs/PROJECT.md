@@ -189,6 +189,7 @@ scheduled; adding a row is not a decision, removing one is.
 | A square-root form of `Gaussian::{between, compose}` | [`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md) | A consumer that supplies the joint's factor itself: the cancellation is in the stored $\Sigma$ (GG.15(d)), which no algorithm on it recovers |
 | The second-order mean of a correlated `between` | [`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md), GG.15(c) | A consumer whose relative-pose bias, about $\sigma$ of one standard deviation, is measured to matter |
 | `Gaussian::marginals` and a block constructor of a joint law | [`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md) | A consumer that holds the blocks rather than the joint matrix |
+| Other axis pairs for `SO3::from_x_axis_z_hint` | [`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md) | A consumer that names one (an exact $z$ with an $x$ hint, gravity alignment, is a cyclic relabelling) |
 
 ## 6. Design smells — stop if you catch yourself doing these
 

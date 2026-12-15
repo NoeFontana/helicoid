@@ -12,7 +12,7 @@
 # Derivations (non-normative)
 - [Maths: notation, conventions, how results are checked](maths/index.md)
 - [Lie groups, adjoints and the Jacobians of Exp](maths/lie-groups.md)
-- [SO(3): quaternion, Exp, Log, Jacobians, from_matrix](maths/so3.md)
+- [SO(3): quaternion, Exp, Log, Jacobians, from_matrix, a frame from directions](maths/so3.md)
 - [The coefficient catalogue: series, cancellation, switch points](maths/coefficients.md)
 - [SE_N(3): Exp, Log, adjoints, the Q block, the dual-matrix algebra](maths/se3.md)
 - [SO(2) and SE(2): Exp, Log, adjoints, the rotation-first Jacobians](maths/so2-se2.md)
