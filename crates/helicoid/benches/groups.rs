@@ -676,6 +676,24 @@ fn so3_chordal_mean_64<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>) {
     });
 }
 
+/// `SO3::from_x_axis_z_hint` behind a call, for `geodesic_of`'s reason (`0123`).
+#[inline(never)]
+fn from_x_axis_z_hint_of<S: Real>(x: Vec3<S>, z: Vec3<S>) -> (SO3<S>, S, S::Mask) {
+    SO3::from_x_axis_z_hint(x, z)
+}
+
+/// The frame from an axis and a hint (`0123`) at one generic pair, `ψ ≈ 1.3`: the valid arm, which
+/// takes no data-dependent branch, so one fixture is the row.
+fn so3_frame<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>) {
+    let (x, z) = (
+        Vector([0.3, -1.2, 0.5].map(S::of)),
+        Vector([0.1, 0.4, 2.0].map(S::of)),
+    );
+    g.bench_function("so3/from_x_axis_z_hint", |b| {
+        b.iter(|| from_x_axis_z_hint_of(black_box(x), black_box(z)));
+    });
+}
+
 fn groups(c: &mut Criterion) {
     let mut g = c.benchmark_group("groups/f64");
     for &(name, theta) in THETA {
@@ -689,6 +707,7 @@ fn groups(c: &mut Criterion) {
     se3_consecutive::<f64>(&mut g);
     so3_from_matrix_mixed::<f64>(&mut g);
     so3_chordal_mean_64::<f64>(&mut g);
+    so3_frame::<f64>(&mut g);
     gaussian::<f64, 1, 6>(&mut g, "se3");
     gaussian::<f64, 2, 9>(&mut g, "se23");
     g.finish();
@@ -705,6 +724,7 @@ fn groups(c: &mut Criterion) {
     se3_consecutive::<f32>(&mut g);
     so3_from_matrix_mixed::<f32>(&mut g);
     so3_chordal_mean_64::<f32>(&mut g);
+    so3_frame::<f32>(&mut g);
     gaussian::<f32, 1, 6>(&mut g, "se3");
     gaussian::<f32, 2, 9>(&mut g, "se23");
     g.finish();

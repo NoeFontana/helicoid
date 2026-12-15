@@ -60,11 +60,12 @@ impl (R1). A dense matrix is produced only by writing into caller memory
 it (`NUMERICS.md` §12) and a `debug_assert!` enforcing it. Release builds never check; out-of-domain
 release behaviour is an unspecified value, never a panic (bar out-of-bounds strided access, D11),
 never UB. The functions that assert nothing are `chol`, `solve_cubic`, `rq3`, `lq3`, `eig3`,
-`eig3_values`, `eig_sym`, `svd3` and `nearest_rotation`: each accepts every input; the first four
-report through a mask (R4), the `eig3` pair and `eig_sym` read one triangle and report a non-finite entry by `NaN`
+`eig3_values`, `eig_sym`, `svd3`, `nearest_rotation` and `SO3::from_x_axis_z_hint`: each accepts
+every input; the first four report through a mask (R4), the `eig3` pair and `eig_sym` read one triangle and report a non-finite entry by `NaN`
 eigenvalues ([`0081`](./decisions/0081-eig3-is-four-jacobi-sweeps.md),
-[`0111`](./decisions/0111-eig-sym-is-eig3-s-jacobi-at-general-n.md)), `svd3` by `NaN` singular values and
-`nearest_rotation` by a matrix of `NaN`.
+[`0111`](./decisions/0111-eig-sym-is-eig3-s-jacobi-at-general-n.md)), `svd3` by `NaN` singular values,
+`nearest_rotation` by a matrix of `NaN`, and `SO3::from_x_axis_z_hint` through a mask and its
+conditioning $\sin\psi$, a non-finite input giving a `NaN` rotation ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)).
 Unit-norm inputs are checked by `*_unchecked` constructors in debug only; `*_normalized`
 constructors normalize.
 
@@ -101,6 +102,7 @@ constructors normalize.
 | `act`, `act_many`, `act_jacobians` | methods | 3 | SO(2), SO(3), SE(2), SE(3), Sim(3) only. |
 | `inv_act`, `inv_act_jacobians` | methods | 5 | SO(3), SE(3) only: `R⁻¹ v` and `X⁻¹ p = Rᵀ(p − t)`, the subtraction first, with `NUMERICS.md` §2.4's rows ([`0103`](./decisions/0103-the-inverse-action-has-its-own-jacobians.md)). |
 | `from_matrix` | method | 3 | SO(3): Shepperd, closed form, never iterative. |
+| `from_x_axis_z_hint` | method | 6 | SO(3): `(R, sin ψ, valid)` from an exact axis `x` and a hint `z`: `R = [x̂ ŷ ẑ]`, `x̂` along `x`, `ẑ` the hint made orthogonal to it, `ŷ = ẑ × x̂`; orthonormal at every `ψ` by three cross products. `sin ψ` is the conditioning and the caller owns its bound; the mask is clear on a non-finite input (`NaN` rotation), `x = 0` (the identity) and `z` parallel to `x` (`x̂` and `S2Chart`'s basis) (`NUMERICS.md` §23, [`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)). |
 | `LieGroup::geodesic`, `geodesic_jacobians`, `geodesic_velocity` | provided methods | 4 | Reference twin = definition. |
 | `Chart<S, M>`, `Manifold<S>`, `WithChart<M, C>`, `Lifted<C>` | traits/structs | 5 | [`0012`](./decisions/0012-a-retraction-is-a-chart.md). One `Manifold` impl per group, no blanket; `WithChart`'s chart is `Lifted<C>` ([`0060`](./decisions/0060-the-charts-go-first-and-name-their-frame.md)). |
 | `RightChart<G>`, `LeftChart<G>`; `Screw<S> = RightChart<SE3<S>>`, `Decoupled<S>`, `WorldTranslation<S>` | charts | 5 | Each holds its frozen base. The three SE(3) charts share the tangent `Twist<S>` (`0060`). |

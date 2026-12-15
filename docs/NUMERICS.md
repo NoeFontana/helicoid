@@ -21,6 +21,7 @@ computes from definitions (`PHASE1.md` §4.3), so a wrong line in this file fail
 | §1–§12, §14, §15, §17, §20 | **Ready** (§9 Sim(3) by [`0070`](./decisions/0070-sim3-a-structured-jacobian-and-a-series-on-delta.md)) |
 | §21 | **Ready** ([`0114`](./decisions/0114-a-spline-evaluates-the-window-it-is-handed.md), [`0115`](./decisions/0115-the-spline-tables-are-exact-integers.md)); not implemented |
 | §22 | **Ready** ([`0117`](./decisions/0117-rq-and-lq-are-gram-schmidt-twice-on-scaled-rows.md)) |
+| §23 | **Ready** ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)) |
 
 ## 1. Conventions
 
@@ -614,6 +615,7 @@ $X(t) = X_0\,\mathrm{Exp}(t\,d)$ with $d = X_1 \ominus_R X_0$ and $\Delta = X_0^
 | `nearest_rotation` | every input | a non-finite entry: a matrix of `NaN`; the zero matrix: $I$ ([`0102`](./decisions/0102-the-nearest-rotation-takes-newton-where-it-is-well-posed.md)) |
 | `rq3`, `lq3` | every input; the mask is the report; every finite matrix (§22's exact row scaling) | a non-finite entry: $(I, I)$ and a clear mask; an entry of the triangle beyond the largest finite number is infinite; the zero matrix: $(0, I)$ ([`0117`](./decisions/0117-rq-and-lq-are-gram-schmidt-twice-on-scaled-rows.md)) |
 | `so3::chordal_mean` | every $w_i$ finite and non-negative, `debug_assert!`ed per sample; no weight, or only zero weights, gives the identity and $\lambda = 0$ ([`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)) | a non-finite sample: a `NaN` rotation and `NaN` $\lambda$ |
+| `SO3::from_x_axis_z_hint` | every input; the mask and $\sin\psi$ are the report, the caller owns the bound on $\sin\psi$; every finite pair (§23's scaling by the largest entry); nothing asserted | a non-finite input: a `NaN` rotation and sine and a clear mask; $x = 0$: the identity; $c = 0$ with $x \ne 0$ ($z$ parallel to $x$ or zero, SO.16): $\hat x$ and `S2Chart`'s basis at it; $\sin\psi = 0$ on both ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)) |
 | `so3::gamma1`, `gamma2`, `gamma_apply_jacobians` | every finite $\varphi$ with $\theta^2$ finite: $\Gamma_m$ is entire (GG.2), no singular $\theta$; the overflow of $\theta^2$ is `Exp`'s (CO.15(c)) ([`0064`](./decisions/0064-the-integrated-exponentials-reuse-the-swept-switches.md)) | — |
 | `S2::from_vec_unchecked` | $\lvert\|v\|^2 - 1\rvert \le 2^{-40}$ (`f64`), $2^{-16}$ (`f32`); `debug_assert!`, NaN fails (`0063`) | garbage in, garbage out |
 | `S2::from_vec_normalized` | $\|v\|^2$ normal (`0027`) | NaN at $v = 0$; zero above the overflow |
@@ -1116,3 +1118,55 @@ arithmetic $\det M > 0$); under a clear mask the factorization is returned all t
   each row's entries within $2^{894}$ (`f64`), $2^{94}$ (`f32`) of the row's largest and $m_{22}$
   within $2^{383}$, $2^{31}$ of it, returns $(M, I)$ bit for bit; `lq3` the same for a lower
   triangle (RQ.7–RQ.9).
+
+## 23. A frame from an axis and a hint
+
+`SO3::from_x_axis_z_hint`'s formulas ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md), `docs/maths/so3.md` §8).
+$R = [\hat x\ \hat y\ \hat z]$ with $\hat x = x/\lVert x\rVert$, $\hat z$ the normalized
+$z - (z\cdot\hat x)\hat x$ and $\hat y = \hat z\times\hat x$, for $x \ne 0$ and $\psi \in (0, \pi)$ the
+angle between $x$ and $z$: $\hat x$ is exact, $z$ is a hint. $\mathrm m(v)$ is the largest
+$\lvert v_i\rvert$, by `lt` and `select` (the first of equals).
+
+- **Scaling.** $x' = x/\mathrm m(x)$, $z' = z/\mathrm m(z)$, componentwise **divisions**, not a
+  reciprocal and three products: $z_i/\mathrm m(z)$ and $x_i/\mathrm m(x)$ are one real number on an
+  exactly parallel pair and round alike, where $1/\mathrm m(z)$ and $1/\mathrm m(x)$ round apart. The
+  safe argument is $1$ where $\mathrm m = 0$.
+- **Cross.** $c = z'\times x'$, `Vector::cross`: exactly $0$ on every exactly parallel stored pair
+  (SO.16(a)). Not $z\times\hat x$, which is not $0$ there, $\hat x$ being rounded.
+- **Axis.** $n_x = \lVert x'\rVert$, $\hat x = x'/n_x$.
+- **Hint.** $c' = c/\mathrm m(c)$, $n_c = \lVert c'\rVert$, $\hat y_0 = c'/n_c$, the safe argument $1$
+  for $\mathrm m(c)$ and $n_c$ where $\mathrm m(c) = 0$.
+- **Frame.** $w = \hat x\times\hat y_0$, $\hat z = w/\lVert w\rVert$, $\hat y = \hat z\times\hat x$. $\hat y_0$
+  is orthogonal to $\hat x$ only to $\mathsf u/\sin\psi$; the two cross products take factors
+  orthogonal to within that angle and are orthogonal to them to a few $\mathsf u$ of their own
+  length, so the frame is orthonormal at every $\psi$ (SO.16(c)). Two projections, or `face_towards`'s
+  two cross products, lose orthogonality as $\mathsf u/\sin\psi$.
+- **Sine.** $\sin\psi = (\mathrm m(c)\,n_c)/(\lVert z'\rVert\,n_x)$, in that order.
+- **Rotation.** `SO3::from_matrix` of $[\hat x\ \hat y\ \hat z]$.
+
+Every norm is of a vector whose largest entry is $\pm1$, so no square overflows and none underflows
+to zero at any finite scale. Square roots and divisions only: no transcendental (D16).
+
+**The mask and the degenerate arms.** `valid` is set iff all six inputs are finite (each
+$v\cdot0 \le 0$; their sum is read, which is $\pm0$ exactly when each term is), $\mathrm m(x) > 0$ and
+$\mathrm m(c) > 0$. By SO.16, a clear mask on a finite $x \ne 0$ means $z$ is exactly parallel to $x$
+or zero, or $\sin\psi \le (2 + \sqrt2)\mathsf u$ to first order, or a product $z'_ix'_j$ fell below
+the normal range. The arm goes through `S::branch`, the clear one `#[cold]` on scalars:
+
+- a non-finite input gives a `NaN` rotation and sine, never a plausible rotation;
+- $x = 0$ gives the identity and $\sin\psi = 0$;
+- $x \ne 0$ with $c = 0$ keeps $\hat x$ and takes $(\hat y, \hat z) = (b_1, b_2)$, `S2Chart`'s oriented
+  basis at $\hat x$ (§8, $b_1\times b_2 = \hat x$), with no cancellation; $\sin\psi = 0$.
+
+**The sine is the conditioning.** $\lVert\partial R/\partial z\rVert = 1/(\lVert z\rVert\sin\psi)$
+(SO.17): the frame's forward error is $\mathsf u/\sin\psi$, and a set mask at $\psi = 10^{-12}$
+returns a $\hat z$ that is noise at the $10^{-4}$ level. No tolerance is typed (D5); the caller
+compares $\sin\psi$ with its own bound.
+
+**Measured** (`so3_frame_tests`, 2 000 draws per $\psi$, norms in $[0.5, 2]$): the frame's
+$\lVert C^\top C - I\rVert_F$ at most $8.49\mathsf u$ for $\psi$ from $10^{-12}$ to $\pi - 10^{-8}$ at
+binary64 and $8.81\mathsf u$ from $10^{-6}$ to $\pi - 10^{-4}$ at binary32, $\lvert\lVert q\rVert^2 - 1\rvert$
+at most $3.00$ and $3.37\mathsf u$; at binary32 against the definition in binary64, the forward error
+times $\sin\psi$ at most $4.09\mathsf u$ and $\sin\psi$ within $4.00\mathsf u$. Every finite scale,
+$10^{\pm150}$ and $(10^{-300}, 10^{300})$ at binary64, $10^{\pm30}$ at binary32, at $\psi = 0.7$: a
+set mask, every output finite, within $7.11\mathsf u$ of the unscaled pair.

@@ -15,6 +15,7 @@
 //! [`chordal_mean`] (`0122`); the group and its tangent are also at the crate root.
 
 mod chordal;
+pub(crate) mod frame;
 mod gamma;
 pub use chordal::chordal_mean;
 pub use gamma::{
