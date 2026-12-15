@@ -118,3 +118,5 @@ mod se3_charts_tests;
 mod sen3_tests;
 #[cfg(test)]
 mod sim3_tests;
+#[cfg(test)]
+mod so3_frame_tests;

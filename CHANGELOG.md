@@ -20,6 +20,15 @@ defined by the status tables in `docs/`; they win over this file.
   every scalar. No threshold, no allocation; a dispersion is a second pass, never `λ`. On the
   corpus id it reads at most 6.83 `u` (`f64`) and 8.06 (`f32`) where nalgebra's `mean_of` reads
   14.3 and 12.3. Bench rows `so3/chordal_mean_64`.
+- **`SO3::from_x_axis_z_hint`**
+  ([`0123`](docs/decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)): the
+  rotation `R = [x̂ ŷ ẑ]` of a frame whose `x` axis is along `x` exactly and whose `z` axis is the
+  hint `z` made orthogonal to it, with `sin ψ`, the angle between them, as its conditioning and a
+  mask. Three cross products keep the frame orthonormal at every `ψ` (measured at most 8.49 `u`
+  from `ψ = 1e-12` at `f64`, 8.81 `u` at `f32`), and division by each input's largest entry reaches every finite scale. The mask is
+  clear on every exactly parallel input (and only within $(2+\sqrt2)u$ of one); a zero axis gives the identity, a hint parallel to the axis
+  keeps the axis, and a non-finite input gives `NaN`. No tolerance is applied: the caller compares
+  `sin ψ` with its own bound.
 - **`LieGroup::inv_mul` and `LieGroup::inv_mul_jacobians::<Sd>`**
   ([`0124`](docs/decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)):
   `base⁻¹ · self` and its two Jacobians, `NUMERICS.md` §2.3's new `X⁻¹Y` row — right
