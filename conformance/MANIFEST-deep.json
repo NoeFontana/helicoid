@@ -103,6 +103,12 @@
       "records": 1024,
       "sha256": "3625e51da9cf54b4cbbae729cd432acba10a0a1d1b8b89eafed97c0e95d4a4c3"
     },
+    "rn_spline_jerk.jsonl": {
+      "kind": "corpus",
+      "rechecked": 16,
+      "records": 1024,
+      "sha256": "846e8edf28c1995e2e0f00409cee2a6a7c74ddad72bf0ab1b67f79e5f19d808d"
+    },
     "rn_spline_value.jsonl": {
       "kind": "corpus",
       "rechecked": 16,
@@ -210,6 +216,12 @@
       "rechecked": 20,
       "records": 1280,
       "sha256": "87e8945a59b24c4b8bb59a48fe6325f7335a5bdd5da4c2c35f05acc5abc96744"
+    },
+    "se3_spline_jerk.jsonl": {
+      "kind": "corpus",
+      "rechecked": 20,
+      "records": 1280,
+      "sha256": "b9a0b55414fa3c8889c2c83c594a99c01bef12827ee357f5df71fe8baa9a34f1"
     },
     "se3_spline_value.jsonl": {
       "kind": "corpus",
@@ -409,6 +421,24 @@
       "records": 14448,
       "sha256": "dcbe33d2a8049bef53225bfc6befb3a64a45f217ccb3f7b3c1822c84f5fceefb"
     },
+    "so3_chordal_mean.jsonl": {
+      "kind": "corpus",
+      "rechecked": 28,
+      "records": 1792,
+      "sha256": "d69e73fc934c4ef1c0b8c399b15b0420a597c1d43f9a8d83ee1f2a3dab5a7748"
+    },
+    "so3_from_x_z.jsonl": {
+      "kind": "corpus",
+      "rechecked": 30,
+      "records": 1920,
+      "sha256": "677e081eee84c944ad299206b2f69ab740abf0da81a6fd9f4a7e01823b3d1c4e"
+    },
+    "so3_from_x_z_jac.jsonl": {
+      "kind": "corpus",
+      "rechecked": 30,
+      "records": 1920,
+      "sha256": "6b829774dc645b13e6a100474c93be447e98eef40a20cdefc96a53aa96855082"
+    },
     "so3_spline_acc.jsonl": {
       "kind": "corpus",
       "rechecked": 20,
@@ -420,6 +450,12 @@
       "rechecked": 20,
       "records": 1280,
       "sha256": "8dd26a9f3f55e9cdb5a33a9d0d9f40fa28f4648c5c1cc58d8e94b43d42c0368f"
+    },
+    "so3_spline_jerk.jsonl": {
+      "kind": "corpus",
+      "rechecked": 20,
+      "records": 1280,
+      "sha256": "24020ba1920e9bc6d2ddbab9acd89096e5754b5f2aca429bd35fa9aba98ad026"
     },
     "so3_spline_value.jsonl": {
       "kind": "corpus",
@@ -452,7 +488,7 @@
       "sha256": "0368a6a045be66591eacb827e6088598cdb1f91f9874af6588f9488a8fcb9ef0"
     }
   },
-  "generator": "sha256:e407db38e59d2a0d77ce7109be3cb26fa5b5dd06801464917f8f7dd804ea0b81",
+  "generator": "sha256:cdc5237065eab8b44a59ec15cfc21bf02cdc92a3180a781b49a73b376419856c",
   "mpmath": "1.4.1",
   "python": "3.12",
   "recheck": {
