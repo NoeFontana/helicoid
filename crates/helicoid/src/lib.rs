@@ -99,6 +99,8 @@ mod gaussian_tests;
 #[cfg(test)]
 mod heis_tests;
 #[cfg(test)]
+mod inv_mul_tests;
+#[cfg(test)]
 mod jac_tests;
 #[cfg(test)]
 mod laws;

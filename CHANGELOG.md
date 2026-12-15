@@ -34,6 +34,13 @@ defined by the status tables in `docs/`; they win over this file.
   rotation, sine and mask to the bit, with `∂δ/∂x` and `∂δ/∂z` on either side in closed form:
   rank one in the hint, `1/(‖z‖ sin ψ)` its size, zero under a clear mask on finite input and `NaN`
   on a non-finite one. Checked against `Dual` differentiation of the value at both precisions.
+- **`LieGroup::inv_mul` and `LieGroup::inv_mul_jacobians::<Sd>`**
+  ([`0124`](docs/decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)):
+  `base⁻¹ · self` and its two Jacobians, `NUMERICS.md` §2.3's new `X⁻¹Y` row — right
+  `(I, −Ad_{F⁻¹})`, left `(Ad_{base⁻¹}, −Ad_{base⁻¹})`, each adjoint of a computed group element.
+  Provided methods: `SEn3` and `Sim3` override `inv_mul` with their inherent body, to the bit, so a
+  generic caller now reaches the subtraction-first form; `Product` overrides both with its factors'.
+  An outside implementor gets the defaults. No existing body changes.
 
 ### Fixed
 

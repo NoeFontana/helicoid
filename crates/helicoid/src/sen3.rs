@@ -866,6 +866,13 @@ impl<S: Real, const N: usize> LieGroup<S> for SEn3<S, N> {
         self.inv_mul(base).log()
     }
 
+    /// The inherent [`inv_mul`](SEn3::inv_mul), to the bit: one rotation per column, the
+    /// subtraction first (`0048`, `0124`).
+    #[inline]
+    fn inv_mul(&self, base: &Self) -> Self {
+        SEn3::inv_mul(self, base)
+    }
+
     /// `Log(self · other⁻¹)` through [`mul_inv`](Self::mul_inv), for
     /// [`rminus`](Self::rminus)'s reasons.
     #[inline]

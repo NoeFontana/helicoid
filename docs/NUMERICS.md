@@ -80,10 +80,21 @@ $X \oplus_R \delta$. Left: perturb as $X \oplus_L \delta$.
 |---|---|---|---|---|
 | $X \oplus \tau$ | $\mathrm{Ad}_{\mathrm{Exp}(\tau)}^{-1}$ | $J_r(\tau)$ | $\mathrm{Ad}_{\mathrm{Exp}(\tau)}$ | $J_l(\tau)$ |
 | $\tau = Y \ominus X$ ($\partial/\partial Y$, $\partial/\partial X$) | $J_r^{-1}(\tau)$ | $-J_l^{-1}(\tau)$ | $J_l^{-1}(\tau)$ | $-J_r^{-1}(\tau)$ |
+| $X^{-1}Y$ ($\partial/\partial Y$, $\partial/\partial X$) | $I$ | $-\mathrm{Ad}_{X^{-1}Y}^{-1}$ | $\mathrm{Ad}_X^{-1}$ | $-\mathrm{Ad}_X^{-1}$ |
 | $XY$ | $\mathrm{Ad}_Y^{-1}$ | $I$ | $I$ | $\mathrm{Ad}_X$ |
 | $X^{-1}$ | $-\mathrm{Ad}_X$ | — | $-\mathrm{Ad}_X^{-1}$ | — |
 | $\mathrm{Exp}(\tau)$ | $J_r(\tau)$ | — | $J_l(\tau)$ | — |
 | $\mathrm{Log}(X)$ | $J_r^{-1}(\mathrm{Log}\,X)$ | — | $J_l^{-1}(\mathrm{Log}\,X)$ | — |
+
+The $X^{-1}Y$ row is `LieGroup::inv_mul_jacobians`, in `rminus_jacobians`' argument roles ($Y$ =
+self, $X$ = base; [`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md),
+GG.15(a)). It is the $\ominus$ row before $\mathrm{Log}$: $J_r^{-1}(\tau)$ times it is
+$(J_r^{-1}, -J_l^{-1})$, through $J_l = \mathrm{Ad}_{\mathrm{Exp}\,\tau}J_r$. Each adjoint is of a
+computed group element, $\mathrm{Ad}_{X^{-1}Y}^{-1}$ that of `base.inv_mul(self)` $= Y^{-1}X$ and
+$\mathrm{Ad}_X^{-1}$ that of `base.inverse()`, never `Jac::inverse`; the negation is `Jac::neg`,
+exact. `LieGroup::inv_mul` is $X^{-1}Y$ itself: the composition by default, `SEn3::inv_mul` and
+`Sim3::inv_mul` (the subtraction before the rotation, [`0048`](./decisions/0048-the-relative-transform-pair-earns-the-surface-dot-and-norm-do-not.md))
+where they exist.
 
 ### 2.4 Action Jacobians (SE(3), rotation-first)
 
@@ -695,6 +706,8 @@ row spells the composition and the proptest writes it inline
 | `SEn3::jr_inv` (dual-matrix inverse) | dense Gauss–Jordan inverse of `jr` | 3 |
 | `LieGroup::jl` (`jr(-τ)`) | $\mathrm{Ad}_{\mathrm{Exp}(\tau)}\,J_r(\tau)$, dense | 3 |
 | `*_jacobians` (§2.3 closed forms) | chains of primitive Jacobians, dense | 3 |
+| `LieGroup::inv_mul_jacobians` (§2.3's $X^{-1}Y$ row) | the dense chain `compose_jacobians(base⁻¹, self)` with `inverse_jacobian(base)` on the base's block, each entry summed left to right, both sides (`inv_mul_jacobians_match_reference`), and `Dual` through `rplus`/`lplus` of both arguments of the composition (`inv_mul_jacobians_match_dual`), on SO(3), SE(3), SE₂(3), Sim(3), ℝ³ and SE(3)×SO(3) ([`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)) | 5 |
+| `LieGroup::inv_mul` | `SEn3::inv_mul` and `Sim3::inv_mul` **to the bit** where it overrides (`inv_mul_is_the_inherent_body`, `Product`'s against its factors' as well); elsewhere it is the composition `base.inverse() * self`, its provided body; the `SEn3::inv_mul` row below stands ([`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)) | 5 |
 | `SO3::act_many` | per-point `act` | 3 |
 | `SO3::inv_act`, `SE3::inv_act` ($R^\top(p - t)$, subtracting before the rotation) and their `inv_act_jacobians` | the composition `X.inverse() * p` and the dense `act_jacobians(X⁻¹, p) · inverse_jacobian(X)`; SO(3)'s value is the composition to the bit, SE(3)'s is not (`so3_inv_act_matches_reference`, `se3_inv_act_matches_reference`, [`0103`](./decisions/0103-the-inverse-action-has-its-own-jacobians.md)) | 5 |
 | `SEn3Jac::mul`, `inverse` | dense product / Gauss–Jordan | 3 |

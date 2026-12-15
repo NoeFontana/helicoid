@@ -239,6 +239,33 @@ pub trait LieGroup<S: Real>: Copy + Blend<S> + Mul<Output = Self> {
     fn rminus_jacobians(&self, base: &Self) -> (Self::Jac, Self::Jac);
     /// `(∂(self ⊖_L base)/∂self, ∂(self ⊖_L base)/∂base)`, left convention.
     fn lminus_jacobians(&self, base: &Self) -> (Self::Jac, Self::Jac);
+    /// `base⁻¹ · self`, the relative transform `rminus` takes the `Log` of.
+    ///
+    /// The provided body is the composition. `SEn3` and `Sim3` override it with their inherent
+    /// `inv_mul`, which subtracts before the rotation (`0048`), and `Product` with its factors'
+    /// (`0124`).
+    fn inv_mul(&self, base: &Self) -> Self {
+        base.inverse() * *self
+    }
+    /// `(∂(base⁻¹ self)/∂self, ∂(base⁻¹ self)/∂base)` in the convention of `Sd`, the
+    /// [`inv_mul`](LieGroup::inv_mul) row of `NUMERICS.md` §2.3 (`0124`): with
+    /// `F = base⁻¹ self`, right `(I, −Ad_{F⁻¹})`, left `(Ad_{base⁻¹}, −Ad_{base⁻¹})`.
+    ///
+    /// Each adjoint is of a computed group element — `F⁻¹` is `base.inv_mul(self)`, `base⁻¹` is
+    /// `base.inverse()` — never [`Jac::inverse`] of one, and the negation is [`Jac::neg`], exact.
+    /// It is the `⊖` row before `Log`: `J_r⁻¹(τ)` times it is `(J_r⁻¹, −J_l⁻¹)`.
+    fn inv_mul_jacobians<Sd: Side>(&self, base: &Self) -> (Self::Jac, Self::Jac) {
+        match Sd::IS_RIGHT {
+            true => (
+                <Self::Jac as Jac<S, Self::Tangent>>::identity(),
+                base.inv_mul(self).adjoint().neg(),
+            ),
+            false => {
+                let a = base.inverse().adjoint();
+                (a, a.neg())
+            }
+        }
+    }
     /// `(∂(self · rhs)/∂self, ∂(self · rhs)/∂rhs)` in the convention of `Sd`.
     fn compose_jacobians<Sd: Side>(&self, rhs: &Self) -> (Self::Jac, Self::Jac);
     /// `∂(self⁻¹)/∂self` in the convention of `Sd`.
