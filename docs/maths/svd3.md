@@ -176,5 +176,5 @@ $\theta$ of a random centre, 20 clusters per $\theta$, $\bar R$ by numpy's SVD, 
 digits from the stored rotations: relative error of $6W - 2\operatorname{tr}H$ $6.0\times10^{-14}$,
 $4.8\times10^{-12}$, $1.1\times10^{-7}$, $3.1\times10^{-4}$, $5.0$ at $\theta = 10^{-1}, 10^{-2},
 10^{-4}, 10^{-6}, 10^{-8}$; the second pass at most $8.5\times10^{-16}$. Scripts not committed.
-**Permanent:** planned, corpus id `so3_chordal_mean` and the twin
-`chordal_mean_matches_reference` ([`0122`](../decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)).
+**Permanent:** corpus id `so3_chordal_mean` and the twin `chordal_mean_matches_reference`
+([`0122`](../decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)).

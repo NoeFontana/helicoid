@@ -682,6 +682,37 @@ fn so3_from_matrix_mixed<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>) {
     });
 }
 
+/// `so3::chordal_mean` behind a call, for `geodesic_of`'s reason.
+#[inline(never)]
+fn chordal_mean_of<S: Real>(samples: &[(SO3<S>, S)]) -> (SO3<S>, Vec3<S>) {
+    so3::chordal_mean(samples.iter().copied())
+}
+
+/// `so3::chordal_mean` of 64 unit-weight rotations within 0.1 rad of one (`0122`): a calibration
+/// consumer's per-frame estimates of one relative rotation, from the same LCG as
+/// `so3_from_matrix_mixed`.
+fn so3_chordal_mean_64<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>) {
+    let mut state = 0x2545_F491_4F6C_DD1D_u64;
+    let mut next = || {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        (state >> 11) as f64 / (1_u64 << 53) as f64 - 0.5
+    };
+    let centre = SO3::<S>::exp(&SO3Tangent {
+        phi: phi::<S>(1.0, false),
+    });
+    let samples: Vec<(SO3<S>, S)> = (0..64)
+        .map(|_| {
+            let phi = Vector([next(), next(), next()].map(|x| S::of(0.1 * x)));
+            (centre * SO3::<S>::exp(&SO3Tangent { phi }), S::one())
+        })
+        .collect();
+    g.bench_function("so3/chordal_mean_64", |b| {
+        b.iter(|| chordal_mean_of(black_box(&samples)));
+    });
+}
+
 fn groups(c: &mut Criterion) {
     let mut g = c.benchmark_group("groups/f64");
     for &(name, theta) in THETA {
@@ -694,6 +725,7 @@ fn groups(c: &mut Criterion) {
     }
     se3_consecutive::<f64>(&mut g);
     so3_from_matrix_mixed::<f64>(&mut g);
+    so3_chordal_mean_64::<f64>(&mut g);
     gaussian::<f64, 1, 6>(&mut g, "se3");
     gaussian::<f64, 2, 9>(&mut g, "se23");
     gaussian_joint::<f64>(&mut g);
@@ -710,6 +742,7 @@ fn groups(c: &mut Criterion) {
     }
     se3_consecutive::<f32>(&mut g);
     so3_from_matrix_mixed::<f32>(&mut g);
+    so3_chordal_mean_64::<f32>(&mut g);
     gaussian::<f32, 1, 6>(&mut g, "se3");
     gaussian::<f32, 2, 9>(&mut g, "se23");
     gaussian_joint::<f32>(&mut g);
