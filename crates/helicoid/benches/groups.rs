@@ -44,7 +44,7 @@ use criterion::measurement::WallTime;
 use criterion::{criterion_group, criterion_main, BatchSize, BenchmarkGroup, Criterion};
 use helicoid::{
     reference, so3, Chart, Gaussian, Jac, Left, LieGroup, Product, Right, RnTangent, S2Chart, SEn3,
-    SEn3Tangent, SO3Tangent, Sim3, Sim3Jac, Sim3Tangent, Tangent, S2, SE3, SO3,
+    SEn3Tangent, SO3Tangent, Side, Sim3, Sim3Jac, Sim3Tangent, Tangent, S2, SE3, SO3,
 };
 use helicoid_linalg::{Mat2, Mat3, Matrix, Point, Point3, Real, Vec3, Vector};
 
@@ -719,6 +719,15 @@ fn from_x_axis_z_hint_of<S: Real>(x: Vec3<S>, z: Vec3<S>) -> (SO3<S>, S, S::Mask
     SO3::from_x_axis_z_hint(x, z)
 }
 
+/// `SO3::from_x_axis_z_hint_jacobians::<Sd>` behind a call, for `geodesic_of`'s reason (`0123`).
+#[inline(never)]
+fn from_x_axis_z_hint_jacobians_of<S: Real, Sd: Side>(
+    x: Vec3<S>,
+    z: Vec3<S>,
+) -> (SO3<S>, Mat3<S>, Mat3<S>, S, S::Mask) {
+    SO3::from_x_axis_z_hint_jacobians::<Sd>(x, z)
+}
+
 /// The frame from an axis and a hint (`0123`) at one generic pair, `ψ ≈ 1.3`: the valid arm, which
 /// takes no data-dependent branch, so one fixture is the row.
 fn so3_frame<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>) {
@@ -728,6 +737,12 @@ fn so3_frame<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>) {
     );
     g.bench_function("so3/from_x_axis_z_hint", |b| {
         b.iter(|| from_x_axis_z_hint_of(black_box(x), black_box(z)));
+    });
+    g.bench_function("so3/from_x_axis_z_hint_jacobians/right", |b| {
+        b.iter(|| from_x_axis_z_hint_jacobians_of::<S, Right>(black_box(x), black_box(z)));
+    });
+    g.bench_function("so3/from_x_axis_z_hint_jacobians/left", |b| {
+        b.iter(|| from_x_axis_z_hint_jacobians_of::<S, Left>(black_box(x), black_box(z)));
     });
 }
 
