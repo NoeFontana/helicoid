@@ -8,6 +8,10 @@ defined by the status tables in `docs/`; they win over this file.
 
 ## [Unreleased]
 
+## [0.0.15] - 2026-12-15
+
+The rig-geometry release: three operations a calibration consumer and a sensor-model consumer asked for, each with its corpus or twin. `so3::chordal_mean` averages weighted rotations and returns the polar eigenvalues whose two smallest are the average's conditioning (`0122`); `SO3::from_x_axis_z_hint` builds a frame from an exact axis and a hint, orthonormal at every angle, with its sine as the conditioning and sided Jacobians (`0123`); a joint law over `Product<G, G>` gains `Gaussian::{between, compose}`, which form their own Jacobians on the law's side, and `inverse`, exact by changing side, on `LieGroup::{inv_mul, inv_mul_jacobians}` (`0124`). Three accuracy changes, each measured against the oracle it lost to: on a vector space (`Rn`, new `LieGroup::VECTOR_SPACE`) the spline's value is its controls' anchored weighted sum and each control Jacobian the basis, which clears the deep tier's domination failure against basalt-headers (`0125`); `Quat::renormalize` forms `η` exactly and steps to second order, the correctly rounded floor where nalgebra reads up to 2.6 `u` (`0127`); and the new frame's sine and quaternion are computed for accuracy before release (`0123`). One fix: `nearest_rotation` of a rank-one matrix of equal magnitudes is a rotation, not `NaN`. **API break:** `Weights` gains the public fields `u` and `inv_h`. Every other output keeps its bits but `Quat::renormalize`'s (and its delegates'), the `Rn` spline's value and control Jacobians, and that `NaN`.
+
 ### Added
 
 - **`so3::chordal_mean`**
@@ -24,14 +28,14 @@ defined by the status tables in `docs/`; they win over this file.
   ([`0123`](docs/decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)): the
   rotation `R = [x̂ ŷ ẑ]` of a frame whose `x` axis is along `x` exactly and whose `z` axis is the
   hint `z` made orthogonal to it, with `sin ψ`, the angle between them, as its conditioning and a
-  mask. Three cross products keep the frame orthonormal at every `ψ` (measured at most 9.67 `u`
-  from `ψ = 1e-12` at `f64`, 8.69 `u` at `f32`), and division by each input's largest entry reaches every finite scale.
-  The quaternion is Shepperd's column of the frame in two-word arithmetic, normalized and rounded
-  once: unit to 2 `u` (measured 1.58), `R e_x` within 2.62 `u` of `x`. `sin ψ` is
-  `‖c‖/hypot(‖c‖, z'·x')`, within about 2 `u`, exactly 1 at `ψ = π/2` and never above it. The mask is
-  clear on every exactly parallel input (and otherwise only within (2 + √2) `u` of one); a zero axis gives the identity, a hint parallel to the axis
-  keeps the axis, and a non-finite input gives `NaN`. No tolerance is applied: the caller compares
-  `sin ψ` with its own bound.
+  mask. Three cross products keep the frame orthonormal at every `ψ` (measured at most 9.67 `u` from
+  `ψ = 1e-12` at `f64`, 8.69 `u` at `f32`), and division by each input's largest entry reaches every
+  finite scale. The quaternion is Shepperd's column of the frame in two-word arithmetic, normalized
+  and rounded once: unit to 2 `u` (measured 1.58), `R e_x` within 2.62 `u` of `x`. `sin ψ` is
+  `‖c‖/hypot(‖c‖, z'·x')`, within about 2 `u`, exactly 1 at `ψ = π/2` and never above it. The mask
+  is clear on every exactly parallel input (and otherwise only within (2 + √2) `u` of one); a zero
+  axis gives the identity, a hint parallel to the axis keeps the axis, and a non-finite input gives
+  `NaN`. No tolerance is applied: the caller compares `sin ψ` with its own bound.
 - **`SO3::from_x_axis_z_hint_jacobians::<Sd>`**
   ([`0123`](docs/decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)): the same
   rotation, sine and mask to the bit, with `∂δ/∂x` and `∂δ/∂z` on either side in closed form:
@@ -127,39 +131,12 @@ Not shipped in the crates.
   defects, the left-handed frame, the single projection and `c = z × x̂`, caught at both
   precisions.
 
-## [0.0.14] - 2026-12-04
-
-The spline jerk release. `helicoid-spline` evaluates the third derivative, `ω̈` (on Rⁿ `p⃛`), as a value in the same pass as the velocity and acceleration, with no jerk Jacobian (`0120`). **API break:** `Weights` and `Kinematics` each gain a public field. Every existing output keeps its bits, except one `NaN` that becomes `+0` (below).
-
-### Added
-
-- **The spline's third derivative**
-  ([`0120`](docs/decisions/0120-the-spline-owes-a-third-derivative.md)): `Weights<S, K, 3>` with
-  `dddot` (`λ⃛`, `+0` below `K = 4`), and `Kinematics::jerk`, `ω̈` (on Rⁿ `p⃛`), from
-  `Segment::kinematics::<3>`. `JacSegment::kinematics_jacobians::<_, 3>` forms the jerk as a value
-  in the same pass, and its Jacobians are the `D = 2` ones to the bit; there is no jerk Jacobian.
-  One recursion step on what `D = 2` already forms: one `R_j`, one `ad(d_j)` bracket. **API
-  break:** `Weights` and `Kinematics` each gain a public field, so a struct literal of either needs
-  it. Every existing output keeps its bits but one `NaN` (*Fixed*).
-
-### Fixed
-
-- **`Weights<S, 2, D>::ddot` is `+0` where `inv_h²` overflows**, as at any `inv_h`
-  ([`0120`](docs/decisions/0120-the-spline-owes-a-third-derivative.md)). At `K = 2` the second
-  derivative's row is zero, and it is no longer multiplied by `inv_h²`: `inf · 0` gave `NaN` there.
-
-### Instrument
-
-Not shipped in the crates.
-- **The corpus ids `{so3,rn,se3}_spline_jerk`**
-  ([`0120`](docs/decisions/0120-the-spline-owes-a-third-derivative.md)): the third derivative,
-  scaled by `h³`, on `0116`'s strata, with two seeded defects (the jerk's factor 2, `λ⃛`'s `h⁻³`).
-
 ## Released versions
 
 Frozen history, newest first, in [`docs/changelog/`](./docs/changelog/); leave it
 out of searches and sweeps.
 
+- [`0.0.14`](./docs/changelog/0.0.14.md) — 2026-12-04 (the spline's third derivative)
 - [`0.0.13`](./docs/changelog/0.0.13.md) — 2026-11-19 (`eig_sym` to `N = 64`)
 - [`0.0.12`](./docs/changelog/0.0.12.md) — 2026-11-18 (the fused preintegration step `exp_gamma_apply`)
 - [`0.0.11`](./docs/changelog/0.0.11.md) — 2026-11-15 (the triangular factorizations `rq3` and `lq3`)
