@@ -31,6 +31,7 @@ use crate::conformance::corpus::{exact_f32, Record};
 use crate::conformance::subject::{Output, Registered, Subject};
 use crate::seeded::{exact_input, input, Coeff, Host, Input, Swept};
 
+mod chordal;
 mod composed_inv_act;
 mod exp_gamma;
 mod homogeneous_r;
@@ -40,6 +41,7 @@ pub(crate) mod spline;
 
 use spline::SplineId;
 
+pub(crate) use chordal::{chordal_inputs, chordal_out};
 pub(crate) use composed_inv_act::registered as composed_inv_act_twin;
 pub(crate) use homogeneous_r::registered as homogeneous_r_twin;
 pub(crate) use libm_atan2::registered as libm_atan2_twin;

@@ -26,6 +26,7 @@ uv run --frozen python -m gen list
 | `gen/charts.py`, `gen/s2.py`, `gen/check_charts.py` | the chart ids (`docs/decisions/0060` decision 8, `0063`) and their cross-checks |
 | `gen/sim3.py`, `gen/check_sim3.py` | the Sim(3) ids (`docs/decisions/0070`) and their cross-checks |
 | `gen/inv_act.py`, `gen/check_inv_act.py` | the inverse-action ids (`docs/decisions/0103`), `se3_inv_act`'s strata, and their cross-checks |
+| `gen/chordal.py`, `gen/check_chordal.py` | `so3_chordal_mean` (`docs/decisions/0122`), its strata, and its cross-checks |
 | `gen/spline.py`, `gen/check_spline.py` | the spline ids (`docs/decisions/0116`), their strata, and their cross-checks against `docs/NUMERICS.md` §21 |
 | `gen/sim3coeff.py` | `sim3_series.jsonl` (`1/n!` per precision) and `sim3_ref.jsonl` (the Sim(3) coefficients on rays, for `cargo xtask thresholds`) |
 | `gen/fmt.py`, `gen/corpus.py`, `gen/manifest.py` | text formats and `Mat`, assembly (parallel by stratum) and recheck, `MANIFEST.json` |
@@ -110,6 +111,7 @@ strata of their own, after the θ strata (`Stratum.quaternions`):
 | `so3_inv_act` | `q`, `p` | `Rinv_p`, `Jr`, `Jl`, `Jp` (3×3) | x = Rᵀp; column j of the right and left Jacobians −e_j^ x and Rᵀ(−e_j^ p), the derivatives of (R Exp φ)⁻¹p and (Exp(φ) R)⁻¹p at 0; Rᵀ. `so3_act`'s records (`0103`) |
 | `se3_inv_act` | `q`, `x`, `p` | `Xinv_p`, `Jr`, `Jl` (3×6), `Jp` | the same in se(3) on homogeneous points, x the translation: Rᵀ(p − x); strata `tx:<r>`, `tp:<r>`, `generic`, 6 records each, with `@f32` twins (`0103`) |
 | `so3_from_matrix` | `R` (3×3) | `q` | the quaternion of the rotation nearest to R in Frobenius norm |
+| `so3_chordal_mean` | `q` (4n, `w` first per sample), `w` (n) | `q`, `lambda` (3) | `mp.svd_r` of M = Σ wᵢ R(qᵢ/‖qᵢ‖), exact in rationals: q of U diag(1, 1, d) Vᵀ, d = sign det M, and λ = (dσ₃, σ₂, σ₁)/W; where the mean is not unique, q = 0 and λ₁ = −λ₂ exactly. Strata `spread:<t>`, `n:<n>`, `gap:1e-6`, `gap:0`, `det:neg`, `w:graded`, `qsign`, 12 records each, with `@f32` twins (`0122`, below) |
 
 - **Series** stop when two terms in a row are below 10^-(dps−10) of the partial sum, entry by entry
   (each part of the quaternion): an entry of 10⁻³¹¹ keeps its 30 digits, as at `theta:subnormal`.
@@ -122,6 +124,15 @@ strata of their own, after the θ strata (`Stratum.quaternions`):
   −πû, the function of the quaternion, not of the rotation. Every stratum but `q:w0` holds each
   quaternion and then its negative (the half a `Log` without the flip gets wrong; `PHASE1.md` §10);
   the negative of (+0, u) has w = −0, not the +0 of `q:w0`, so that stratum has none.
+- **`so3_chordal_mean`** (`gen/chordal.py`'s docstring has the strata): R(q/‖q‖) = R_h(q)/‖q‖²,
+  R_h the homogeneous form, so M and W of the stored samples are rationals, and `polar.unique`
+  decides in them whether the mean is unique. Where it is not (`gap:0`, `det:neg`'s first four),
+  svd_r's point on the circle of minimizers is not the same at every precision, so no rotation is
+  stored (q = 0, which the metric weighs 0) and λ₁ = −λ₂ is set exactly; a singular value that is
+  zero by M's rank is 0. `gap:0` and the half turns are sums of Hurwitz units (components 0, ±½,
+  ±1), exact at both precisions. Cross-checks (`gen/check_chordal.py`): λ² against `mp.eigsy` of
+  MᵀM/W², the sign of λ₁ against det M in rationals, R(q)ᵀM symmetric with eigenvalues Wλ, and q
+  the top eigenvector of Σ wᵢqᵢqᵢᵀ/‖qᵢ‖² (`maths/svd3.md` PO.4(c)).
 - **`so3_from_matrix`**: R is R(q) of the stratum's quaternion rounded to binary64, so not exactly
   orthogonal, and a scaled rotation for `q:nonunit`. The reference is the polar factor Q of the
   exact input (Higham's iteration X ← (X + X⁻ᵀ)/2, the nearest rotation in Frobenius norm), then q

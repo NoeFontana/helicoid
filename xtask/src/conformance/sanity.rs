@@ -230,17 +230,24 @@ fn a_binary64_run_scores_the_binary64_strata_only() -> Result<(), String> {
 
 /// `svd3`'s metric also scores the rounded factors' products (`0101` decision 8): with every entry
 /// within `u` of its own, `|U^T U - I|_F <= 2 |dU|_F <= 2 sqrt(3) u` and the backward error is at
-/// most `3u`, so its bound is `2 sqrt(3)`; 2.01 is read at `svd:gap-1e-8/top`.
+/// most `3u`, so its bound is `2 sqrt(3)`; 2.01 is read at `svd:gap-1e-8/top`. `so3_chordal_mean`'s
+/// (`0122`) reads a rounded quaternion's `η = ‖q‖² − 1`, `|η| <= 2u`, as `2 sqrt(3) |η| / u`, so its
+/// bound is `4 sqrt(3)`; where its mean is not unique (`gap:0`, `det:neg`'s half turns) the reference
+/// stores no rotation, `q = 0`, whose rounding is no answer, so those two strata are not bounded.
 #[test]
 fn a_perfectly_rounded_subject_is_finite_and_within_two_u_on_every_forward_id() -> Result<(), String>
 {
     let rows = rows(Perfect::exact(), |_| true)?;
     assert!(rows.len() > 1900, "{} rows", rows.len());
     for r in &rows {
-        let bound = if r.fn_id == "svd3" {
-            2.0 * 3f64.sqrt()
-        } else {
-            2.0
+        let no_rotation = matches!(r.stratum.trim_end_matches("@f32"), "gap:0" | "det:neg");
+        if r.fn_id == "so3_chordal_mean" && no_rotation {
+            continue;
+        }
+        let bound = match r.fn_id.as_str() {
+            "svd3" => 2.0 * 3f64.sqrt(),
+            "so3_chordal_mean" => 4.0 * 3f64.sqrt(),
+            _ => 2.0,
         };
         assert!(
             r.nonfinite == 0 && r.max_u <= bound,

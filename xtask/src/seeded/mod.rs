@@ -33,6 +33,7 @@
 //! `d/dz` of one `Dual<f64, 1>` evaluation, so the value path is the plain one
 //! (`the_dual_value_path_is_the_plain_value`).
 
+pub(crate) mod chordal;
 mod generated;
 mod host;
 mod kernel;

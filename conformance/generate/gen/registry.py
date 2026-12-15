@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from . import (
     charts,
     check,
+    check_chordal,
     check_sim3,
     check_charts,
     check_gaussian,
@@ -17,6 +18,7 @@ from . import (
     check_sen3,
     check_spline,
     chol,
+    chordal,
     coeff,
     cubic,
     eig,
@@ -231,6 +233,14 @@ FUNCTIONS: dict[str, FunctionSpec] = {
             drawn_inputs,
             polar.nearest_rotation,
             check_linalg.nearest_rotation,
+        ),
+        # docs/decisions/0122 decision 6.
+        FunctionSpec(
+            "so3_chordal_mean",
+            chordal.STRATA,
+            drawn_inputs,
+            chordal.chordal_mean,
+            check_chordal.so3_chordal_mean,
         ),
         *(
             FunctionSpec(f"chol_n{n}", chol.strata(n, False), drawn_inputs, chol.chol, check_linalg.chol)

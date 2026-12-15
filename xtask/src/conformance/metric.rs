@@ -80,6 +80,9 @@ pub(crate) enum Rule {
     /// `nearest_rotation` (`0102` decision 8): the forward error weighted by the
     /// projection's conditioning, the orthogonality, and `1/u` for `det R̂ ≤ 0`, [`polar`].
     Polar,
+    /// `so3_chordal_mean` (`0122` decision 6): [`Rule::Polar`]'s reading on the rotation of the
+    /// quaternion, its weight from the reference's `λ`, and `λ`'s forward error, [`chordal`].
+    Chordal,
     /// `rq3` (`0117` decision 9): the rowwise backward error, the orthogonality, the forward errors
     /// over the reference's `kappa_U` and `kappa_R`, and `1/u` for a structure, a sign or a mask out
     /// of the contract, [`rq`].
@@ -120,6 +123,7 @@ impl Rule {
             Rule::EigenRelative => eigen(rec, out, precision, true),
             Rule::Svd => svd(rec, out, precision),
             Rule::Polar => polar(rec, out, precision),
+            Rule::Chordal => chordal(rec, out, precision),
             Rule::Rq => rq(rec, out, precision),
             Rule::Roots => roots(rec, out, precision),
             Rule::Masked { mask, fields } => masked(mask, fields, rec, out, precision),
@@ -139,6 +143,7 @@ impl Rule {
             Rule::EigenRelative => vec!["lambda", "V", "kappa"],
             Rule::Svd => vec!["U", "sigma", "V"],
             Rule::Polar => vec!["R"],
+            Rule::Chordal => vec!["q", "lambda"],
             Rule::Rq => vec!["U", "R", "kappa_U", "kappa_R"],
             Rule::Roots => vec!["re", "im"],
             Rule::Adjugate => ADJUGATE.iter().map(|f| f.field).collect(),
@@ -391,6 +396,7 @@ const TABLE: &[(&str, Rule)] = &[
     ("eig_sym", Rule::EigenRelative),
     ("svd3", Rule::Svd),
     ("nearest_rotation", Rule::Polar),
+    ("so3_chordal_mean", Rule::Chordal),
     ("rq3", Rule::Rq),
     (
         "chol",
@@ -1271,6 +1277,99 @@ fn polar_weight(r: &[Decimal], m: &[f64]) -> f64 {
     }
 }
 
+/// `0122` decision 6's metric, the largest of:
+///
+/// - `NUMERICS.md` §11's nearest-rotation metric on `R̂ = R_h(q̂)` against `R = R_h(q̄)`:
+///   `‖R̂ − R‖_F · w / (2‖M‖_F u)`, `w = σ₂ + dσ₃` of `M = Σ wᵢ R(qᵢ)`, the exact sum of the stored
+///   samples, which the reference reads as `w / ‖M‖_F = (λ₁ + λ₂) / ‖λ‖₂` (`λ = (dσ₃, σ₂, σ₁)/W`,
+///   `‖M‖_F = W‖λ‖₂`); weight 0 where `λ₁ + λ₂ ≤ 0`, where the reference stores no rotation
+///   (`q̄ = 0`, the mean not unique); `‖R̂ᵀR̂ − I‖_F / u`; and `1/u` where `det R̂ ≤ 0`. `R_h` is the
+///   homogeneous form, `‖q‖² R(q/‖q‖)`, exact in integers, so a quaternion off the unit sphere by
+///   `η` reads `2√3 |η| / u` in the orthogonality;
+/// - `λ`'s forward error on a floor of 1 (each `λₖ ∈ [−1, 1]`), where the subject returns one. An
+///   oracle with no `λ` (nalgebra's `UnitQuaternion::mean_of`) is scored on `q̂` alone.
+///
+/// Every value is an integer over one scale, the weight included: only the root is rounded.
+fn chordal(rec: &Record, out: &Output, precision: Precision) -> Result<Score, String> {
+    let bits = unit_bits(precision);
+    let (q, lambda) = (reference(rec, "q", 4)?, reference(rec, "lambda", 3)?);
+    let Some(qh) = values(out, "q", 4, precision)? else {
+        return Ok(Score::NonFinite);
+    };
+    let mut worst = 0.0f64;
+    if out.contains_key("lambda") {
+        let Some(lh) = values(out, "lambda", 3, precision)? else {
+            return Ok(Score::NonFinite);
+        };
+        worst = forward_u(lambda, lh, &[Dyadic::of(1.0)], false, bits);
+    }
+
+    let qhd: Vec<Dyadic> = qh.iter().map(|&x| Dyadic::of(x)).collect();
+    let ex = Exact::of(q, &qhd);
+    let rh = rot_h(&qhd.iter().map(|d| ex.dyadic(d)).collect::<Vec<_>>());
+    let r = rot_h(&q.iter().map(|d| ex.decimal(d)).collect::<Vec<_>>());
+    let s2 = ex.square();
+    let s4 = &s2 * &s2;
+
+    // (λ₁ + λ₂)² / (4 ‖λ‖²) over one scale of its own, which cancels.
+    let el = Exact::of(lambda, &[] as &[Dyadic]);
+    let l: Vec<BigInt> = lambda.iter().map(|d| el.decimal(d)).collect();
+    let sum12 = &l[0] + &l[1];
+    if sum12.sign() == Sign::Plus {
+        // (‖R̂ − R‖ S²)² (λ₁ + λ₂)² / (S⁴ · 4 ‖λ‖²).
+        let diff: BigUint = rh.iter().zip(&r).map(|(h, y)| square(&(h - y))).sum();
+        let size: BigUint = l.iter().map(square).sum();
+        worst = worst.max(ratio_u(
+            &(diff * square(&sum12)),
+            &((&s4 * size) << 2),
+            bits,
+        ));
+    }
+
+    // (R̂ S²)ᵀ(R̂ S²) − S⁴ I over S⁴, and the sign of det (R̂ S²), column-major.
+    let scale = BigInt::from(s4.clone());
+    let dot =
+        |i: usize, j: usize| -> BigInt { (0..3).map(|k| &rh[3 * i + k] * &rh[3 * j + k]).sum() };
+    let mut off = BigUint::default();
+    for i in 0..3 {
+        for j in 0..3 {
+            let g = dot(i, j);
+            off += square(&if i == j { g - &scale } else { g });
+        }
+    }
+    worst = worst.max(ratio_u(&off, &(&s4 * &s4), bits));
+    let at = |c: usize, k: usize| &rh[3 * c + k];
+    let det: BigInt = (0..3)
+        .map(|k| {
+            let (k1, k2) = ((k + 1) % 3, (k + 2) % 3);
+            at(0, k) * (at(1, k1) * at(2, k2) - at(1, k2) * at(2, k1))
+        })
+        .sum();
+    if det.sign() != Sign::Plus {
+        worst = worst.max(2f64.powi(bits as i32));
+    }
+    Ok(finite_or_nonfinite(worst))
+}
+
+/// `R_h(q) = ‖q‖² R(q/‖q‖)` of the integers `q = [w, x, y, z]` (`NUMERICS.md` §1's `R(q)` with
+/// `w² − ‖v‖²` on the diagonal), column-major.
+fn rot_h(q: &[BigInt]) -> Vec<BigInt> {
+    let (w, x, y, z) = (&q[0], &q[1], &q[2], &q[3]);
+    let (ww, xx, yy, zz) = (w * w, x * x, y * y, z * z);
+    let two = |a: BigInt| a << 1u32;
+    vec![
+        &ww + &xx - &yy - &zz,
+        two(x * y + w * z),
+        two(x * z - w * y),
+        two(x * y - w * z),
+        &ww - &xx + &yy - &zz,
+        two(y * z + w * x),
+        two(x * z + w * y),
+        two(y * z - w * x),
+        &ww - &xx - &yy + &zz,
+    ]
+}
+
 /// `NUMERICS.md` §11's root-set distance (`0056` decision 3): the Hausdorff distance between the
 /// valid slots and the three reference roots `re + i·im`, each real root to its nearest valid slot
 /// and each valid slot to its nearest root, over `max(‖Z‖₂, smallest normal) · u`. Every distance
@@ -2024,6 +2123,7 @@ mod tests {
                     | Rule::EigenRelative
                     | Rule::Svd
                     | Rule::Polar
+                    | Rule::Chordal
                     | Rule::Rq
                     | Rule::Roots
                     | Rule::Masked { .. }
@@ -2470,6 +2570,102 @@ mod tests {
         let mut nan = EYE;
         nan[4] = f64::NAN;
         assert_eq!(polar_u(m, IDENTITY, nan)?, Score::NonFinite);
+        Ok(())
+    }
+
+    /// `Rule::Chordal`'s score of `qh` (and `lh`, when given) against the reference `(q, λ)`.
+    fn chordal_u(
+        q: [&str; 4],
+        l: [&str; 3],
+        qh: [f64; 4],
+        lh: Option<[f64; 3]>,
+    ) -> Result<Score, String> {
+        let rec = record(&[], &[("q", &q), ("lambda", &l)])?;
+        let mut out = Output::from([("q".to_string(), qh.to_vec())]);
+        if let Some(lh) = lh {
+            out.insert("lambda".to_string(), lh.to_vec());
+        }
+        Rule::Chordal.score(&rec, &out, Precision::F64)
+    }
+
+    const ONE_Q: [&str; 4] = ["1e0", "0", "0", "0"];
+    const HALVES: [&str; 3] = ["5e-1", "5e-1", "1e0"];
+
+    #[test]
+    fn a_mean_scores_its_rotation_weighted_by_lambda_and_lambda_forward() -> Result<(), String> {
+        let exact = Some([0.5, 0.5, 1.0]);
+        assert_eq!(
+            chordal_u(ONE_Q, HALVES, [1.0, 0.0, 0.0, 0.0], exact)?,
+            Score::Finite(0.0)
+        );
+        // `q̂ = (1, 0, 0, t)`: `R_h(q̂) − I` has `±2t` off the diagonal and `−t², −t², t²` on it,
+        // weighted by `(λ₁ + λ₂)/(2‖λ‖₂) = 1/√6`; its orthogonality `√3(2t² + t⁴)` is far below.
+        let t = 2f64.powi(-30);
+        let Score::Finite(f) = chordal_u(ONE_Q, HALVES, [1.0, 0.0, 0.0, t], exact)? else {
+            return Err("non-finite".into());
+        };
+        let want = ((8.0 * t * t + 3.0 * t.powi(4)) / 6.0).sqrt() / U;
+        assert!((f - want).abs() <= 1e-12 * want, "{f} vs {want}");
+        // The sign of `q̂` is not read; `λ` is, on a floor of 1, and only where it is returned.
+        let neg = [-1.0, 0.0, 0.0, 0.0];
+        assert_eq!(chordal_u(ONE_Q, HALVES, neg, exact)?, Score::Finite(0.0));
+        let off = Some([0.5 + f64::EPSILON, 0.5, 1.0]);
+        let Score::Finite(f) = chordal_u(ONE_Q, HALVES, neg, off)? else {
+            return Err("non-finite".into());
+        };
+        near(f, f64::EPSILON / (1.5f64.sqrt() * U));
+        assert_eq!(chordal_u(ONE_Q, HALVES, neg, None)?, Score::Finite(0.0));
+        Ok(())
+    }
+
+    #[test]
+    fn a_mean_that_is_not_unique_weighs_its_rotation_zero() -> Result<(), String> {
+        // Three half turns: `λ = (−1, 1, 1)/3`, no reference rotation. Any unit quaternion reads
+        // 0, a long one its orthogonality, `0` more than `1/u`, and `λ` without `d` 2/3 of `1/u`.
+        let (zero, third) = (
+            ["0"; 4],
+            [
+                "-3.33333333333333333333333333333e-1",
+                "3.33333333333333333333333333333e-1",
+                "3.33333333333333333333333333333e-1",
+            ],
+        );
+        let l = [-1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0];
+        assert_eq!(
+            chordal_u(zero, third, [0.0, 1.0, 0.0, 0.0], None)?,
+            Score::Finite(0.0)
+        );
+        let Score::Finite(f) = chordal_u(zero, third, [0.0, 1.0 + f64::EPSILON, 0.0, 0.0], None)?
+        else {
+            return Err("non-finite".into());
+        };
+        // `‖q̂‖² = 1 + η`, `η = 2ε + ε²`: `R̂ᵀR̂ = (1 + η)² I`.
+        let eta = 2.0 * f64::EPSILON + f64::EPSILON * f64::EPSILON;
+        near(f, 3f64.sqrt() * (2.0 * eta + eta * eta) / U);
+        // `q̂ = 0`: `R̂ = 0`, whose orthogonality `√3/u` passes its determinant's `1/u`.
+        let Score::Finite(f) = chordal_u(zero, third, [0.0; 4], Some(l))? else {
+            return Err("non-finite".into());
+        };
+        near(f, 3f64.sqrt() / U);
+        let Score::Finite(f) = chordal_u(
+            zero,
+            third,
+            [1.0, 0.0, 0.0, 0.0],
+            Some([1.0 / 3.0, 1.0 / 3.0, 1.0 / 3.0]),
+        )?
+        else {
+            return Err("non-finite".into());
+        };
+        assert!(f > 0.66 / U && f < 0.67 / U, "{f}");
+        let nan = chordal_u(zero, third, [f64::NAN, 1.0, 0.0, 0.0], None)?;
+        assert_eq!(nan, Score::NonFinite);
+        let nan = chordal_u(
+            zero,
+            third,
+            [0.0, 1.0, 0.0, 0.0],
+            Some([f64::NAN, 0.0, 0.0]),
+        )?;
+        assert_eq!(nan, Score::NonFinite);
         Ok(())
     }
 

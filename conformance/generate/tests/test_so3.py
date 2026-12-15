@@ -212,9 +212,10 @@ class CheckTest(unittest.TestCase):
         # `so3_geodesic` is an `so3_*` id whose inputs are a pose pair and a parameter, so its
         # cases and the mutants of its check are in `test_geodesic.py`, not here; `so3_inv_act`
         # has four outputs, and its mutants, one per entry of each, are in `test_inv_act.py`; the
-        # spline ids (0116) take a window, and theirs are in `test_spline.py`.
+        # spline ids (0116) take a window, and theirs are in `test_spline.py`; `so3_chordal_mean`
+        # (0122) takes n samples, and its mutants are in `test_chordal.py`.
         cases = list(self.cases())
-        elsewhere = ("so3_geodesic", "so3_inv_act")
+        elsewhere = ("so3_geodesic", "so3_inv_act", "so3_chordal_mean")
         here = {
             n
             for n in FUNCTIONS
