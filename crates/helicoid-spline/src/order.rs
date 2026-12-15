@@ -205,6 +205,13 @@ impl<const K: usize> Tables<K> {
         differentiated(&Self::CUMULATIVE, 2),
         differentiated(&Self::CUMULATIVE, 3),
     ];
+    /// `n_{s,k}`, the non-cumulative basis, differentiated `r = 0, 1, 2` times: a vector-space
+    /// spline's value weights and control Jacobians (`0125`).
+    pub(crate) const BASIS: [[[i64; K]; K]; 3] = [
+        basis::<K>(),
+        differentiated(&basis::<K>(), 1),
+        differentiated(&basis::<K>(), 2),
+    ];
     /// `(K - 1)!`, the basis denominator.
     pub(crate) const FACTORIAL: i64 = factorial(K - 1);
     /// `G^(1)` and `G^(2)` at `h = 1`: numerators and their common denominator.
@@ -225,6 +232,11 @@ impl<const K: usize> Tables<K> {
         let mut r = 0;
         while r < 4 {
             assert!(below_exact(&Self::ROWS[r]));
+            r += 1;
+        }
+        let mut r = 0;
+        while r < 3 {
+            assert!(below_exact(&Self::BASIS[r]));
             r += 1;
         }
         assert!(Self::FACTORIAL < EXACT);
@@ -260,6 +272,58 @@ mod tests {
         );
         let max = |rows: &[[i64; 6]; 6]| rows.iter().flatten().map(|c| c.abs()).max();
         assert_eq!(max(&Tables::<6>::ROWS[3]), Some(360));
+    }
+
+    #[test]
+    fn the_basis_rows_are_the_cumulative_differences() {
+        // `n_{s,k} = ñ_{s,k} − ñ_{s+1,k}`, `ñ_K = 0`, for every row `0125` reads.
+        fn check<const K: usize>() {
+            for r in 0..3 {
+                for s in 0..K {
+                    for k in 0..K {
+                        let next = if s + 1 < K {
+                            Tables::<K>::ROWS[r][s + 1][k]
+                        } else {
+                            0
+                        };
+                        assert_eq!(
+                            Tables::<K>::BASIS[r][s][k],
+                            Tables::<K>::ROWS[r][s][k] - next
+                        );
+                    }
+                }
+            }
+        }
+        check::<2>();
+        check::<3>();
+        check::<4>();
+        check::<5>();
+        check::<6>();
+        // The mirror `0125` evaluates by: `b_s(u) = b_{K−1−s}(1 − u)`, exactly at `K` integer
+        // points, which fix a polynomial of degree `K − 1`.
+        fn mirror<const K: usize>() {
+            let at = |s: usize, u: i64| {
+                (0..K)
+                    .rev()
+                    .fold(0, |acc, k| acc * u + Tables::<K>::BASIS[0][s][k])
+            };
+            for s in 0..K {
+                for u in 0..K as i64 {
+                    assert_eq!(at(s, u), at(K - 1 - s, 1 - u), "K={K} s={s} u={u}");
+                }
+            }
+        }
+        mirror::<2>();
+        mirror::<3>();
+        mirror::<4>();
+        mirror::<5>();
+        mirror::<6>();
+        assert_eq!(
+            Tables::<4>::BASIS[0],
+            [[1, -3, 3, -1], [4, 0, -6, 3], [1, 3, 3, -3], [0, 0, 0, 1]]
+        );
+        let max = |rows: &[[i64; 6]; 6]| rows.iter().flatten().map(|c| c.abs()).max();
+        assert_eq!(max(&Tables::<6>::BASIS[2]), Some(360));
     }
 
     #[test]

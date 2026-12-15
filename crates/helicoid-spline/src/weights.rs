@@ -21,6 +21,11 @@ pub struct Weights<S, const K: usize, const D: usize> {
     /// `λ⃛_j = h⁻³ d³λ_j/du³`; zero when `D < 3`, and at `K < 4`, where the curve is at most
     /// quadratic and the row is not formed (`0120`).
     pub dddot: [S; K],
+    /// The `u` the weights were formed at. The control Jacobians form the non-cumulative basis
+    /// from it (`0125`), so a value-only caller never pays for it.
+    pub u: S,
+    /// The `h⁻¹` the weights were formed at, read with `u` (`0125`).
+    pub inv_h: S,
 }
 
 impl<S: Real, const K: usize, const D: usize> Blend<S> for Weights<S, K, D> {
@@ -31,6 +36,8 @@ impl<S: Real, const K: usize, const D: usize> Blend<S> for Weights<S, K, D> {
             dot: <[S; K]>::blend(m, t.dot, f.dot),
             ddot: <[S; K]>::blend(m, t.ddot, f.ddot),
             dddot: <[S; K]>::blend(m, t.dddot, f.dddot),
+            u: S::select(m, t.u, f.u),
+            inv_h: S::select(m, t.inv_h, f.inv_h),
         }
     }
 }
@@ -89,6 +96,53 @@ where
             dot,
             ddot,
             dddot,
+            u,
+            inv_h,
+        }
+    }
+
+    /// The non-cumulative basis and its first two derivatives in `u`, without `h⁻ʳ`:
+    /// `row[r][s] = (d/du)ʳ b_s(u)` at `self.u`, `s = 0 … K−1`, for `r ≤ min(D, top)` (`0125`). A
+    /// row above it reads 0, and so does `r = 2` at `K < 3`, which is not formed.
+    ///
+    /// Below `u = 1/2`, Horner at `u` on row `s` of `Tables::BASIS[r]`; from `1/2` on, the
+    /// mirror `b_s(u) = b_{K−1−s}(1 − u)`: Horner at `1 − u` (exact on `[1/2, 2]`) on row
+    /// `K − 1 − s`, negated for odd `r`. On the segment the argument is then at most `1/2`, so no
+    /// row cancels as `u` nears 1. Each entry is Horner, then one division by `(K−1)!`, as
+    /// [`Weights::at`]'s; the choice is `lt` and `select`, not a branch.
+    #[inline]
+    pub(crate) fn basis_rows(&self, top: usize) -> [[S; K]; 3] {
+        let () = Tables::<K>::EXACT;
+        let rows = &Tables::<K>::BASIS;
+        let f = S::lit(Tables::<K>::FACTORIAL as f64);
+        let direct = self.u.lt(S::lit(0.5));
+        let x = S::select(direct, self.u, S::one() - self.u);
+        let mut b = [[S::zero(); K]; 3];
+        for (r, row) in b.iter_mut().enumerate() {
+            if r > D || r > top || K <= r {
+                continue;
+            }
+            let a: [S; K] = core::array::from_fn(|s| horner(x, &rows[r][s], r) / f);
+            for s in 0..K {
+                let mirrored = if r % 2 == 1 {
+                    -a[K - 1 - s]
+                } else {
+                    a[K - 1 - s]
+                };
+                row[s] = S::select(direct, a[s], mirrored);
+            }
+        }
+        b
+    }
+
+    /// `h⁻ʳ` for `r = 1, 2`, formed as [`Weights::at`] forms it: `h⁻¹`, `h⁻¹h⁻¹`.
+    #[inline]
+    pub(crate) fn inv_h_pow(&self, r: usize) -> S {
+        let h = self.inv_h;
+        if r == 1 {
+            h
+        } else {
+            h * h
         }
     }
 }
@@ -99,8 +153,8 @@ pub(crate) fn finite_positive<S: Real>(x: S) -> bool {
     S::zero().lt(x).all() && (x * S::zero()).le(S::zero()).all()
 }
 
-/// Horner on `c_{K-1}, …, c_r`: a row of `Tables::ROWS[r]`, whose entries are integers below
-/// `2^24` (`Tables::EXACT`), so `S::lit` is exact.
+/// Horner on `c_{K-1}, …, c_r`: a row of `Tables::ROWS[r]` or `Tables::BASIS[r]`, whose entries
+/// are integers below `2^24` (`Tables::EXACT`), so `S::lit` is exact.
 #[inline]
 fn horner<S: Real, const K: usize>(u: S, c: &[i64; K], r: usize) -> S {
     let mut acc = S::lit(c[K - 1] as f64);

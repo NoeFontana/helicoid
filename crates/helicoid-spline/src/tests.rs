@@ -350,9 +350,12 @@ where
         bits(&fast.value),
         "value and kinematics share one product"
     );
-    // The twin associates the product and the sums differently: bounded, not bitwise.
+    // The twin associates the product and the sums differently, and on Rⁿ forms the value
+    // cumulatively where the kernel anchors it (`0125`): bounded, not bitwise. About twice the
+    // worst of 20 000 draws of this test's distribution per call below (`0125`): 15.1, 8.0, 6.6
+    // and 17.1 `ε`.
     assert!(
-        ev <= 1e3 && evel <= 1e4 && eacc <= 1e5 && ejerk <= 1e6,
+        ev <= 32.0 && evel <= 16.0 && eacc <= 14.0 && ejerk <= 36.0,
         "K={K} u={u} inv_h={inv_h}: value {ev} vel {evel} acc {eacc} jerk {ejerk}"
     );
 }
@@ -369,6 +372,7 @@ proptest! {
         twins::<SO3<f64>, 6>(&raw, u, inv_h, step);
         twins::<SE3<f64>, 5>(&raw, u, inv_h, step);
         twins::<R3<f64>, 2>(&raw, u, inv_h, step);
+        twins::<R3<f64>, 5>(&raw, u, inv_h, step);
         twins::<Split<f64>, 6>(&raw, u, inv_h, step);
     }
 }
@@ -431,6 +435,7 @@ proptest! {
         derivatives_by_dual::<SO3<D1>, 6>(&raw, u, inv_h);
         derivatives_by_dual::<SE3<D1>, 5>(&raw, u, inv_h);
         derivatives_by_dual::<Product<SO3<D1>, Rn<D1, 3>>, 4>(&raw, u, inv_h);
+        derivatives_by_dual::<Rn<D1, 3>, 4>(&raw, u, inv_h);
     }
 }
 
@@ -464,6 +469,7 @@ proptest! {
         jerk_by_dual::<SE3<D1>, 5>(&raw, u, inv_h);
         jerk_by_dual::<Product<SO3<D1>, Rn<D1, 3>>, 6>(&raw, u, inv_h);
         jerk_by_dual::<SO3<D1>, 3>(&raw, u, inv_h);
+        jerk_by_dual::<Rn<D1, 3>, 5>(&raw, u, inv_h);
     }
 }
 
@@ -507,8 +513,11 @@ proptest! {
         continuity::<R3<f64>, 5>(&raw);
     }
 
+    /// A product with a non-vector factor runs the cumulative recursion on both factors
+    /// (`0125`): every derivative is its components' to the bit, as is the rotation; the
+    /// translation's value is the cumulative form's, within rounding of `Rⁿ`'s anchored sum.
     #[test]
-    fn a_product_equals_its_components_bitwise(
+    fn a_product_equals_its_rotation_bitwise_and_its_translation_closely(
         raw in prop::collection::vec(-1.0_f64..1.0, 36),
         u in -0.25_f64..1.25,
     ) {
@@ -523,39 +532,18 @@ proptest! {
         let kp = Segment::new(&both).kinematics(&w);
         let kr = Segment::new(&r).kinematics(&w);
         let kt = Segment::new(&p).kinematics(&w);
-        let bits = |v: Vec<f64>| v.into_iter().map(f64::to_bits).collect::<Vec<_>>();
-        let mut want = dense(&kr.vel);
-        want.extend(dense(&kt.vel));
-        prop_assert_eq!(bits(dense(&kp.vel)), bits(want));
-        let mut want = dense(&kr.acc);
-        want.extend(dense(&kt.acc));
-        prop_assert_eq!(bits(dense(&kp.acc)), bits(want));
-        let mut want = dense(&kr.jerk);
-        want.extend(dense(&kt.jerk));
-        prop_assert_eq!(bits(dense(&kp.jerk)), bits(want));
+        let bits = |v: &[f64]| v.iter().map(|x| x.to_bits()).collect::<Vec<_>>();
+        let scale = p.iter().flat_map(|x| x.0 .0).fold(1.0_f64, |m, x| m.max(x.abs()));
+        let tol = 64.0 * f64::EPSILON * scale;
+        for (pt, rt, tt) in [(&kp.vel, &kr.vel, &kt.vel), (&kp.acc, &kr.acc, &kt.acc), (&kp.jerk, &kr.jerk, &kt.jerk)] {
+            let mut want = dense(rt);
+            want.extend(dense(tt));
+            prop_assert_eq!(bits(&dense(pt)), bits(&want));
+        }
         let (vr, vp) = kp.value.parts();
-        prop_assert_eq!(bits(dense(&vr.log())), bits(dense(&kr.value.log())));
-        prop_assert_eq!(bits(vp.0 .0.to_vec()), bits(kt.value.0 .0.to_vec()));
-    }
-
-    #[test]
-    fn rn_is_the_non_cumulative_sum(
-        raw in prop::collection::vec(-10.0_f64..10.0, 18),
-        u in -0.25_f64..1.25,
-    ) {
-        const K: usize = 6;
-        let c: [R3<f64>; K] = core::array::from_fn(|i| Rn(Vector([raw[3 * i], raw[3 * i + 1], raw[3 * i + 2]])));
-        let w = Weights::<f64, K, 3>::at(u, 2.0);
-        let k = Segment::new(&c).kinematics(&w);
-        let b = |l: &[f64; K], m: usize| l[m] - if m + 1 < K { l[m + 1] } else { 0.0 };
-        for axis in 0..3 {
-            let sum = |l: &[f64; K]| (0..K).map(|m| b(l, m) * c[m].0 .0[axis]).sum::<f64>();
-            let scale = c.iter().map(|x| x.0 .0[axis].abs()).fold(1.0_f64, f64::max);
-            let tol = 64.0 * f64::EPSILON * scale;
-            prop_assert!((k.value.0 .0[axis] - sum(&w.lambda)).abs() <= tol);
-            prop_assert!((dense(&k.vel)[axis] - sum(&w.dot)).abs() <= 4.0 * tol);
-            prop_assert!((dense(&k.acc)[axis] - sum(&w.ddot)).abs() <= 16.0 * tol);
-            prop_assert!((dense(&k.jerk)[axis] - sum(&w.dddot)).abs() <= 64.0 * tol);
+        prop_assert_eq!(bits(&dense(&vr.log())), bits(&dense(&kr.value.log())));
+        for (x, y) in vp.0 .0.iter().zip(kt.value.0 .0) {
+            prop_assert!((x - y).abs() <= tol, "value {} {}", x, y);
         }
     }
 }
@@ -574,8 +562,8 @@ fn dense_jac<J: Jac<Scalar = f64>>(j: &J) -> Vec<f64> {
     buf
 }
 
-/// Frobenius `‖a − b‖ / max(‖b‖, 1)` in `f64::EPSILON`.
-fn jac_err(a: &[f64], b: &[f64]) -> f64 {
+/// Frobenius `‖a − b‖ / max(‖b‖, floor)` in `f64::EPSILON`.
+fn jac_err(a: &[f64], b: &[f64], floor: f64) -> f64 {
     let diff: f64 = a
         .iter()
         .zip(b)
@@ -583,7 +571,7 @@ fn jac_err(a: &[f64], b: &[f64]) -> f64 {
         .sum::<f64>()
         .sqrt();
     let scale: f64 = b.iter().map(|y| y * y).sum::<f64>().sqrt();
-    diff / scale.max(1.0) / f64::EPSILON
+    diff / scale.max(floor) / f64::EPSILON
 }
 
 fn jac_twins<G: LieGroup<Scalar = f64>, Sd: SplineSide, const K: usize>(
@@ -607,12 +595,24 @@ fn jac_twins<G: LieGroup<Scalar = f64>, Sd: SplineSide, const K: usize>(
         "kinematics_jacobians repeats kinematics"
     );
     assert_eq!(bits(&kin.acc), bits(&plain.acc));
+    // Relative to each row's natural size, `h⁻ʳ`. On Rⁿ the twin forms each Jacobian as a
+    // difference of cumulative weights, the kernel as the basis (`0125`), so they differ by the
+    // twin's cancellation. About twice the worst of 20 000 draws of this test's distribution per
+    // call below: 18.1, 5.9 and 4.8 `ε`.
     for m in 0..K {
-        let ev = jac_err(&dense_jac(&fast.value[m]), &dense_jac(&slow.value[m]));
-        let ew = jac_err(&dense_jac(&fast.vel[m]), &dense_jac(&slow.vel[m]));
-        let ea = jac_err(&dense_jac(&fast.acc[m]), &dense_jac(&slow.acc[m]));
+        let ev = jac_err(&dense_jac(&fast.value[m]), &dense_jac(&slow.value[m]), 1.0);
+        let ew = jac_err(
+            &dense_jac(&fast.vel[m]),
+            &dense_jac(&slow.vel[m]),
+            inv_h.max(1.0),
+        );
+        let ea = jac_err(
+            &dense_jac(&fast.acc[m]),
+            &dense_jac(&slow.acc[m]),
+            (inv_h * inv_h).max(1.0),
+        );
         assert!(
-            ev <= 1e3 && ew <= 1e4 && ea <= 1e5,
+            ev <= 40.0 && ew <= 12.0 && ea <= 10.0,
             "K={K} m={m} right={}: value {ev} vel {ew} acc {ea}",
             Sd::IS_RIGHT
         );
@@ -632,6 +632,7 @@ proptest! {
         jac_twins::<SE3<f64>, Right, 5>(&raw, u, inv_h, step);
         jac_twins::<SE3<f64>, Left, 4>(&raw, u, inv_h, step);
         jac_twins::<R3<f64>, Right, 3>(&raw, u, inv_h, step);
+        jac_twins::<R3<f64>, Right, 6>(&raw, u, inv_h, step);
         jac_twins::<Split<f64>, Right, 6>(&raw, u, inv_h, step);
         jac_twins::<SO3<f64>, Left, 2>(&raw, u, inv_h, step);
         jac_twins::<Split<f64>, Left, 3>(&raw, u, inv_h, step);
@@ -790,9 +791,9 @@ fn jacobians_by_dual<G, GD, Sd: SplineSide, const K: usize, const N: usize>(
             }
             out
         };
-        let ev = jac_err(&dense_jac(&jac.value[m]), &cols(&local));
-        let ew = jac_err(&dense_jac(&jac.vel[m]), &cols(&k.vel));
-        let ea = jac_err(&dense_jac(&jac.acc[m]), &cols(&k.acc));
+        let ev = jac_err(&dense_jac(&jac.value[m]), &cols(&local), 1.0);
+        let ew = jac_err(&dense_jac(&jac.vel[m]), &cols(&k.vel), 1.0);
+        let ea = jac_err(&dense_jac(&jac.acc[m]), &cols(&k.acc), 1.0);
         assert!(
             ev <= 1e4 && ew <= 1e4 && ea <= 1e5,
             "m={m} right={}: {ev} {ew} {ea}",
@@ -822,4 +823,300 @@ fn right_jac_segment_omits_left_ad_inv_storage() {
         core::mem::size_of::<JacSegment<SE3<f64>, 4, Right>>()
             < core::mem::size_of::<JacSegment<SE3<f64>, 4, Left>>()
     );
+}
+
+// ---- vector spaces: the anchored sum and the basis (`0125`) ------------------------------------
+
+/// `(d/du)ʳ b_s(u)` by `0125`'s rule, from `ñ_s − ñ_{s+1}` (`Tables::ROWS`, not `Tables::BASIS`):
+/// Horner at `u` below 1/2, else on the mirrored row `K − 1 − s` at `1 − u`, negated for odd `r`,
+/// then one division by `(K−1)!`. A row that is not formed (`r ≥ K`) is 0.
+fn basis_row<S: Real + PartialOrd, const K: usize>(u: S, r: usize, s: usize) -> S
+where
+    Order<K>: ValidOrder,
+{
+    if r >= K {
+        return S::zero();
+    }
+    let mirrored = u >= S::lit(0.5);
+    let (x, row) = if mirrored {
+        (S::one() - u, K - 1 - s)
+    } else {
+        (u, s)
+    };
+    let n = |k: usize| {
+        let next = if row + 1 < K {
+            Tables::<K>::ROWS[r][row + 1][k]
+        } else {
+            0
+        };
+        S::lit((Tables::<K>::ROWS[r][row][k] - next) as f64)
+    };
+    let mut acc = n(K - 1);
+    for k in (r..K - 1).rev() {
+        acc = acc * x + n(k);
+    }
+    let b = acc / S::lit(Tables::<K>::FACTORIAL as f64);
+    if mirrored && r % 2 == 1 {
+        -b
+    } else {
+        b
+    }
+}
+
+/// `h⁻ʳ`, as `Weights::at` forms it.
+fn inv_h_pow<S: Real>(inv_h: S, r: usize) -> S {
+    match r {
+        0 => S::one(),
+        1 => inv_h,
+        2 => inv_h * inv_h,
+        _ => inv_h * inv_h * inv_h,
+    }
+}
+
+/// Bit for bit, up to the sign of a zero.
+fn same<S: Real + Into<f64>>(got: S, want: S) -> bool {
+    let (g, w): (f64, f64) = (got.into(), want.into());
+    g.to_bits() == w.to_bits() || (g == 0.0 && w == 0.0)
+}
+
+/// An Rⁿ window at `S`, bit for bit (`0125`): the value is the anchored sum
+/// `c_m + Σ_{s≠m} b_s (c_s − c_m)`, the derivatives the recursion's sums `Σ_j λ⁽ʳ⁾_j d_j` on
+/// `d_j = c_j − c_{j−1}`, and control `m`'s Jacobian `h⁻ʳ b⁽ʳ⁾_m I`. Returns
+/// `|Σ_m k_m − [r = 0]| / h⁻ʳ` per Jacobian row, in `ε` of `S`.
+fn rn_rule<S: Real + Into<f64> + PartialOrd, const K: usize, const D: usize>(
+    u: S,
+    inv_h: S,
+    eps: f64,
+) -> [f64; 3]
+where
+    Order<K>: ValidOrder,
+{
+    let c: [Rn<S, 3>; K] = core::array::from_fn(|i| {
+        let x = S::lit(i as f64) - S::lit(1.5);
+        Rn(Vector([
+            x,
+            S::one() - x * S::lit(0.75),
+            x * x - S::lit(0.125),
+        ]))
+    });
+    let w = Weights::<S, K, D>::at(u, inv_h);
+    let (kin, jac) = JacSegment::<_, K, Right>::new(&c).kinematics_jacobians::<D>(&w);
+    let plain = Segment::new(&c).kinematics(&w);
+    let value = Segment::new(&c).value(&w);
+    let ctx = |what: &str| {
+        std::format!(
+            "K={K} D={D} {what} u={:e} inv_h={:e}",
+            u.into(),
+            inv_h.into()
+        )
+    };
+    for a in 0..3 {
+        let ca = |s: usize| c[s].0 .0[a];
+        // The value: anchored at the largest weight, `c_m + Σ_{s≠m} b_s (c_s − c_m)`.
+        let m = if K % 2 == 1 {
+            (K - 1) / 2
+        } else if u < S::lit(0.5) {
+            K / 2 - 1
+        } else {
+            K / 2
+        };
+        let mut acc: Option<S> = None;
+        for s in (0..K).filter(|&s| s != m) {
+            let t = (ca(s) - ca(m)) * basis_row::<S, K>(u, 0, s);
+            acc = Some(acc.map_or(t, |x| x + t));
+        }
+        let want_value = acc.map_or(ca(m), |x| ca(m) + x);
+        // The derivatives: the recursion on `d_j = c_j − c_{j−1}`, where `Ad = I` and `ad = 0`.
+        let inc = |j: usize| ca(j) - ca(j - 1);
+        let rate = |row: &[S; K]| {
+            let mut x = S::zero();
+            for (j, w) in row.iter().enumerate().skip(1) {
+                x = x + inc(j) * *w;
+            }
+            x
+        };
+        let got = [
+            kin.value.0 .0[a],
+            kin.vel.rho.0[a],
+            kin.acc.rho.0[a],
+            kin.jerk.rho.0[a],
+        ];
+        let want = [want_value, rate(&w.dot), rate(&w.ddot), rate(&w.dddot)];
+        for r in 0..4 {
+            assert!(
+                same(got[r], want[r]),
+                "{}",
+                ctx(&std::format!("r={r} axis={a}"))
+            );
+        }
+        assert!(same(value.0 .0[a], kin.value.0 .0[a]), "{}", ctx("value"));
+        let plain = [plain.vel.rho.0[a], plain.acc.rho.0[a], plain.jerk.rho.0[a]];
+        for r in 1..4 {
+            assert!(same(plain[r - 1], got[r]), "{}", ctx("segment"));
+        }
+    }
+    let k = |j: &<Rn<S, 3> as LieGroup>::Jac| {
+        let mut buf = [S::zero(); 9];
+        Jac::write_dense(j, &mut StridedMut::col_major(&mut buf, 3, 3));
+        assert!(same(buf[4], buf[0]) && buf[1].into() == 0.0, "k I");
+        buf[0]
+    };
+    let mut sums = [0.0; 3];
+    for (r, row) in [&jac.value, &jac.vel, &jac.acc].iter().enumerate() {
+        let mut total = 0.0;
+        for (m, jm) in row.iter().enumerate() {
+            let want = if r <= D && r < K {
+                let b = basis_row::<S, K>(u, r, m);
+                if r == 0 {
+                    b
+                } else {
+                    inv_h_pow(inv_h, r) * b
+                }
+            } else {
+                S::zero()
+            };
+            assert!(
+                same(k(jm), want),
+                "{}",
+                ctx(&std::format!("jacobian r={r} m={m}"))
+            );
+            total += k(jm).into();
+        }
+        let unit = if r == 0 { 1.0 } else { 0.0 };
+        sums[r] = (total - unit).abs() / inv_h_pow(inv_h.into(), r) / eps;
+    }
+    sums
+}
+
+/// Every `D`, both precisions, at `u` and `inv_h`: the worst partition defect per row.
+fn rn_rule_all<const K: usize>(u: f64, inv_h: f64) -> [f64; 3]
+where
+    Order<K>: ValidOrder,
+{
+    let (u32_, h32) = (u as f32, inv_h as f32);
+    let e32 = f64::from(f32::EPSILON);
+    let all = [
+        rn_rule::<f64, K, 0>(u, inv_h, f64::EPSILON),
+        rn_rule::<f64, K, 1>(u, inv_h, f64::EPSILON),
+        rn_rule::<f64, K, 2>(u, inv_h, f64::EPSILON),
+        rn_rule::<f64, K, 3>(u, inv_h, f64::EPSILON),
+        rn_rule::<f32, K, 0>(u32_, h32, e32),
+        rn_rule::<f32, K, 1>(u32_, h32, e32),
+        rn_rule::<f32, K, 2>(u32_, h32, e32),
+        rn_rule::<f32, K, 3>(u32_, h32, e32),
+    ];
+    let mut worst = [0.0f64; 3];
+    for w in all {
+        for r in 0..3 {
+            worst[r] = worst[r].max(w[r]);
+        }
+    }
+    worst
+}
+
+fn rn_rule_every_order(u: f64, inv_h: f64) -> [f64; 3] {
+    let all = [
+        rn_rule_all::<2>(u, inv_h),
+        rn_rule_all::<3>(u, inv_h),
+        rn_rule_all::<4>(u, inv_h),
+        rn_rule_all::<5>(u, inv_h),
+        rn_rule_all::<6>(u, inv_h),
+    ];
+    let mut worst = [0.0f64; 3];
+    for w in all {
+        for r in 0..3 {
+            worst[r] = worst[r].max(w[r]);
+        }
+    }
+    worst
+}
+
+/// `Σ_m b_m = 1` and `Σ_m ḃ_m = Σ_m b̈_m = 0` in `ε` of each precision, the derivative rows
+/// relative to `h⁻ʳ`: about twice the worst measured over 40 000 `u` uniform on `[−0.25, 1.25]`,
+/// every `K` and `D`, both precisions, `h⁻¹ ∈ {10⁻³, 1, 7, 10³}` (1.50, 1.47 and 4.19; `0125`).
+const RN_SUM_BOUND: [f64; 3] = [3.0, 3.0, 8.0];
+
+#[test]
+fn rn_is_the_anchored_sum_and_the_basis_bitwise_on_a_grid() {
+    let mut worst = [0.0f64; 3];
+    for inv_h in [1.0, 3.0, 1e3, 1e-3] {
+        let special = [
+            1.0 - f64::EPSILON / 2.0,
+            1.0 - f64::from(f32::EPSILON) / 2.0,
+            0.37,
+        ];
+        let grid = (-256..=1280).map(|m| f64::from(m) / 1024.0);
+        for u in grid.chain(special) {
+            let w = rn_rule_every_order(u, inv_h);
+            for r in 0..3 {
+                worst[r] = worst[r].max(w[r]);
+            }
+        }
+    }
+    for r in 0..3 {
+        assert!(worst[r] <= RN_SUM_BOUND[r], "row {r}: {}", worst[r]);
+    }
+}
+
+/// A product of vector spaces is one: its kinematics and Jacobians are its factors', bit for bit.
+fn vector_product<const K: usize>(raw: &[f64], u: f64)
+where
+    Order<K>: ValidOrder,
+{
+    type R2 = Rn<f64, 2>;
+    type R1 = Rn<f64, 1>;
+    let t = taus(raw, 3, K, 0.8);
+    let a = window::<R2, K>(&t.iter().map(|v| v[..2].to_vec()).collect::<Vec<_>>());
+    let b = window::<R1, K>(&t.iter().map(|v| v[2..].to_vec()).collect::<Vec<_>>());
+    let both: [Product<R2, R1>; K] = core::array::from_fn(|i| Product::from_parts(a[i], b[i]));
+    let w = Weights::<f64, K, 3>::at(u, 3.0);
+    let (kp, jp) = JacSegment::<_, K, Right>::new(&both).kinematics_jacobians::<3>(&w);
+    let (ka, ja) = JacSegment::<_, K, Right>::new(&a).kinematics_jacobians::<3>(&w);
+    let (kb, jb) = JacSegment::<_, K, Right>::new(&b).kinematics_jacobians::<3>(&w);
+    let bits = |v: Vec<f64>| v.into_iter().map(f64::to_bits).collect::<Vec<_>>();
+    for (p, x, y) in [
+        (&kp.vel, &ka.vel, &kb.vel),
+        (&kp.acc, &ka.acc, &kb.acc),
+        (&kp.jerk, &ka.jerk, &kb.jerk),
+    ] {
+        let mut want = dense(x);
+        want.extend(dense(y));
+        assert_eq!(bits(dense(p)), bits(want));
+    }
+    let mut want = dense(&ka.value.log());
+    want.extend(dense(&kb.value.log()));
+    assert_eq!(bits(dense(&kp.value.log())), bits(want));
+    for (p, x, y) in [
+        (&jp.value, &ja.value, &jb.value),
+        (&jp.vel, &ja.vel, &jb.vel),
+        (&jp.acc, &ja.acc, &jb.acc),
+    ] {
+        for m in 0..K {
+            let d = dense_jac(&p[m]);
+            assert_eq!(d[0].to_bits(), dense_jac(&x[m])[0].to_bits());
+            assert_eq!(d[2 * 3 + 2].to_bits(), dense_jac(&y[m])[0].to_bits());
+        }
+    }
+}
+
+proptest! {
+    #[test]
+    fn rn_is_the_anchored_sum_and_the_basis_bitwise(
+        u in -0.25_f64..1.25,
+        inv_h in prop::sample::select(std::vec![1e-3_f64, 1.0, 7.0, 1e3]),
+    ) {
+        let w = rn_rule_every_order(u, inv_h);
+        for r in 0..3 {
+            prop_assert!(w[r] <= RN_SUM_BOUND[r], "row {}: {}", r, w[r]);
+        }
+    }
+
+    #[test]
+    fn a_product_of_vector_spaces_is_its_factors_bitwise(
+        raw in prop::collection::vec(-1.0_f64..1.0, 36),
+        u in -0.25_f64..1.25,
+    ) {
+        vector_product::<3>(&raw, u);
+        vector_product::<6>(&raw, u);
+    }
 }

@@ -8,6 +8,31 @@ defined by the status tables in `docs/`; they win over this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`LieGroup::VECTOR_SPACE`**
+  ([`0125`](docs/decisions/0125-on-a-vector-space-the-spline-is-the-weighted-sum-of-its-controls.md)):
+  a defaulted `const bool`, `false`. `Rn` sets it, and `Product` where both factors do: the group is
+  `(Rⁿ, +)` in its coordinates and every map is its coordinate form bit for bit, so a consumer may
+  evaluate the vector-space formula a chain of group operations equals. A defaulted associated
+  const: no implementation needs a change.
+
+### Changed
+
+- **On a vector space the spline is the weighted sum of its controls**
+  ([`0125`](docs/decisions/0125-on-a-vector-space-the-spline-is-the-weighted-sum-of-its-controls.md)).
+  On `Rn` (and a `Product` of vector spaces) `Segment` holds the controls, the value is
+  `c_m + Σ_{s≠m} b_s (c_s − c_m)` anchored on the control of largest weight, and control `m`'s
+  Jacobian is the basis `h⁻ʳ b⁽ʳ⁾_m I`, Horner on exact integers mirrored at `1 − u` from `u = 1/2`,
+  with no backward pass. The cumulative form subtracted two rounded weights there, which lost the
+  deep tier's domination bar to basalt-headers on `rn_spline_{value,vel}_jac` (`u:0`, `u:half`).
+  Committed tier, worst stratum before → after: `rn_spline_value_jac` 2.01 → 0.65 `u`,
+  `rn_spline_vel_jac` 2.04 → 1.03, `rn_spline_acc_jac` 3.04 → 1.80, `rn_spline_value` 3.07 → 0.92;
+  over 4 000 draws per stratum the value reads at most 2.78 `u` where basalt reads 3.18 (was 6.36 on
+  `inc:large`). Velocity, acceleration and jerk keep their bits (the recursion on `c_j − c_{j−1}`),
+  and so does every non-vector group, `Product<SO3, R3>` included. **API break:** `Weights` gains
+  the public fields `u` and `inv_h`, the arguments it was formed at, so a struct literal needs them.
+
 ## [0.0.16] - 2026-12-16
 
 The surface-cleanup release. Core traits move to associated types and `LieGroup: Manifold` (`0128`); `LieGroup::inv_mul` becomes `between` with `mul_inv`, `SO3` acts through `Mul<Vec3>`, and spline Jacobians are fused and side-aware (`0129`). **API break:** most generic signatures lose their scalar parameter, and `inv_mul`/`inv_mul_jacobians` are gone. The rest is internal: shared oracle and runner harnesses, a modular `xtask`, a trimmed doc set, and a `helicoid` crate boundary without a direct `libm` dependency.
