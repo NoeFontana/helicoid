@@ -131,3 +131,50 @@ $\lvert\det X_0 + \det M\rvert$ at most $9.1\times10^{-100}$. PO.3: 60 digits, 2
 central difference at $h = 10^{-25}$: $1.3\times10^{-35}$ relative. Scripts not committed.
 **Permanent:** corpus ids `svd3` and `nearest_rotation` (`0101`, `0102`); `svd3_tests` and
 `polar_tests`.
+
+**PO.4 (the chordal mean and its conditioning).** For rotations $R_i$ and weights $w_i \ge 0$, let
+$M = \sum_iw_iR_i$, $W = \sum_iw_i$, $\sigma$ the singular values of $M$ in SO.13(c)'s convention
+($\sigma_1 \ge \sigma_2 \ge \sigma_3 \ge 0$, $d = \operatorname{sign}\det M$), and $\bar R =
+U\,\mathrm{diag}(1, 1, d)V^\top$ the nearest rotation (§19).
+(a) $\bar R$ minimizes $\sum_iw_i\lVert R_i - R\rVert_F^2$ over SO(3), uniquely iff $\sigma_2 + d\sigma_3
+> 0$, and the eigenvalues of $H = \operatorname{sym}(\bar R^\top M)$ are $(d\sigma_3, \sigma_2, \sigma_1)$,
+ascending. So $0 \le (\lambda_1 + \lambda_2)/W \le 2$, with $2$ iff every $R_i$ of positive weight
+coincides and $0$ iff the minimizer is not unique: $\lambda_1 + \lambda_2$ is PO.3's conditioning,
+$d$ included. Three half turns about orthogonal axes sum to $M = -I$: $\sigma = (1, 1, 1)$, $d = -1$,
+$\lambda = (-1, 1, 1)$, not unique, where $\sigma_2 + \sigma_3$ without $d$ reads $2$.
+(b) $\lambda$ is stationary in $\bar R$: for $\bar R\,\mathrm{Exp}(\varepsilon)$ in place of $\bar R$,
+$\lambda$ moves by $O(\lVert\varepsilon\rVert^2\lVert M\rVert)$, so its error does not inherit the
+projection's conditioning.
+(c) For unit quaternions, $(q\cdot p)^2 = \tfrac14\big(1 + \operatorname{tr}(R(q)^\top R(p))\big)$; the top
+eigenvector of $\sum_iw_iq_iq_i^\top$ (Markley's average) is $\pm$ the quaternion of $\bar R$ wherever
+$\bar R$ is unique.
+(d) The weighted chordal residual $\sum_iw_i\lVert R_i - \bar R\rVert_F^2 = 6W - 2\operatorname{tr}H$
+cancels: for samples within $\theta$ of $\bar R$ it is $O(W\theta^2)$ from terms of size $6W$, so the
+form loses $\theta^{-2}$ relative; a second pass over the samples does not.
+
+*Proof.* (a) $\lVert R_i - R\rVert_F^2 = 6 - 2\operatorname{tr}(R^\top R_i)$, so the minimizer maximizes
+$\operatorname{tr}(R^\top M)$, which is SO.13(c). $\bar R^\top M = V\,\mathrm{diag}(1, 1, d)\,\Sigma V^\top$
+with $\Sigma = \mathrm{diag}(\sigma_1, \sigma_2, \sigma_3)$ is already symmetric, eigenvalues
+$(\sigma_1, \sigma_2, d\sigma_3)$; $d\sigma_3 \le \sigma_3 \le \sigma_2$ orders them. $\lVert M\rVert_2 \le
+\sum_iw_i\lVert R_i\rVert_2 = W$ bounds each $\sigma_k$ by $W$, with $\sigma_1 = \sigma_2 = W$ iff the
+$R_i$ of positive weight are equal. Uniqueness is SO.13(c). (b) In $V$'s basis $H = \mathrm{diag}(\lambda)$
+and the perturbation is $\operatorname{sym}(-[\varepsilon]_\times H) + O(\varepsilon^2)$, whose diagonal
+vanishes ($[\varepsilon]_\times$ has a zero diagonal); first-order eigenvalue perturbation reads only the
+diagonal. (c) $R(q)^\top R(p) = R(q^*p)$ and $\operatorname{tr}R(r) = 4r_w^2 - 1$ with $r_w = q\cdot p$.
+Then $\sum_iw_i(q\cdot q_i)^2 = \tfrac14\big(W + \operatorname{tr}(R(q)^\top M)\big)$ is maximized where
+(a)'s is. (d) $\operatorname{tr}H = \sum_iw_i\operatorname{tr}(\bar R^\top R_i) = \sum_iw_i(1 + 2\cos\theta_i)$. $\square$
+
+**Checked (PO.4):** mpmath 1.3.0, 110 digits. (a) 24 planted $M = U\,\mathrm{diag}(\sigma_1, \sigma_2,
+d\sigma_3)V^\top$, $U, V$ random rotations, $\sigma$ uniform in $[0, 3]$, 12 of each sign of $d$: the
+eigenvalues of $\operatorname{sym}((UV^\top)^\top M)$ (`mp.eigsy`) against $(d\sigma_3, \sigma_2, \sigma_1)$:
+$1.7\times10^{-110}$; three rotations $\mathrm{Exp}(\varepsilon)$ off $\bar R$, $\varepsilon \sim 10^{-3}$,
+each with a smaller $\operatorname{tr}(R^\top M)$. The three half turns: $M = -I$ and $\sigma = (1, 1, 1)$
+exactly. (b) $M = U\,\mathrm{diag}(3, 2, \tfrac12)V^\top$, $\varepsilon = 10^{-10}, 10^{-20}, 10^{-30}$
+times a fixed unit direction: $\max\lvert\Delta\lambda\rvert = 7.9\times10^{-21}, 7.9\times10^{-41},
+7.9\times10^{-61}$. (c) 20 random pairs: $1.7\times10^{-111}$. (d) binary64, 16 rotations within
+$\theta$ of a random centre, 20 clusters per $\theta$, $\bar R$ by numpy's SVD, the exact residual at 60
+digits from the stored rotations: relative error of $6W - 2\operatorname{tr}H$ $6.0\times10^{-14}$,
+$4.8\times10^{-12}$, $1.1\times10^{-7}$, $3.1\times10^{-4}$, $5.0$ at $\theta = 10^{-1}, 10^{-2},
+10^{-4}, 10^{-6}, 10^{-8}$; the second pass at most $8.5\times10^{-16}$. Scripts not committed.
+**Permanent:** planned, corpus id `so3_chordal_mean` and the twin
+`chordal_mean_matches_reference` ([`0122`](../decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)).

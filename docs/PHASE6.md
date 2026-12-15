@@ -14,6 +14,8 @@ Sections marked **NORMATIVE** are requirements.
 | `mint` for `Quat` (§2) | Not started |
 | `just determinism` required in CI (§3) | Partial: `cargo xtask determinism` digests the shipped subject over the whole corpus (114 id × precision digests at `0.0.3`); CI digests x86_64, aarch64 and `wasm32-wasip1` and compares them; `determinism (compare)` is a required check, and fails when a digest leg did not succeed ([`0109`](./decisions/0109-determinism-is-required-before-phase-6.md)). Green on every target at 1.0 (§6) is still owed. |
 | Calibration library depends on `helicoid` (§4) | Not started |
+| Weighted chordal mean, `so3::chordal_mean` (§4) | Not started ([`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md), ready) |
+| A frame from an axis and a hint, `SO3::from_x_axis_z_hint` (§4) | Not started ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md), ready) |
 | 1.0 criteria (§6) | Not met |
 
 ## 0. Non-goals and guardrails — read first

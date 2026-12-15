@@ -1,0 +1,227 @@
+# 0123: A rotation from an axis and a hint reports its sine, not a verdict
+
+**Status:** ready
+**Owner:** @NoeFontana
+**Implementation:** (filled in as work lands)
+
+## Context
+
+A sensor-model consumer rectifies a stereo pair: the rectified frame has its $x$ axis along the
+baseline $b$, exactly, and its $z$ axis as close as possible to the mean forward direction
+$m = e_z + Re_z$. It needs $R = [\hat x\ \hat y\ \hat z]$, differentiable in the pose, and a
+statement of when the construction is degenerate. A calibration consumer builds the same frame.
+The construction is any frame fixed by one trusted direction and one preferred one:
+
+$$
+\hat x = \frac{x}{\lVert x\rVert},\qquad
+\hat z = \frac{z - (z\cdot\hat x)\hat x}{\lVert z - (z\cdot\hat x)\hat x\rVert},\qquad
+\hat y = \hat z\times\hat x,\qquad R = [\hat x\ \hat y\ \hat z] \in \mathrm{SO}(3),
+$$
+
+for $x \ne 0$ and a hint $z$ at an angle $\psi \in (0, \pi)$ from it. `helicoid` 0.0.14 has no
+constructor from directions, and a consumer writing one gets wrong, invisibly to tests at
+$\psi \approx \pi/2$: the handedness ($\hat z \times \hat x$, not $\hat x \times \hat z$); whether $R$
+or $R^\top$ is the frame's pose; orthogonality at small $\psi$; and the side and frame of the
+Jacobian. That is record `0049`'s test.
+
+**The textbook form loses orthogonality as $1/\sin\psi$.** A scratch harness (binary64, Python
+floats, which are IEEE without a fused multiply-add; 400 draws per row, $\lVert x\rVert$ and
+$\lVert z\rVert$ uniform in $[0.5, 2]$, directions uniform, $z$ at the angle $\psi$ from $x$ before
+rounding; mpmath at 120 digits from the stored inputs for the reference) read, as maxima in $u$:
+
+| $\psi$ | decision 2: $\lVert\hat R^\top\hat R - I\rVert_F$ | its forward error $\times\sin\psi$ | one projection: orthogonality | `face_towards`: orthogonality |
+|---|---|---|---|---|
+| $10^{-12}$ | 6.84 | 1.07 | $6.0\times10^{12}$ | $8.7\times10^{11}$ |
+| $10^{-8}$ | 7.14 | 0.99 | $6.9\times10^{8}$ | $6.3\times10^{7}$ |
+| $10^{-4}$ | 6.49 | 1.07 | $5.5\times10^{4}$ | $6.5\times10^{3}$ |
+| $10^{-1}$ | 7.33 | 1.02 | 58.7 | 7.36 |
+| $\pi/2$ | 6.52 | 3.39 | 6.62 | 7.02 |
+| $\pi - 10^{-4}$ | 6.49 | 0.71 | $5.6\times10^{4}$ | $6.8\times10^{3}$ |
+| $\pi - 10^{-8}$ | 6.55 | 0.84 | $5.8\times10^{8}$ | $6.2\times10^{7}$ |
+
+"One projection" is the definition evaluated as written. `face_towards` is nalgebra 0.35's
+`Rotation3::face_towards(dir, up)` (`dir` normalized, `normalize(up × dir)`, then one more cross
+product), relabelled to this frame: two cross products, the first of which is orthogonal to its
+factors only to $u\lVert a\rVert\lVert b\rVert$, which is $u/\sin\psi$ of its own length. The forward
+error of every form is at its conditioning ($u/\sin\psi$, SO.17); orthogonality is what separates
+them. At binary32 (numpy `float32`, the same protocol, $\psi$ from $10^{-6}$ to $\pi - 10^{-4}$)
+decision 2 read at most 7.62 and 3.56 in the two columns. Scaled inputs ($\lVert x\rVert$ or
+$\lVert z\rVert$ at $10^{\pm150}$, both at $10^{150}$, and $(10^{-300}, 10^{300})$, $\psi = 0.7$)
+read at most 8.78, 2.91, and 3.42 $u$ on $\sin\psi$, every output finite.
+
+`svd3`'s exact power-of-two ladder, which would scale the inputs, is crate-private to
+`helicoid-linalg`; decision 2 needs none.
+
+## Decision
+
+1. **The surface**, beside `SO3::from_matrix` and `SO3::act_jacobians`:
+
+   ```rust
+   impl<S: Real> SO3<S> {
+       /// `(R, sin ψ, valid)`: `R = [x̂ ŷ ẑ]`, `x̂` along `x` exactly, `ẑ` the hint `z` made
+       /// orthogonal to it, `ŷ = ẑ × x̂`.
+       pub fn from_x_axis_z_hint(x: Vec3<S>, z: Vec3<S>) -> (Self, S, S::Mask);
+       /// `(R, ∂δ/∂x, ∂δ/∂z, sin ψ, valid)`, `δ` the perturbation of `R` on side `Sd`.
+       pub fn from_x_axis_z_hint_jacobians<Sd: Side>(
+           x: Vec3<S>, z: Vec3<S>,
+       ) -> (Self, Mat3<S>, Mat3<S>, S, S::Mask);
+   }
+   ```
+
+   The name states which axis is exact and which is a hint (R3). One pair of axes, the one a
+   consumer names (`0044`). The vectors are by value, as `act`'s are. Both functions share one
+   private kernel, so the rotation, the sine and the mask of the second are the first's to the bit.
+
+2. **The algorithm** (`NUMERICS.md` gains §23, `maths/so3.md` SO.16–SO.17). With $\mathrm{m}(v)$
+   the largest $\lvert v_i\rvert$, by `lt` and `select`:
+   1. $x' = x/\mathrm m(x)$, $z' = z/\mathrm m(z)$, componentwise **divisions** (not a reciprocal
+      and three products), with the safe argument $1$ where $\mathrm m = 0$.
+   2. $c = z' \times x'$, `Vector::cross`. $c$ is exactly $0$ for every exactly parallel stored pair
+      (SO.16(a)).
+   3. $n_x = \lVert x'\rVert$, $\hat x = x'/n_x$.
+   4. $c' = c/\mathrm m(c)$, $n_c = \lVert c'\rVert$, $\hat y_0 = c'/n_c$ (safe argument $1$ for
+      $\mathrm m(c)$ and $n_c$ where $\mathrm m(c) = 0$).
+   5. $w = \hat x \times \hat y_0$, $\hat z = w/\lVert w\rVert$; $\hat y = \hat z \times \hat x$. These two
+      cross products take factors orthogonal to within $u/\sin\psi$, so each is orthogonal to its
+      factors to a few $u$ of its own length: the frame is orthonormal at every $\psi$.
+   6. $\sin\psi = (\mathrm m(c)\,n_c)/(\lVert z'\rVert\,n_x)$.
+   7. $R$ = `SO3::from_matrix` of $[\hat x\ \hat y\ \hat z]$, unchanged.
+
+   Every norm is of a vector whose largest entry is $\pm1$, so no square overflows and none
+   underflows to zero at any finite scale. Square roots and divisions only: no transcendental, so
+   D16 holds with nothing new to argue.
+
+3. **The mask and the degenerate arms.** `valid` is set iff all six inputs are finite (each
+   $v\cdot0 \le 0$, the form of `helicoid-linalg`'s internal test), $\mathrm m(x) > 0$ and
+   $\mathrm m(c) > 0$: comparisons with zero (R4, D4). Where it is clear:
+   - a non-finite input gives a NaN rotation, sine and Jacobians, never a plausible rotation
+     (`nearest_rotation`'s rule, R6);
+   - $x = 0$ gives the identity and $\sin\psi = 0$;
+   - $x \ne 0$ and $c = 0$ keeps $\hat x$ and takes the other two axes from `S2Chart`'s oriented
+     basis at $\hat x$, $(\hat y, \hat z) = (b_1, b_2)$ with $b_1 \times b_2 = \hat x$ (`0082`), with
+     no cancellation; $\sin\psi = 0$;
+   - the Jacobians of a finite degenerate input are zero.
+
+   The arm goes through `S::branch`, `#[cold]` on a scalar. By SO.16, a clear mask on finite
+   $x \ne 0$ means $z$ is exactly parallel to $x$ (or zero), or $\sin\psi \le (2 + \sqrt2)u$ to first
+   order, or a product $z'_ix'_j$ fell below the normal range. A scratch search over 100,000
+   near-parallel pairs (each component of $kx$ moved one ulp with probability 0.3) found 20,221
+   with $c = 0$, the largest exact $\sin\psi$ among them $0.86u$; every exactly parallel pair, with
+   a power-of-two or a general exact ratio (20,000 each), cleared. Where the mask stays set at
+   $\sin\psi$ of a few $u$, $\hat y_0$ is noise but the frame is not: over 264,056 such pairs (each
+   component of $kx$ moved one ulp up or down with probability 0.5) it read at most $8.69u$ off
+   orthonormal.
+
+4. **The sine is the conditioning, and the caller reads it.** $\lVert\partial R/\partial z\rVert =
+   1/(\lVert z\rVert\sin\psi)$ (SO.17). A hint at $\psi = 10^{-12}$ is valid, and its $\hat z$ is
+   noise at the $10^{-4}$ level. No tolerance is typed here (D5): a consumer compares $\sin\psi$
+   with its own bound.
+
+5. **The Jacobians.** For the right side, $R \leftarrow R\,\mathrm{Exp}(\delta)$ with $\delta$ in the
+   frame's own axes (SO.17):
+
+   $$
+   \frac{\partial\delta}{\partial x} = \frac{1}{\lVert x\rVert}
+   \begin{bmatrix}\cot\psi\ \hat y^\top\\ -\hat z^\top\\ \hat y^\top\end{bmatrix},\qquad
+   \frac{\partial\delta}{\partial z} = -\frac{1}{\lVert z\rVert\sin\psi}
+   \begin{bmatrix}\hat y^\top\\ 0\\ 0\end{bmatrix}.
+   $$
+
+   The left side is $R$ times these ($\mathrm{Ad}_R = R$), formed as the outer products
+   $(\cot\psi\,\hat x\hat y^\top - \hat y\hat z^\top + \hat z\hat y^\top)/\lVert x\rVert$ and
+   $-\hat x\hat y^\top/(\lVert z\rVert\sin\psi)$, not as a matrix product. From the scaled quantities:
+   $1/\lVert x\rVert = 1/(\mathrm m(x)\,n_x)$, $1/(\lVert z\rVert\sin\psi) = n_x/(\mathrm m(z)\,\mathrm m(c)\,n_c)$,
+   $\cot\psi = (z'\cdot x')/(\mathrm m(c)\,n_c)$; $\hat y$, $\hat z$ are the returned frame's columns.
+   The dispatch is `match Sd::IS_RIGHT`, as `act_jacobians`'.
+
+6. **Verification.**
+   - **Corpus ids `so3_from_x_z` and `so3_from_x_z_jac`** at binary64 and binary32 (`@f32`,
+     inputs exactly binary32). Inputs $x$, $z$; outputs $q$, $\sin\psi$, `valid`, and for the second
+     the four $3\times3$ blocks (`Jx`, `Jz` per side). Reference: the definition in exact
+     arithmetic on the stored inputs at 120 digits, rounded; `valid` decided in rationals; the
+     Jacobians by the calculus derivative, cross-checked by `mp.diff`. Strata: `psi:1e-12`,
+     `psi:1e-8`, `psi:1e-4`, `psi:1e-1`, `psi:pi/2`, `psi:pi-1e-4`, `psi:pi-1e-8`;
+     `scale:x:1e-150`, `scale:x:1e150`, `scale:z:1e-150`, `scale:z:1e150`, `scale:both:1e150`;
+     `exact:parallel` (power-of-two and general exact ratios), `exact:zero-x`, `exact:zero-z`,
+     `nonfinite` (expected non-finite, §11). The binary32 strata stop at `psi:1e-6` and
+     `scale:*:1e±30`.
+   - **Metric** (`NUMERICS.md` §11 gains it): the largest of the quaternion's direction metric
+     (`so3_from_matrix`'s) weighted by $\sin\psi$ of the reference (0 where the reference is not
+     unique); $\lVert\hat R^\top\hat R - I\rVert_F/u$ of $R(\hat q)$; $\lvert\widehat{\sin\psi} -
+     \sin\psi\rvert/u$; and $1/u$ where `valid` is set on an exactly degenerate input, or is clear
+     where the reference $\sin\psi > 4u$. For the Jacobians, forward error against the reference
+     weighted by $\sin^2\psi$ (the $\cot\psi$ entry's derivative is $1/\sin^2\psi$).
+   - **Oracle:** nalgebra's `Rotation3::face_towards(&x, &z)` (`runners/nalgebra`), relabelled
+     $[\hat x\ \hat y\ \hat z] = [z'\ x'\ y']$ of its columns. It has no mask and no Jacobians; it
+     answers `so3_from_x_z`'s non-degenerate strata. *Context*'s table predicts it loses
+     orthogonality below $\psi \approx 10^{-1}$, which the metric scores.
+   - **Seeded defects:** $\hat y = \hat x \times \hat z$ (a left-handed frame, which `from_matrix`
+     turns into some rotation: caught by the forward error at every stratum); the single projection (caught at
+     `psi:1e-8` on orthogonality); $c = z \times \hat x$ in place of $z' \times x'$ (caught at
+     `exact:parallel` on the mask).
+   - **Twin (§14).** The Jacobians: `Dual<S, 6>` through `from_x_axis_z_hint` and `rminus`
+     (`lminus` for the left), in $x$ and $z$
+     (`from_x_axis_z_hint_jacobians_match_dual`); the value is a primitive with its corpus ids (D7).
+   - **Laws** (`laws.rs`): equivariance, $\mathrm{from}(Qx, Qz) = Q\,\mathrm{from}(x, z)$ within the
+     metric's bound; invariance under positive scaling of either argument, bit for bit for powers of
+     two that keep the inputs normal; $R\,e_x$ parallel to $x$ and $(R\,e_z)\cdot z > 0$ where valid.
+   - **Bench rows** `so3/from_x_axis_z_hint` and `so3/from_x_axis_z_hint_jacobians/{right,left}` at
+     both precisions.
+
+## Rationale
+
+- **Three cross products, not a projection.** Same operation count as the definition's two
+  projections, orthonormal at every $\psi$ (*Context*). Gram–Schmidt twice, as `rq3` does (`0117`),
+  would also work, at the cost of a second projection and its dot products.
+- **Scaled by the largest entry, with a division.** `svd3`'s ladder is private to
+  `helicoid-linalg`, and exporting it would add a public item and its own stratum for one caller.
+  Division by the largest entry is the same scaling up to rounding of each component, which a
+  direction does not see; it keeps exactness where the mask needs it, since $z_i/\mathrm m(z)$ and
+  $x_i/\mathrm m(x)$ are the same real number for an exactly parallel pair and round alike (SO.16(a)).
+  The reciprocal-and-multiply form does not: $1/\mathrm m(z)$ and $1/\mathrm m(x)$ round separately.
+- **$z' \times x'$, not $z \times \hat x$.** $\hat x$ is rounded componentwise, so $z \times \hat x$ is
+  not zero on an exactly parallel pair, and the mask would disagree with the exact test.
+- **Returned, not thresholded.** `Mat3::inverse_adj`'s rule ("the caller decides what `det`
+  means") and D5: the sine carries the conditioning and the caller owns the bound.
+- **A finite frame where only the hint failed.** The identity in both cases would be simpler and
+  would discard a correct axis; `S2Chart`'s basis is already oriented and cancellation-free.
+- **In `helicoid`, not `helicoid-linalg`.** The output is a rotation with a tangent and a side; a
+  `Mat3` routine beside `nearest_rotation` with the quaternion and Jacobians on top would be two
+  items for one operation.
+- **Closed-form Jacobians.** A grid kernel should not carry a `Dual<S, 6>` through a constructor;
+  the structure is the geometry, with two zero rows, three multiples of $\hat y^\top$ and one of
+  $\hat z^\top$. $\partial\delta/\partial z$ has rank one (the hint only turns the frame about
+  $\hat x$); $\partial\delta/\partial x$ annihilates $x$ and has rank two; at $\psi = \pi/2$ the roll
+  coupling $\cot\psi$ vanishes.
+- **Not offered.** Other axis pairs (an exact $z$ with an $x$ hint is a cyclic relabelling, added
+  when a consumer names it); the minimal rotation between two directions, a different map with a
+  different singularity (the antipode), which `S2Chart` covers.
+
+## Consequences
+
+- `NUMERICS.md` gains §23 (decisions 2, 3, 5), a §11 metric, a §12 row (every input accepted,
+  nothing asserted) and a §14 row; `API.md` R6's list of routines that assert nothing gains
+  `SO3::from_x_axis_z_hint` and its Jacobians, and §3 their rows.
+- `s2.rs`'s private `basis` becomes `pub(crate)`; its body does not change.
+- `maths/so3.md` gains SO.16–SO.17.
+- Two corpus ids with `PHASE1.md` rows, coverage, envelope rows, the nalgebra runner's answer and
+  three seeded defects.
+- No shipped body changes; every existing digest stays.
+- `PHASE6.md` §0.0 gains a row under §4.
+
+## Implementation plan
+
+1. Generator ids `so3_from_x_z` and `so3_from_x_z_jac`, strata, the §11 metric, the three seeded
+   defects, the nalgebra runner entry. Verified by `just corpus-check` and
+   `just conformance --self-test`.
+2. `SO3::from_x_axis_z_hint`, the `NUMERICS.md` §23, §11, §12 and `API.md` lines, the laws and the
+   bench row. Verified by the laws, `just conformance`, `just no-std`, `just wasm`.
+3. `SO3::from_x_axis_z_hint_jacobians::<Sd>`, the §14 row and its bench rows. Verified by
+   `from_x_axis_z_hint_jacobians_match_dual` at both sides and `just conformance` on
+   `so3_from_x_z_jac`.
+
+The release is the one that ships `0122`, `0123` and `0124` together, after `0124`'s last step.
+
+## Further work
+
+- Other axis pairs, when a consumer names one.
