@@ -26,11 +26,14 @@ pub struct Kinematics<S: Real, G: LieGroup<S>> {
 }
 
 /// A segment's `x0` and increments `d_j = Log(X_{j-1}⁻¹ X_j)`, formed once and shared by every
-/// sample on it (`0114` decision 5).
+/// sample on it (`0114` decision 5). On a vector space ([`LieGroup::VECTOR_SPACE`]) it holds the
+/// controls' coordinates `c_s = Log(X_s)` instead: the value is their anchored weighted sum, and
+/// the derivatives run the recursion on `d_j = c_j − c_{j−1}`, formed per sample (`0125`).
 #[derive(Clone, Copy, Debug)]
 pub struct Segment<S: Real, G: LieGroup<S>, const K: usize> {
     pub(crate) x0: G,
-    /// Slot 0 is unused: `K - 1` as an array length needs `generic_const_exprs`.
+    /// `d_j` in slots `1..K`, slot 0 unused (`K - 1` as an array length needs
+    /// `generic_const_exprs`); on a vector space, `c_s` in every slot.
     pub(crate) d: [G::Tangent; K],
     _s: PhantomData<S>,
 }
@@ -48,8 +51,14 @@ where
     #[inline]
     pub fn new(window: &[G; K]) -> Self {
         let mut d = [G::Tangent::zero(); K];
-        for j in 1..K {
-            d[j] = window[j].rminus(&window[j - 1]);
+        if G::VECTOR_SPACE {
+            for (c, x) in d.iter_mut().zip(window) {
+                *c = x.log();
+            }
+        } else {
+            for j in 1..K {
+                d[j] = window[j].rminus(&window[j - 1]);
+            }
         }
         Self {
             x0: window[0],
@@ -58,9 +67,13 @@ where
         }
     }
 
-    /// `X(u) = X_0 Exp(λ_1 d_1) ⋯ Exp(λ_{K-1} d_{K-1})`, left to right.
+    /// `X(u) = X_0 Exp(λ_1 d_1) ⋯ Exp(λ_{K-1} d_{K-1})`, left to right; on a vector space the
+    /// anchored weighted sum `Exp(c_m + Σ_{s≠m} b_s (c_s − c_m))` (`0125`).
     #[inline]
     pub fn value<const D: usize>(&self, w: &Weights<S, K, D>) -> G {
+        if G::VECTOR_SPACE {
+            return self.anchored(&w.basis_rows(0)[0], w.u);
+        }
         let mut x = self.x0;
         for j in 1..K {
             x = x * G::exp(&self.d[j].scale(w.lambda[j]));
@@ -70,43 +83,98 @@ where
 
     /// The value and its derivatives up to the weights' `D`, by the forward recursion of
     /// `NUMERICS.md` §21. `D = 0` is [`value`](Self::value) with zero derivatives.
+    ///
+    /// On a vector space the recursion runs on `d_j = c_j − c_{j−1}`, `rminus`'s operation there,
+    /// so the derivatives are those of the increments' segment to the bit, and the value is
+    /// [`value`](Self::value)'s anchored sum (`0125`).
     #[inline]
     pub fn kinematics<const D: usize>(&self, w: &Weights<S, K, D>) -> Kinematics<S, G> {
-        let zero = G::Tangent::zero();
-        let mut x = self.x0;
-        let (mut vel, mut acc, mut jerk) = (zero, zero, zero);
+        if G::VECTOR_SPACE {
+            return self.vector_kinematics(w, &w.basis_rows(0)[0]);
+        }
+        recursion(&self.x0, &self.d, w)
+    }
+
+    /// `kinematics` on a vector space, with the value's basis row `b` already formed from `w`.
+    #[inline]
+    pub(crate) fn vector_kinematics<const D: usize>(
+        &self,
+        w: &Weights<S, K, D>,
+        b: &[S; K],
+    ) -> Kinematics<S, G> {
+        let mut inc = [G::Tangent::zero(); K];
         for j in 1..K {
-            let a = G::exp(&self.d[j].scale(w.lambda[j]));
-            x = x * a;
-            if D >= 1 {
-                // `ω^(0) = ω̇^(0) = ω̈^(0) = 0`: at `j = 1`, `R_1` would act on zeros, so it is
-                // never formed. The bits are the recursion's up to the sign of a zero.
-                let r = (j > 1).then(|| a.inverse().adjoint());
-                let carried = |x: &G::Tangent| r.as_ref().map_or(*x, |r| r.apply(x));
-                vel = carried(&vel).add(&self.d[j].scale(w.dot[j]));
-                if D >= 2 {
-                    // `β_j` and its scale before `R_j ω̇^(j−1)`: `D = 2`'s operations, so its bits
-                    // (`0120` decision 2).
-                    let beta = G::ad(&vel).apply(&self.d[j]);
-                    let coriolis = beta.scale(w.dot[j]);
-                    acc = carried(&acc)
-                        .add(&self.d[j].scale(w.ddot[j]))
-                        .add(&coriolis);
-                    if D >= 3 {
-                        let r_jerk = carried(&jerk);
-                        jerk = jerk_step::<S, G, K, D>(
-                            &r_jerk, &self.d[j], &beta, &coriolis, &acc, w, j,
-                        );
-                    }
+            inc[j] = self.d[j].sub(&self.d[j - 1]);
+        }
+        let mut k = recursion(&self.x0, &inc, w);
+        k.value = self.anchored(b, w.u);
+        k
+    }
+
+    /// `0125`'s vector-space value: with `m` the control of largest weight (`(K−1)/2` at odd `K`;
+    /// at even `K`, `K/2 − 1` below `u = 1/2` and `K/2` from it on, the mirror's switch),
+    /// `Exp(c_m + Σ_{s≠m} b_s (c_s − c_m))`, the sum ascending in `s` from its first term.
+    #[inline]
+    fn anchored(&self, b: &[S; K], u: S) -> G {
+        let about = move |m: usize| {
+            let first = usize::from(m == 0);
+            let mut acc = self.d[first].sub(&self.d[m]).scale(b[first]);
+            for s in first + 1..K {
+                if s != m {
+                    acc = acc.add(&self.d[s].sub(&self.d[m]).scale(b[s]));
+                }
+            }
+            self.d[m].add(&acc)
+        };
+        let tau = if K % 2 == 1 {
+            about((K - 1) / 2)
+        } else {
+            S::branch(u.lt(S::lit(0.5)), || about(K / 2 - 1), || about(K / 2))
+        };
+        G::exp(&tau)
+    }
+}
+
+/// `NUMERICS.md` §21's forward recursion from `x0` on the increments `d` (slot 0 unused).
+#[inline]
+fn recursion<S: Real, G: LieGroup<S>, const K: usize, const D: usize>(
+    x0: &G,
+    d: &[G::Tangent; K],
+    w: &Weights<S, K, D>,
+) -> Kinematics<S, G>
+where
+    Order<K>: ValidOrder,
+{
+    let zero = G::Tangent::zero();
+    let mut x = *x0;
+    let (mut vel, mut acc, mut jerk) = (zero, zero, zero);
+    for j in 1..K {
+        let a = G::exp(&d[j].scale(w.lambda[j]));
+        x = x * a;
+        if D >= 1 {
+            // `ω^(0) = ω̇^(0) = ω̈^(0) = 0`: at `j = 1`, `R_1` would act on zeros, so it is
+            // never formed. The bits are the recursion's up to the sign of a zero.
+            let r = (j > 1).then(|| a.inverse().adjoint());
+            let carried = |x: &G::Tangent| r.as_ref().map_or(*x, |r| r.apply(x));
+            vel = carried(&vel).add(&d[j].scale(w.dot[j]));
+            if D >= 2 {
+                // `β_j` and its scale before `R_j ω̇^(j−1)`: `D = 2`'s operations, so its bits
+                // (`0120` decision 2).
+                let beta = G::ad(&vel).apply(&d[j]);
+                let coriolis = beta.scale(w.dot[j]);
+                acc = carried(&acc).add(&d[j].scale(w.ddot[j])).add(&coriolis);
+                if D >= 3 {
+                    let r_jerk = carried(&jerk);
+                    jerk = jerk_step::<S, G, K, D>(&r_jerk, &d[j], &beta, &coriolis, &acc, w, j);
                 }
             }
         }
-        Kinematics {
-            value: x,
-            vel,
-            acc,
-            jerk,
-        }
+    }
+    Kinematics {
+        value: x,
+        vel,
+        acc,
+        jerk,
     }
 }
 

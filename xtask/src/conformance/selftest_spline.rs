@@ -1,8 +1,8 @@
 //! The spline half of `--self-test` (`docs/PHASE1.md` §10): `0116` decision 5's six spline
-//! defects and `0120` decision 7's two, planted in the seeded evaluator (`seeded::spline`), against
-//! that evaluator clean.
+//! defects, `0120` decision 7's two and `0125`'s two, planted in the seeded evaluator
+//! (`seeded::spline`), against that evaluator clean.
 //!
-//! - Five defects must read more than [`FACTOR`] times the clean maximum (at least 1, as
+//! - Seven defects must read more than [`FACTOR`] times the clean maximum (at least 1, as
 //!   `selftest_gamma`'s) on every stratum of their ids but the records' exceptions, where the
 //!   defect's size, about `‖d‖` or `‖d‖²`, falls under `u`: those are printed and not judged.
 //! - `λ̈` without its `h⁻²`, and `λ⃛` without its `h⁻³`, must read that far above on the `h:*`
@@ -46,6 +46,10 @@ fn criterion(p: Planted) -> Criterion {
             Criterion::Exceeds(&["inc:tiny", "inc:mixed"])
         }
         Planted::JerkWithoutTwo => Criterion::Exceeds(&["inc:tiny"]),
+        // `λ` for `b` moves every R^n record of order 3 and up by `O(1)` (`0125`).
+        Planted::CumulativeForBasis => Criterion::Exceeds(&[]),
+        // The sign is read only where the row is mirrored, `u ≥ 1/2`: never at `u = 0`.
+        Planted::MirrorUnsigned => Criterion::Exceeds(&["u:0"]),
         Planted::NoInvHSquared | Planted::NoInvHCubed => Criterion::OnlyAtH,
         Planted::GramUnscaled => Criterion::GramOffOne,
     }

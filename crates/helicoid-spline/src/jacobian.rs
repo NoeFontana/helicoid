@@ -50,11 +50,15 @@ where
         let seg = Segment::new(window);
         let mut jr_inv = [G::Jac::identity(); K];
         let mut neg_jl_inv = [G::Jac::identity(); K];
-        for j in 1..K {
-            jr_inv[j] = G::jr_inv(&seg.d[j]);
-            neg_jl_inv[j] = G::jl_inv(&seg.d[j]).neg();
+        let mut ad_inv = [G::Jac::identity(); K];
+        // On a vector space every one of these is `I` or `−I` and none is read (`0125`).
+        if !G::VECTOR_SPACE {
+            for j in 1..K {
+                jr_inv[j] = G::jr_inv(&seg.d[j]);
+                neg_jl_inv[j] = G::jl_inv(&seg.d[j]).neg();
+            }
+            ad_inv = core::array::from_fn(|m| window[m].inverse().adjoint());
         }
-        let ad_inv = core::array::from_fn(|m| window[m].inverse().adjoint());
         Self {
             seg,
             jr_inv,
@@ -78,10 +82,17 @@ where
     ///
     /// At `D = 3` the forward pass also forms the jerk, by `Segment::kinematics`'s operations, and
     /// no Jacobian of it (`0120`).
+    ///
+    /// On a vector space there is no backward pass: the kinematics are `Segment::kinematics`'s,
+    /// and control `m`'s Jacobian is `b⁽ʳ⁾_m I` on either side, `b⁽ʳ⁾_m = h⁻ʳ (d/du)ʳ b_m` formed
+    /// as the weights are, the basis mirrored at `1 − u` from `u = 1/2` (`0125`).
     pub fn kinematics_jacobians<Sd: Side, const D: usize>(
         &self,
         w: &Weights<S, K, D>,
     ) -> (Kinematics<S, G>, ControlJacobians<S, G, K>) {
+        if G::VECTOR_SPACE {
+            return self.vector_jacobians(w);
+        }
         let d = &self.seg.d;
         let id = G::Jac::identity();
         let zero_jac = id.scale(S::zero());
@@ -195,5 +206,30 @@ where
             jerk,
         };
         (kin, jac)
+    }
+
+    /// `0125`'s vector-space Jacobians: `k I` with `k = h⁻ʳ (Horner / (K−1)!)` of control `m`'s
+    /// mirrored basis row, for `r ≤ min(D, 2)`; a row that is not formed is zero. The kinematics
+    /// are [`Segment::kinematics`]'s, its value on the same row.
+    fn vector_jacobians<const D: usize>(
+        &self,
+        w: &Weights<S, K, D>,
+    ) -> (Kinematics<S, G>, ControlJacobians<S, G, K>) {
+        let b = w.basis_rows(2);
+        let id = G::Jac::identity();
+        let row = |r: usize| -> [G::Jac; K] {
+            if r <= D && r < K {
+                let h = w.inv_h_pow(r);
+                core::array::from_fn(|m| id.scale(if r == 0 { b[r][m] } else { h * b[r][m] }))
+            } else {
+                [id.scale(S::zero()); K]
+            }
+        };
+        let jac = ControlJacobians {
+            value: row(0),
+            vel: row(1),
+            acc: row(2),
+        };
+        (self.seg.vector_kinematics(w, &b[0]), jac)
     }
 }
