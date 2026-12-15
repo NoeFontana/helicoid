@@ -197,6 +197,8 @@ side of `docs/maths/coefficients.md` CO.12.
 | `svd3` | $A$ | `mp.svd_r` in the signed convention: $U, V \in \mathrm{SO}(3)$, `sigma` with $\sigma_1 \ge \sigma_2 \ge \lvert\sigma_3\rvert$, $\operatorname{sign}\sigma_3 = \operatorname{sign}\det A$; zero singular values exact by the rank in rationals ([`0101`](./decisions/0101-svd3-is-one-sided-jacobi-on-eig3-s-rotation.md)) |
 | `nearest_rotation` | $M$ | $U\,\mathrm{diag}(1, 1, d)V^\top$ from `mp.svd_r`, $d$ the exact sign of $\det M$ ([`0102`](./decisions/0102-the-nearest-rotation-takes-newton-where-it-is-well-posed.md)) |
 | `so3_chordal_mean` | $(q_1 \dots q_n, w_1 \dots w_n)$, `q` the $4n$ stacked | ([`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md) decision 6) `mp.svd_r` of $M = \sum_i w_iR(q_i/\lVert q_i\rVert)$, the exact sum of the stored samples in rationals ($R(q/\lVert q\rVert) = R_h(q)/\lVert q\rVert^2$, $R_h$ homogeneous): `q` the quaternion of $U\,\mathrm{diag}(1, 1, d)V^\top$, $d = \operatorname{sign}\det M$ exactly, and `lambda` $= (d\sigma_3, \sigma_2, \sigma_1)/W$, $W = \sum_iw_i$, ascending; a singular value zero by $M$'s rank is 0. Where the mean is not unique ($\sigma_2 + d\sigma_3 = 0$, decided in rationals as `nearest_rotation`'s) `q` is 0, no rotation being the reference, and $\lambda_1 = -\lambda_2$ exactly. Cross-checks: $\lambda^2$ the eigenvalues of $M^\top M/W^2$, $\operatorname{sign}\lambda_1 = \operatorname{sign}\det M$, $R(q)^\top M$ symmetric with the eigenvalues $W\lambda$, and `q` the top eigenvector of $\sum_iw_iq_iq_i^\top/\lVert q_i\rVert^2$ (`maths/svd3.md` PO.4(c)) |
+| `so3_from_x_z` | $(x, z)$ | ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md) decision 6) the definition on the stored inputs at 120 digits, $\hat x = x/\lVert x\rVert$, $\hat z$ the normalized $z - (z\cdot\hat x)\hat x$, $\hat y = \hat z\times\hat x$: `q` of $[\hat x\ \hat y\ \hat z]$, `sin` $= \lVert z\times x\rVert/(\lVert z\rVert\lVert x\rVert)$, `valid` in rationals (every input finite, $x \ne 0$, $z\times x \ne 0$); every output 0 where `valid` is 0. Cross-checks: $R(q)e_x \parallel x$, $R(q)e_z \perp x$ in the plane of $x, z$ on $z$'s side, $\sin^2\psi$ in rationals |
+| `so3_from_x_z_jac` | $(x, z)$ | `Jx_r`, `Jz_r`, `Jx_l`, `Jz_l`: SO.17's calculus formula, the left blocks $R$ times the right; `sin`, `valid` as `so3_from_x_z`'s, the blocks 0 where `valid` is 0. Cross-check: `mp.diff` of the definition's rotation in each input coordinate, $\mathrm{vee}(R^\top\dot R)$ and $\mathrm{vee}(\dot RR^\top)$, to $10^{-60}$ of the block's size |
 | `rq3` | $M$ | RQ.1's construction (`maths/rq3.md`) at 120 digits: `U` (zeros below), `R`, $u_{11}$'s sign checked against $\det M$ and the rank of $(m_2, m_3)$ decided in rationals, a dependent pair completed by `NUMERICS.md` §22's axis rule; `kappa_U`, `kappa_R` the 2-norms of RQ.6's linear map, 0 where it is not unique ([`0117`](./decisions/0117-rq-and-lq-are-gram-schmidt-twice-on-scaled-rows.md)) |
 | `chol_n{3,6}` | $A$, symmetric | `valid` decided exactly by an $LDL^\top$ in rationals; `L` = `mp.cholesky`, zeros where `valid` is 0 |
 | `chol_solve_n{3,6}` | $(A, b)$ | `mp.lu_solve` of the equilibrated system $DAD$, $D = \mathrm{diag}(A)^{-1/2}$ |
@@ -335,6 +337,20 @@ Series are summed until the term's norm is below $10^{-110}$ relative. Phase 2's
   1 and the others log-uniform in $[10^{-12}, 1]$. `qsign`: the `n:16` cluster at $t = 10^{-2}$
   with every odd sample's quaternion negated. **12 records per stratum**, 64 in the deep tier,
   then the `@f32` twin of each, the same draws rounded once to binary32: 336 records, 0.66 MB.
+
+- `so3_from_x_z`'s and `so3_from_x_z_jac`'s ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)
+  decision 6), one shared catalogue: `psi:<p>`, $p \in \{10^{-12}, 10^{-8}, 10^{-4}, 10^{-1}, \pi/2,
+  \pi - 10^{-4}, \pi - 10^{-8}\}$ ($x$ uniform on S² at a norm uniform in $[\frac12, 2]$, $z$ at the
+  angle $p$ from it before rounding, its norm likewise); `scale:{x,z}:1e{-150,150}` and
+  `scale:both:1e150` (the pair at $\psi = 0.7$, the named input scaled); `exact:parallel`
+  ($z = rx$ exactly, $x$ of integers below $2^{10}$ times a power of two, $r$ a power of two on even
+  records and an odd integer over one on odd records, its sign drawn); `exact:zero-x`,
+  `exact:zero-z` (signed zeros drawn); `nonfinite` (one input entry `nan`, `inf` or `-inf`,
+  cycling over the six slots: the corpus's only non-finite inputs, spelled as `float.hex` spells
+  them, the answer expected non-finite, `NUMERICS.md` §11). **12 records per stratum**, 64 in the
+  deep tier; the binary32 strata are `psi:{1e-6, 1e-4, 1e-1, pi/2, pi-1e-4}`,
+  `scale:{x,z}:1e{-30,30}`, `scale:both:1e30` and the twins of the four exact ones: 360 records
+  per id, 0.59 MB for both.
 
 - The spline ids' ([`0116`](./decisions/0116-the-spline-is-measured-before-it-ships.md)
   decision 2), one axis at a time off one default cell, `inc:generic`: every increment
@@ -569,6 +585,9 @@ any is not detected** by its named mechanism.
 | $\dddot\lambda$ without its $h^{-3}$ (`0120`) | `h:1e-3` and `h:1e3` of `so3_spline_jerk` and `rn_spline_jerk`, and their twins, read more than $1024\times$ the clean max; every other stratum reads the clean max to the bit |
 | the chordal mean's conditioning read from `svd3`'s $(\lvert\sigma_3\rvert, \sigma_2, \sigma_1)/W$, without $d$ ([`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md) decision 6) | `det:neg` of `so3_chordal_mean` reads more than $1024\times$ the clean max (at least 1), at `f64` and `f32`, the clean max the seeded composition's (`xtask/src/seeded/chordal.rs`, `xtask/src/conformance/selftest_chordal.rs`) |
 | the chordal mean as the normalized weighted sum of the quaternions (`0122`) | `qsign` of `so3_chordal_mean` reads more than $1024\times$ the clean max, at `f64` and `f32` |
+| the frame's $\hat y = \hat x\times\hat z$, left-handed ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md) decision 6) | every `psi:*` and `scale:*` stratum of `so3_from_x_z` reads more than $1024\times$ the clean max (at least 1), at `f64` and `f32`, the clean max the seeded §23's (`xtask/src/seeded/frame.rs`, `xtask/src/conformance/selftest_frame.rs`) |
+| the frame by the definition as written, one projection (`0123`) | `psi:1e-8` (`psi:1e-6@f32`) of `so3_from_x_z` reads more than $1024\times$ the clean max, by the exact axis $R(\hat q)e_x$ |
+| $c = z\times\hat x$ for $z'\times x'$ (`0123`) | `exact:parallel` of `so3_from_x_z` reads more than $1024\times$ the clean max, at `f64` and `f32`, by the mask |
 | a Gram matrix without its $h^{1-2r}$ (`0116`) | `rn_spline_gram` misses its 0-ulp bar at $h \ne 1$ and meets it at $h = 1$, at both precisions; the clean Gram meets it everywhere |
 
 ## 11. Definition of done

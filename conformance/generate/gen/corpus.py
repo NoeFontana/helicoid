@@ -4,6 +4,7 @@ import dataclasses
 import gzip
 import hashlib
 import json
+import math
 import os
 import shutil
 from collections import Counter
@@ -90,11 +91,12 @@ def _encode(values: dict, one) -> dict:
 
 def require_binary32(spec: FunctionSpec, stratum: Stratum, inputs: list[dict]) -> None:
     """Every input of an `@f32` stratum is exactly a binary32, so a binary32 subject receives it
-    by a lossless cast and the reference is the function at what it evaluates (0016)."""
+    by a lossless cast and the reference is the function at what it evaluates (0016). A NaN is
+    one too, though it compares equal to nothing (0123's `nonfinite`)."""
     for inp in inputs:
         for key, value in inp.items():
             for x in _flat(value):
-                if not is_binary32(x):
+                if not (is_binary32(x) or math.isnan(x)):
                     raise BinaryError(f"{spec.name} {stratum.name}: {key} = {x.hex()}")
 
 

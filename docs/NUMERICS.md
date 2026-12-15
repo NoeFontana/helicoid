@@ -607,6 +607,26 @@ $X(t) = X_0\,\mathrm{Exp}(t\,d)$ with $d = X_1 \ominus_R X_0$ and $\Delta = X_0^
   reads a quaternion's drift $\eta = \lVert\hat q\rVert^2 - 1$ as $2\sqrt3\lvert\eta\rvert/u$. And
   $\lambda$'s forward error on a floor of 1 ($\lambda_k \in [-1, 1]$), where a subject returns one
   ([`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)).
+- **Frames from an axis and a hint** (`so3_from_x_z`): the largest of the quaternion's direction
+  metric (`so3_from_matrix`'s, sign-free) times the reference $\sin\psi$, the map's conditioning
+  (weight 0 where the reference has no frame); the angle between $R(\hat q)e_x$ and $x$, **unweighted**:
+  $x$ is the exact axis, conditioned at 1 at every $\psi$, and a frame that is not orthonormal before
+  `SO3::from_matrix` tilts every axis of $R(\hat q)$ by its error, which the weighted angle hides
+  (the single projection reads $2.08\mathsf u$ on it at $\psi = 10^{-8}$, the clean frame's figure,
+  and $2.1\times10^8\mathsf u$ on the axis); the orthonormality of $R(\hat q)$ read on the quaternion,
+  $\lvert\lVert\hat q\rVert^2 - 1\rvert/\mathsf u$, since forming the matrix adds its own rounding
+  (about $20\mathsf u$); $\lvert\widehat{\sin\psi} - \sin\psi\rvert/\mathsf u$; and $1/\mathsf u$ where
+  `valid` is set on an exactly degenerate input or clear where the reference $\sin\psi > 4\mathsf u$.
+  The sine and the mask are scored where a subject returns them. A record with a non-finite input
+  expects a non-finite answer: every returned `q` and `sin` entry non-finite and `valid` clear, or
+  $1/\mathsf u$. For the Jacobians (`so3_from_x_z_jac`), each block's forward error in its own units,
+  weighted by $\sin^2\psi$: $\lVert\hat J - J\rVert_F\lVert v\rVert\sin^2\psi/\mathsf u$, $v$ the input
+  it differentiates by. That is the relative error $\lVert\Delta J\rVert/\lVert J\rVert$ ($\lVert J\rVert =
+  1/(\lVert v\rVert\sin\psi)$) over the problem's relative condition number $1/\sin\psi$; the
+  relative error alone reads the conditioning, $6.1\times10^3\mathsf u$ at $\psi = 10^{-4}$ on the
+  shipped blocks, where the weighted reading is $0.61$. Blocks of a record with no frame are zero,
+  scored absolutely; a non-finite input expects non-finite blocks
+  ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)).
 - **Triangular factorizations** (`rq3`): the largest of the rowwise backward error
   $\max_i\lVert m_i - (\hat U\hat R)_i\rVert/(\lVert m_i\rVert u)$ (a zero row reads 0 if reproduced exactly, else
   $1/u$); $\lVert\hat R^\top\hat R - I\rVert_F/u$; the forward errors $\lVert\hat R - R\rVert_F/(\kappa_Ru)$ and

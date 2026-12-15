@@ -7,6 +7,7 @@ from . import (
     charts,
     check,
     check_chordal,
+    check_frame,
     check_sim3,
     check_charts,
     check_gaussian,
@@ -23,6 +24,7 @@ from . import (
     cubic,
     eig,
     eig_sym,
+    frame,
     gaussian,
     geodesic,
     inv_act,
@@ -233,6 +235,17 @@ FUNCTIONS: dict[str, FunctionSpec] = {
             drawn_inputs,
             polar.nearest_rotation,
             check_linalg.nearest_rotation,
+        ),
+        # docs/decisions/0123 decision 6.
+        FunctionSpec(
+            "so3_from_x_z", frame.STRATA, drawn_inputs, frame.from_x_z, check_frame.so3_from_x_z
+        ),
+        FunctionSpec(
+            "so3_from_x_z_jac",
+            frame.STRATA,
+            drawn_inputs,
+            frame.from_x_z_jac,
+            check_frame.so3_from_x_z_jac,
         ),
         # docs/decisions/0122 decision 6.
         FunctionSpec(

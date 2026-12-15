@@ -227,13 +227,24 @@ pub(crate) fn draws(records: &[Record]) -> BTreeMap<u64, u64> {
     out
 }
 
+/// An input: a hex float, or `nan`, `inf`, `-inf` as `float.hex` spells them, which only a
+/// stratum of non-finite inputs holds (`0123`'s `nonfinite`).
+fn parse_input(s: &str) -> Result<f64, String> {
+    match s {
+        "nan" => Ok(f64::NAN),
+        "inf" => Ok(f64::INFINITY),
+        "-inf" => Ok(f64::NEG_INFINITY),
+        hex => parse_hex(hex),
+    }
+}
+
 /// Parses one line of a function file.
 pub(crate) fn parse_line(line: &str) -> Result<Record, String> {
     let l: Line = serde_json::from_str(line).map_err(|e| e.to_string())?;
     Ok(Record {
         id: l.id,
         stratum: l.stratum,
-        inputs: fields(l.input.0, parse_hex).map_err(|e| format!("in: {e}"))?,
+        inputs: fields(l.input.0, parse_input).map_err(|e| format!("in: {e}"))?,
         reference: fields(l.out.0, |s| s.parse::<Decimal>()).map_err(|e| format!("out: {e}"))?,
     })
 }

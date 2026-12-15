@@ -104,6 +104,8 @@ pub(super) fn required() -> Vec<String> {
     ids.push("rn_spline_gram".to_string());
     // `0122`'s, the weighted chordal mean, with its corpus file in the same step.
     ids.push("so3_chordal_mean".to_string());
+    // `0123`'s, a frame from an axis and a hint and its Jacobians, likewise.
+    ids.extend(["so3_from_x_z", "so3_from_x_z_jac"].map(String::from));
     ids
 }
 

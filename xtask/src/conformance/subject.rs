@@ -75,5 +75,7 @@ pub(crate) fn registry() -> Vec<Registered> {
     all.push(crate::seeded::spline::registered());
     // `0122`'s clean chordal mean, the twin's composition, likewise.
     all.push(crate::seeded::chordal::registered());
+    // `0123`'s clean frame, §23 written out, likewise.
+    all.push(crate::seeded::frame::registered());
     all
 }

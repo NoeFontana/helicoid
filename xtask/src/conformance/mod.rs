@@ -43,6 +43,7 @@ pub(crate) mod report;
 mod selftest;
 mod selftest_chordal;
 mod selftest_envelope;
+mod selftest_frame;
 mod selftest_gamma;
 mod selftest_linalg;
 mod selftest_s2;
@@ -672,6 +673,7 @@ mod tests {
                 "rn_spline_",
                 "se3_spline_",
                 "so3_chordal_mean",
+                "so3_from_x_z",
             ]
             .iter()
             .any(|p| id.starts_with(p))

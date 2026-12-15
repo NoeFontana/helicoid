@@ -233,7 +233,9 @@ fn a_binary64_run_scores_the_binary64_strata_only() -> Result<(), String> {
 /// most `3u`, so its bound is `2 sqrt(3)`; 2.01 is read at `svd:gap-1e-8/top`. `so3_chordal_mean`'s
 /// (`0122`) reads a rounded quaternion's `η = ‖q‖² − 1`, `|η| <= 2u`, as `2 sqrt(3) |η| / u`, so its
 /// bound is `4 sqrt(3)`; where its mean is not unique (`gap:0`, `det:neg`'s half turns) the reference
-/// stores no rotation, `q = 0`, whose rounding is no answer, so those two strata are not bounded.
+/// stores no rotation, `q = 0`, whose rounding is no answer, so those two strata are not bounded;
+/// nor are `so3_from_x_z`'s `exact:*` and `nonfinite` (`0123`: no frame, or a non-finite answer
+/// expected) and `so3_from_x_z_jac`'s `nonfinite`.
 #[test]
 fn a_perfectly_rounded_subject_is_finite_and_within_two_u_on_every_forward_id() -> Result<(), String>
 {
@@ -242,6 +244,13 @@ fn a_perfectly_rounded_subject_is_finite_and_within_two_u_on_every_forward_id() 
     for r in &rows {
         let no_rotation = matches!(r.stratum.trim_end_matches("@f32"), "gap:0" | "det:neg");
         if r.fn_id == "so3_chordal_mean" && no_rotation {
+            continue;
+        }
+        let degenerate = r.stratum.starts_with("exact:") || r.stratum.starts_with("nonfinite");
+        let expected_nonfinite = r.stratum.starts_with("nonfinite");
+        if (r.fn_id == "so3_from_x_z" && degenerate)
+            || (r.fn_id == "so3_from_x_z_jac" && expected_nonfinite)
+        {
             continue;
         }
         let bound = match r.fn_id.as_str() {

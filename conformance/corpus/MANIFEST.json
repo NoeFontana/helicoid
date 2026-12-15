@@ -619,6 +619,18 @@
       "records": 5236,
       "sha256": "41c00a84f034f0f3cb648c10adfd9769abc3a3ea035d88f6e9f9b81ebee8be1f"
     },
+    "so3_from_x_z.jsonl": {
+      "kind": "corpus",
+      "rechecked": 30,
+      "records": 360,
+      "sha256": "3fbf94aa91345ab2da98ce4d05fd195c6abc25b40d508e22f96f14ee74a878ac"
+    },
+    "so3_from_x_z_jac.jsonl": {
+      "kind": "corpus",
+      "rechecked": 30,
+      "records": 360,
+      "sha256": "9de47cd47f0209b586561ed30203f443a1c967f9eaf6b337249618e2c062c3af"
+    },
     "so3_gamma2.jsonl": {
       "kind": "corpus",
       "rechecked": 72,
@@ -722,7 +734,7 @@
       "sha256": "34aa34c2c883c0f06633d345c4b23d036bd14ccf93fe40d5e9e86556728c4048"
     }
   },
-  "generator": "sha256:b8a00d1e608b51531ff5f24f47b3be36d8bd196ee88d761c640396a0903f8acd",
+  "generator": "sha256:cdc5237065eab8b44a59ec15cfc21bf02cdc92a3180a781b49a73b376419856c",
   "mpmath": "1.4.1",
   "python": "3.12",
   "recheck": {
