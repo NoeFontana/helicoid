@@ -307,7 +307,7 @@ where
 }
 
 // Every method, the provided ones included, is the factors' method, so a factor that overrides a
-// provided method is what the product uses (no factor does yet) and each row of `NUMERICS.md`
+// provided method is what the product uses (`SEn3::inv_mul`, `0124`) and each row of `NUMERICS.md`
 // §2.3 is the factors' rows side by side.
 impl<S: Real, A: LieGroup<S>, B: LieGroup<S>> LieGroup<S> for Product<A, B> {
     type Tangent = (A::Tangent, B::Tangent);
@@ -425,6 +425,18 @@ impl<S: Real, A: LieGroup<S>, B: LieGroup<S>> LieGroup<S> for Product<A, B> {
         let (a, b) = (
             self.0.lminus_jacobians(&base.0),
             self.1.lminus_jacobians(&base.1),
+        );
+        (ProductJac(a.0, b.0), ProductJac(a.1, b.1))
+    }
+    #[inline]
+    fn inv_mul(&self, base: &Self) -> Self {
+        Self(self.0.inv_mul(&base.0), self.1.inv_mul(&base.1))
+    }
+    #[inline]
+    fn inv_mul_jacobians<Sd: Side>(&self, base: &Self) -> (Self::Jac, Self::Jac) {
+        let (a, b) = (
+            self.0.inv_mul_jacobians::<Sd>(&base.0),
+            self.1.inv_mul_jacobians::<Sd>(&base.1),
         );
         (ProductJac(a.0, b.0), ProductJac(a.1, b.1))
     }

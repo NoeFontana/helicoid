@@ -8,6 +8,16 @@ defined by the status tables in `docs/`; they win over this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`LieGroup::inv_mul` and `LieGroup::inv_mul_jacobians::<Sd>`**
+  ([`0124`](docs/decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)):
+  `base⁻¹ · self` and its two Jacobians, `NUMERICS.md` §2.3's new `X⁻¹Y` row — right
+  `(I, −Ad_{F⁻¹})`, left `(Ad_{base⁻¹}, −Ad_{base⁻¹})`, each adjoint of a computed group element.
+  Provided methods: `SEn3` and `Sim3` override `inv_mul` with their inherent body, to the bit, so a
+  generic caller now reaches the subtraction-first form; `Product` overrides both with its factors'.
+  An outside implementor gets the defaults. No existing body changes.
+
 ### Fixed
 
 - **`nearest_rotation` of a rank-one matrix of equal magnitudes is a rotation, not `NaN`.**
@@ -16,7 +26,6 @@ defined by the status tables in `docs/`; they win over this file.
   `nearest_rotation`'s polish divided by its determinant. A residual within 45° of `u₁` now counts
   as null, as one below the smallest normal does (`NUMERICS.md` §18). Every other output keeps its
   bits: no `svd3` or `nearest_rotation` corpus digest moves.
-
 ## [0.0.14] - 2026-12-04
 
 The spline jerk release. `helicoid-spline` evaluates the third derivative, `ω̈` (on Rⁿ `p⃛`), as a value in the same pass as the velocity and acceleration, with no jerk Jacobian (`0120`). **API break:** `Weights` and `Kinematics` each gain a public field. Every existing output keeps its bits, except one `NaN` that becomes `+0` (below).
