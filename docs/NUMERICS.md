@@ -546,6 +546,14 @@ $X(t) = X_0\,\mathrm{Exp}(t\,d)$ with $d = X_1 \ominus_R X_0$ and $\Delta = X_0^
   where the reference is not unique; the weight is exact, then rounded once),
   $\lVert\hat R^\top\hat R - I\rVert_F/u$, and $1/u$ where
   $\det\hat R \le 0$ ([`0102`](./decisions/0102-the-nearest-rotation-takes-newton-where-it-is-well-posed.md)).
+- **Chordal means** (`so3_chordal_mean`): the nearest-rotation metric above on $\hat R = R_h(\hat q)$
+  against the reference's $\bar R$, with $M = \sum_iw_iR(q_i)$ the exact sum of the stored samples:
+  the weight $(\sigma_2 + d\sigma_3)/(2\lVert M\rVert_F) = (\lambda_1 + \lambda_2)/(2\lVert\lambda\rVert_2)$
+  from the reference's $\lambda$ ($\lVert M\rVert_F = W\lVert\lambda\rVert_2$), 0 where the mean is not
+  unique, exact and rounded once; $R_h(q) = \lVert q\rVert^2R(q/\lVert q\rVert)$, so the orthogonality
+  reads a quaternion's drift $\eta = \lVert\hat q\rVert^2 - 1$ as $2\sqrt3\lvert\eta\rvert/u$. And
+  $\lambda$'s forward error on a floor of 1 ($\lambda_k \in [-1, 1]$), where a subject returns one
+  ([`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)).
 - **Triangular factorizations** (`rq3`): the largest of the rowwise backward error
   $\max_i\lVert m_i - (\hat U\hat R)_i\rVert/(\lVert m_i\rVert u)$ (a zero row reads 0 if reproduced exactly, else
   $1/u$); $\lVert\hat R^\top\hat R - I\rVert_F/u$; the forward errors $\lVert\hat R - R\rVert_F/(\kappa_Ru)$ and

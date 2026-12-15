@@ -128,7 +128,7 @@ oracle-sophus-rs:
 # `runners/nalgebra` (`subject_version` is the pinned `nalgebra`), audited with the runner's own
 # `deny.toml`, which cargo-deny finds beside the manifest: the root's bans `nalgebra`. It answers
 # `eig3`, `chol_*`, `chol_solve_*`, `solve_cubic`, `quat_renormalize`, `mat2_inverse_adj`, `svd3`,
-# `nearest_rotation` and `rq3` (`docs/decisions/0101`, `0102`, `0117`), in binary64 and, on their `@f32`
+# `nearest_rotation`, `rq3` and `so3_chordal_mean` (`docs/decisions/0101`, `0102`, `0117`, `0122`), in binary64 and, on their `@f32`
 # strata, in binary32 (`docs/decisions/0077`). Rows in conformance/results/nalgebra.csv and nalgebra--f32.csv.
 oracle-nalgebra:
     cargo fmt --manifest-path runners/nalgebra/Cargo.toml -- --check

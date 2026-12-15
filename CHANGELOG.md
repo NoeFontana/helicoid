@@ -17,6 +17,19 @@ defined by the status tables in `docs/`; they win over this file.
   as null, as one below the smallest normal does (`NUMERICS.md` §18). Every other output keeps its
   bits: no `svd3` or `nearest_rotation` corpus digest moves.
 
+### Instrument
+
+Not shipped in the crates.
+- **The corpus id `so3_chordal_mean`**
+  ([`0122`](docs/decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)): the weighted
+  chordal mean and the eigenvalues of its polar factor over `W`, against `mp.svd_r` of the exact
+  sum of the stored samples, over `spread:*`, `n:*`, `gap:1e-6`, `gap:0`, `det:neg`, `w:graded`
+  and `qsign` with `@f32` twins (336 records, 0.66 MB). `Rule::Chordal` is `0102`'s
+  nearest-rotation metric on `R(q̂)`, weighted from the reference's `λ`, and `λ`'s forward error.
+  nalgebra's `UnitQuaternion::mean_of` answers the equal-weight records, read back from the
+  component order its 0.35.0 returns. Two seeded defects, the conditioning without `d` and the
+  summed quaternions, caught on `det:neg` and `qsign` at both precisions.
+
 ## [0.0.14] - 2026-12-04
 
 The spline jerk release. `helicoid-spline` evaluates the third derivative, `ω̈` (on Rⁿ `p⃛`), as a value in the same pass as the velocity and acceleration, with no jerk Jacobian (`0120`). **API break:** `Weights` and `Kinematics` each gain a public field. Every existing output keeps its bits, except one `NaN` that becomes `+0` (below).

@@ -191,7 +191,8 @@ enum Shape {
 /// The inputs that are quaternions, whose negative is the same rotation (`0091`, draft). The
 /// generator writes each quaternion of a `Log` id and then its negative (`gen/so3.py`,
 /// `gen/sen3.py`); `quaternion_inputs_are_four_vectors` holds this list to the corpus. A spline's
-/// `q` stacks one quaternion per control (`0116`), each its own sign.
+/// `q` stacks one quaternion per control (`0116`), and `so3_chordal_mean`'s one per sample
+/// (`0122`), each its own sign.
 pub(crate) const QUATERNION_INPUTS: [&str; 3] = ["q", "q0", "q1"];
 
 /// Each record's draw (`0091`, draft): the smallest id among the records of its stratum whose
@@ -449,8 +450,8 @@ mod tests {
     }
 
     /// Every [`QUATERNION_INPUTS`] input of the committed corpus is quaternions, four components
-    /// each (one per control for a spline, `0116`), and the `Log` ids the generator twins name
-    /// theirs `q`.
+    /// each (one per control for a spline, `0116`; one per sample for `so3_chordal_mean`, `0122`),
+    /// and the `Log` ids the generator twins name theirs `q`.
     #[test]
     fn quaternion_inputs_are_four_vectors() -> Result<(), String> {
         let dir = crate::conformance::corpus_dir()?;
@@ -459,7 +460,7 @@ mod tests {
             for r in read(&dir, &e)? {
                 for (name, t) in &r.inputs {
                     if QUATERNION_INPUTS.contains(&name.as_str()) {
-                        let stack = e.fn_id.contains("_spline_");
+                        let stack = e.fn_id.contains("_spline_") || e.fn_id == "so3_chordal_mean";
                         let n = t.data.len();
                         assert!(n == 4 || (stack && n % 4 == 0), "{} {name}", e.fn_id);
                         seen.insert(e.fn_id.clone());
