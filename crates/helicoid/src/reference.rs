@@ -31,7 +31,10 @@ use crate::side::Side;
 use crate::so3::SO3Tangent;
 use crate::traits::{Jac, LieGroup, Tangent};
 use crate::{Chart, Quat, RnTangent, S2Chart, Sim3Jac, S2, SE3, SO3};
-use helicoid_linalg::{Mask, Mat3, Matrix, Point3, Precision, Real, StridedMut, Vec3, Vector};
+use helicoid_linalg::{
+    eig3_values, nearest_rotation, Mask, Mat3, Matrix, Point3, Precision, Real, StridedMut, Vec3,
+    Vector,
+};
 
 /// The terms added left to right from the first, `+0` when there are none.
 ///
@@ -84,6 +87,30 @@ pub const GAMMA_TERMS: usize = 40;
 /// `m!` for the `m` of [`gamma_apply`], exact in binary64 through `m = 18` and binary32 through 13.
 fn factorial(m: usize) -> f64 {
     (1..=m).fold(1.0, |f, k| f * k as f64)
+}
+
+/// The weighted chordal mean as the composition of public functions it is (`0122`, `NUMERICS.md`
+/// §14): `M = Σ wᵢ R(qᵢ)` by `Matrix` sums of [`SO3::to_matrix`]` · wᵢ` and `W = Σ wᵢ`, both in
+/// the samples' order; `R̄ = nearest_rotation(M)`; `λ = eig3_values(½(P + Pᵀ))`, `P = R̄ᵀM`, over
+/// `W` (`1` where `W ≤ 0`). [`so3::chordal_mean`](crate::so3::chordal_mean) is this to the bit at
+/// every `S` (`chordal_mean_matches_reference`). Not dense, so `API.md` R5 does not apply.
+///
+/// # Domain
+///
+/// [`so3::chordal_mean`](crate::so3::chordal_mean)'s, unchecked here.
+pub fn chordal_mean<S: Real>(samples: impl IntoIterator<Item = (SO3<S>, S)>) -> (SO3<S>, Vec3<S>) {
+    let zero = Matrix::from_cols([Vector([S::zero(); 3]); 3]);
+    let (m, w) = samples
+        .into_iter()
+        .fold((zero, S::zero()), |(m, w), (r, wi)| {
+            (m + r.to_matrix().scale(wi), w + wi)
+        });
+    let rbar = nearest_rotation(&m);
+    let p = rbar.transpose() * m;
+    let h = (p + p.transpose()).scale(S::lit(0.5));
+    let w = S::select(w.le(S::zero()), S::one(), w);
+    let lambda = eig3_values(&h);
+    (SO3::from_matrix(&rbar), Vector(lambda.0.map(|l| l / w)))
 }
 
 /// The group geodesic, the definition: `x0 ⊕_R ((x1 ⊖_R x0) · t)` (`NUMERICS.md` §10).

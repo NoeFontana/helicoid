@@ -613,6 +613,7 @@ $X(t) = X_0\,\mathrm{Exp}(t\,d)$ with $d = X_1 \ominus_R X_0$ and $\Delta = X_0^
 | `svd3` | every input; every finite matrix (§18's exact power-of-two scaling) | a non-finite entry: `NaN` singular values and $U = V = I$; a singular value beyond the largest finite number is infinite ([`0101`](./decisions/0101-svd3-is-one-sided-jacobi-on-eig3-s-rotation.md)) |
 | `nearest_rotation` | every input | a non-finite entry: a matrix of `NaN`; the zero matrix: $I$ ([`0102`](./decisions/0102-the-nearest-rotation-takes-newton-where-it-is-well-posed.md)) |
 | `rq3`, `lq3` | every input; the mask is the report; every finite matrix (§22's exact row scaling) | a non-finite entry: $(I, I)$ and a clear mask; an entry of the triangle beyond the largest finite number is infinite; the zero matrix: $(0, I)$ ([`0117`](./decisions/0117-rq-and-lq-are-gram-schmidt-twice-on-scaled-rows.md)) |
+| `so3::chordal_mean` | every $w_i$ finite and non-negative, `debug_assert!`ed per sample; no weight, or only zero weights, gives the identity and $\lambda = 0$ ([`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)) | a non-finite sample: a `NaN` rotation and `NaN` $\lambda$ |
 | `so3::gamma1`, `gamma2`, `gamma_apply_jacobians` | every finite $\varphi$ with $\theta^2$ finite: $\Gamma_m$ is entire (GG.2), no singular $\theta$; the overflow of $\theta^2$ is `Exp`'s (CO.15(c)) ([`0064`](./decisions/0064-the-integrated-exponentials-reuse-the-swept-switches.md)) | — |
 | `S2::from_vec_unchecked` | $\lvert\|v\|^2 - 1\rvert \le 2^{-40}$ (`f64`), $2^{-16}$ (`f32`); `debug_assert!`, NaN fails (`0063`) | garbage in, garbage out |
 | `S2::from_vec_normalized` | $\|v\|^2$ normal (`0027`) | NaN at $v = 0$; zero above the overflow |
@@ -687,6 +688,7 @@ row spells the composition and the proptest writes it inline
 | `Gaussian::to_left` / `to_right` | dense $\mathrm{Ad}\,\Sigma\,\mathrm{Ad}^\top$: `reference::sen3jac_sandwich` with $J = \mathrm{Ad}$, componentwise within $2\gamma_{2D}\lvert A\rvert\lvert\Sigma\rvert\lvert A\rvert^\top$ (`to_left_and_to_right_match_reference_*`, [`0065`](./decisions/0065-a-gaussian-names-its-side-and-is-stored-symmetric.md)) | 5 |
 | `gamma_apply_jacobians` | `Dual` through `reference::gamma_apply`: the first 40 terms of $\sum W^n v/(n+m)!$, left to right, for $\theta \le \pi$ and $m!$ exact at `S`; tolerance per $\theta$ band (`gamma_apply_jacobians_matches_reference_*`, [`0064`](./decisions/0064-the-integrated-exponentials-reuse-the-swept-switches.md), [`0066`](./decisions/0066-gamma-shares-its-coefficients-and-a-gaussian-factors-once.md)) | 5 |
 | `so3::exp_gamma_apply`, `exp_gamma_apply_jacobians` | the separate calls `SO3::exp`, `gamma1(φ) * v`, `gamma2(φ) * v` and `gamma_apply_jacobians::<1 \| 2>`, **to the bit** on every lane, `Dual` included (`exp_gamma_apply_matches_reference_*`; on the corpus, `exp_gamma_apply_is_the_separate_calls_on_the_corpus`, [`0119`](./decisions/0119-exp-and-gamma-share-one-evaluation.md)) | 5 |
+| `so3::chordal_mean` | `reference::chordal_mean`: the composition of public functions, $M$ and $W$ by `Matrix` sums of `to_matrix` times $w_i$ in the samples' order, `SO3::from_matrix(&nearest_rotation(&M))` and `eig3_values` of $\tfrac12(P + P^\top)$ over $W$, **to the bit** at `f64`, `f32`, `Dual<f64, 1>` and `Dual<f32, 1>` (`chordal_mean_matches_reference`, [`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)) | 6 |
 | `Sim3Jac::mul`, `inverse`, `apply`, `apply_transpose`, `sandwich` | dense product / Gauss–Jordan / $Jx$ / $J^\top x$ / $J\Sigma J^\top$: `reference::sim3jac_*` ([`0070`](./decisions/0070-sim3-a-structured-jacobian-and-a-series-on-delta.md)) | 5 |
 | `Sim3Jac::add`, `scale` | dense entrywise sum / $x\,k$: `reference::sim3jac_{add, scale}`, bit for bit on every stored entry, a structural zero compared as a zero (`sim3jac_add_matches_reference`, `sim3jac_scale_matches_reference`, [`0112`](./decisions/0112-a-jacobian-sums-by-name.md)) | 7 |
 | `Sim3::jr_inv`, `jl_inv` (block algebra) | dense Gauss–Jordan inverse of `jr`, `jl` | 5 |
@@ -940,6 +942,19 @@ is not unique.
   then the polish.
 - **`svd3`.** $R = UV^\top$ from §18, then the polish.
 - **Polish.** One Newton step, and a second where the first had $\lVert\Delta\rVert_F^2 > u$.
+
+`so3::chordal_mean`, the weighted chordal L2 mean of rotations
+([`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md), `docs/maths/svd3.md`
+PO.4), is this projection of their weighted sum:
+
+- $M = \sum_iw_iR(q_i)$ and $W = \sum_iw_i$, each entry accumulated in the iterator's order,
+  $M_{jk} \leftarrow M_{jk} + w_iR_{jk}$ (a multiply then an add, no `mul_add`, D16), from
+  `SO3::to_matrix`.
+- $\bar R$ = `SO3::from_matrix(&nearest_rotation(&M))`, both unchanged.
+- $P = \bar R^\top M$ from the matrix `from_matrix` read, $H = \tfrac12(P + P^\top)$ formed on one
+  triangle, so symmetric exactly; $\lambda$ = `eig3_values(&H)` divided by $W$ entry by entry, $W$
+  replaced by $1$ where $W \le 0$. In exact arithmetic $\lambda = (d\sigma_3, \sigma_2, \sigma_1)/W$,
+  and $0 \le \lambda_1 + \lambda_2 \le 2$ is the projection's conditioning without its units.
 
 ## 20. The symmetric N×N eigendecomposition
 

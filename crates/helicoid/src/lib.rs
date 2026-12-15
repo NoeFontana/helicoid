@@ -87,6 +87,8 @@ extern crate std;
 #[cfg(test)]
 mod chart_tests;
 #[cfg(test)]
+mod chordal_tests;
+#[cfg(test)]
 mod dualmat_tests;
 #[cfg(test)]
 mod exp_gamma_tests;

@@ -108,8 +108,12 @@ modes above are numerical choices with plausible wrong outputs, so the operation
      `reference::chordal_mean`.
    - **Laws** (`laws.rs`, within the measured bound): equivariance, the mean of $\{QR_iQ'\}$ is
      $Q\bar RQ'$ and $\lambda$ is unchanged; idempotence, $n$ copies of one rotation return it with
-     $\lambda = (1, 1, 1)$; invariance of $\bar R$ and $\lambda$ under a common positive scaling of
-     the weights, bit for bit for powers of two.
+     $\lambda = (1, 1, 1)$; invariance of $\bar R$ and $\lambda$ under a common scaling of the weights
+     by a power of two, within the measured bound, not bit for bit: every sum and Newton step scales
+     exactly, but `nearest_rotation`'s exit test, $\lVert X_{k+1} - X_k\rVert_F^2 \le 48u^2$, is
+     absolute, so where $M$ or $2^kM$ is within it of a rotation (one sample, or a tight cluster at
+     $W \approx 1$) the two stop a step apart. Measured over $10^6$ cases: 0.67% (`f64`) and 0.88%
+     (`f32`) not bit for bit, at most $3.46u$ and $4.02u$.
    - **Bench row** `so3/chordal_mean_64` at both precisions, in `baseline/bench` with the release.
 
 ## Rationale

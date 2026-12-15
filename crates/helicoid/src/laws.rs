@@ -859,6 +859,54 @@ pub(crate) fn cov<S: Sample, const D: usize>(
     }))
 }
 
+/// `so3::chordal_mean`'s equivariance (`0122` decision 6): the mean of `{Q Rᵢ Q'}` is `Q R̄ Q'`
+/// and `λ` is unchanged. The worst of `gerr` between the two means and `e` between the two `λ`.
+pub(crate) fn chordal_equivariance<S: Real>(
+    samples: &[(crate::SO3<S>, S)],
+    q: crate::SO3<S>,
+    q2: crate::SO3<S>,
+) -> f64 {
+    let (r, l) = crate::so3::chordal_mean(samples.iter().copied());
+    let moved = samples.iter().map(|&(x, w)| (q * x * q2, w));
+    let (rm, lm) = crate::so3::chordal_mean(moved);
+    worst(
+        gerr::<S, crate::SO3<S>, 3>(&rm, &(q * r * q2)),
+        e::<S>(&lm.0.map(S::value_f64), &l.0.map(S::value_f64)),
+    )
+}
+
+/// `so3::chordal_mean`'s idempotence (`0122` decision 6): `n` copies of `r`, of one weight `w > 0`,
+/// return `r` with `λ = (1, 1, 1)`. The worst of `gerr` and `e`.
+pub(crate) fn chordal_idempotence<S: Real>(r: crate::SO3<S>, w: S, n: usize) -> f64 {
+    let (m, l) = crate::so3::chordal_mean(core::iter::repeat_n((r, w), n));
+    worst(
+        gerr::<S, crate::SO3<S>, 3>(&m, &r),
+        e::<S>(&l.0.map(S::value_f64), &[1.0; 3]),
+    )
+}
+
+/// `so3::chordal_mean`'s invariance under a common scaling of the weights by `2^k` (`0122`
+/// decision 6): `0` where `R̄` and `λ` are the same bits, else the worst of `gerr` and `e`. Every
+/// sum scales exactly while it stays normal, and so does `nearest_rotation`'s Newton step; its exit
+/// test, `‖X_{k+1} − X_k‖²_F ≤ 48u²`, does not, so where `M` or `2^k M` is within it of a rotation
+/// (one sample, or a tight cluster at `W ≈ 1`) the two stop a step apart.
+pub(crate) fn chordal_weight_scaling<S: Real>(samples: &[(crate::SO3<S>, S)], k: i32) -> f64 {
+    let bits = |(r, l): &(crate::SO3<S>, helicoid_linalg::Vec3<S>)| {
+        let q = r.quat();
+        [q.w, q.x, q.y, q.z, l.0[0], l.0[1], l.0[2]].map(|x| x.value_f64().to_bits())
+    };
+    let f = S::lit(2_f64.powi(k));
+    let a = crate::so3::chordal_mean(samples.iter().copied());
+    let b = crate::so3::chordal_mean(samples.iter().map(|&(r, w)| (r, w * f)));
+    if bits(&a) == bits(&b) {
+        return 0.0;
+    }
+    worst(
+        gerr::<S, crate::SO3<S>, 3>(&b.0, &a.0),
+        e::<S>(&b.1 .0.map(S::value_f64), &a.1 .0.map(S::value_f64)),
+    )
+}
+
 /// Tangent samples with entries `m 2^e`, `|m| < 1`, `-6 <= e <= 0`.
 pub(crate) fn sample<const D: usize>() -> impl Strategy<Value = [f64; D]> {
     let entry = (-1.0_f64..1.0, -6_i32..=0).prop_map(|(m, e)| m * 2_f64.powi(e));

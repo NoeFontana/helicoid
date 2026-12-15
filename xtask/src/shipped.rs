@@ -860,6 +860,7 @@ impl Subject for Helicoid {
             || GaussianId::of_fn(fn_id).is_some()
             || InvActId::of_fn(fn_id).is_some()
             || SplineId::of_fn(fn_id).is_some()
+            || fn_id == chordal::ID
     }
 
     fn eval(&self, fn_id: &str, record: &Record, precision: Precision) -> Output {
@@ -915,6 +916,12 @@ where
         return match precision {
             Precision::F64 => id.answer::<D>(record),
             Precision::F32 => id.answer::<F>(record),
+        };
+    }
+    if fn_id == chordal::ID {
+        return match precision {
+            Precision::F64 => chordal::answer::<D>(record),
+            Precision::F32 => chordal::answer::<F>(record),
         };
     }
     if let Some(id) = So3::of_fn(fn_id) {

@@ -8,6 +8,19 @@ defined by the status tables in `docs/`; they win over this file.
 
 ## [Unreleased]
 
+### Added
+
+- **`so3::chordal_mean`**
+  ([`0122`](docs/decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)): the weighted
+  chordal L2 mean of `(SO3, weight)` samples from any iterator, summed in its order, and `λ`, the
+  eigenvalues of the symmetric polar factor of `M/W` ascending: `λ₁ + λ₂ ∈ [0, 2]` is the
+  projection's conditioning with `det M`'s sign, `0` where the mean is not unique (three half
+  turns read `(−1, 1, 1)/3`). The composition of `SO3::to_matrix`, `nearest_rotation`,
+  `SO3::from_matrix` and `eig3_values`, which is its twin `reference::chordal_mean` to the bit at
+  every scalar. No threshold, no allocation; a dispersion is a second pass, never `λ`. On the
+  corpus id it reads at most 6.83 `u` (`f64`) and 8.06 (`f32`) where nalgebra's `mean_of` reads
+  14.3 and 12.3. Bench rows `so3/chordal_mean_64`.
+
 ### Fixed
 
 - **`nearest_rotation` of a rank-one matrix of equal magnitudes is a rotation, not `NaN`.**
