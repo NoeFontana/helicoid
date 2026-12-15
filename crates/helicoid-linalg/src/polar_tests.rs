@@ -476,3 +476,41 @@ fn measure_nearest_rotation() {
         std::println!("{name:22} {a0:7.3} {a1:6.3} {a2:6.3} | {b0:7.3} {b1:6.3} {b2:6.3}");
     }
 }
+
+/// The matrix of ones up to the signs of its rows and columns, every pattern at three scales: a
+/// rotation, `det R > 0`, where the `svd3` arm once returned a matrix of NaN (`U` with a zero
+/// column, then the polish's division by its determinant).
+#[test]
+fn a_rank_one_matrix_of_equal_magnitudes_gives_a_rotation() {
+    fn at<S: Lane>() {
+        for signs in 0..64 {
+            for scale in [1.0, 3.0, 2f64.powi(-20)] {
+                let a = round::<S>(&crate::svd3_tests::signed_ones(signs, scale));
+                let r = run::<S>(&a);
+                let f = frame_of(&r) / unit::<S>();
+                assert!(
+                    f <= FRAME,
+                    "signs {signs:06b}, scale {scale}: frame {f}, {r:?}"
+                );
+            }
+        }
+    }
+    at::<f64>();
+    at::<f32>();
+}
+
+proptest! {
+    #![proptest_config(cfg())]
+
+    /// Any rank-one `x yᵀ` gives a rotation: `frame_of` reads `|det R − 1|`, so `det R > 0`.
+    #[test]
+    fn any_rank_one_matrix_gives_a_rotation(
+        x in prop::array::uniform3(entry()),
+        y in prop::array::uniform3(entry()),
+    ) {
+        prop_assume!(x.iter().chain(&y).all(|v| v.is_finite()));
+        let a: M = array::from_fn(|i| array::from_fn(|j| x[i] * y[j]));
+        any_at::<f64>(&a)?;
+        any_at::<f32>(&a)?;
+    }
+}
