@@ -24,8 +24,11 @@ defined by the status tables in `docs/`; they win over this file.
   ([`0123`](docs/decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)): the
   rotation `R = [x̂ ŷ ẑ]` of a frame whose `x` axis is along `x` exactly and whose `z` axis is the
   hint `z` made orthogonal to it, with `sin ψ`, the angle between them, as its conditioning and a
-  mask. Three cross products keep the frame orthonormal at every `ψ` (measured at most 8.49 `u`
-  from `ψ = 1e-12` at `f64`, 8.81 `u` at `f32`), and division by each input's largest entry reaches every finite scale. The mask is
+  mask. Three cross products keep the frame orthonormal at every `ψ` (measured at most 9.67 `u`
+  from `ψ = 1e-12` at `f64`, 8.69 `u` at `f32`), and division by each input's largest entry reaches every finite scale.
+  The quaternion is Shepperd's column of the frame in two-word arithmetic, normalized and rounded
+  once: unit to 2 `u` (measured 1.58), `R e_x` within 2.62 `u` of `x`. `sin ψ` is
+  `‖c‖/hypot(‖c‖, z'·x')`, within about 2 `u`, exactly 1 at `ψ = π/2` and never above it. The mask is
   clear on every exactly parallel input (and otherwise only within (2 + √2) `u` of one); a zero axis gives the identity, a hint parallel to the axis
   keeps the axis, and a non-finite input gives `NaN`. No tolerance is applied: the caller compares
   `sin ψ` with its own bound.
@@ -84,7 +87,7 @@ Not shipped in the crates.
   `Rule::Frame` weighs the quaternion's direction by the reference `sin ψ` and adds the exact axis
   `R(q̂) e_x`, unweighted, and the quaternion's norm; `Rule::FrameJac` weighs each block by
   `sin²ψ` in its units. nalgebra's `Rotation3::face_towards`, relabelled, answers the value: it
-  loses `1/sin ψ` (6.3·10¹⁰ `u` at `ψ = 1e-12`) where helicoid reads at most 3.00. Three seeded
+  loses `1/sin ψ` (6.3·10¹⁰ `u` at `ψ = 1e-12`) where helicoid reads at most 1.94. Three seeded
   defects, the left-handed frame, the single projection and `c = z × x̂`, caught at both
   precisions.
 

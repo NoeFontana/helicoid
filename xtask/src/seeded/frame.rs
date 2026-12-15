@@ -3,16 +3,16 @@
 //! defects. Only the set mask's arm is written out: where the mask is clear the answer is the
 //! shipped `SO3::from_x_axis_z_hint`'s, the degenerate arm no defect reaches.
 //!
-//! - **`ŷ = x̂ × ẑ`**, a left-handed frame, which `SO3::from_matrix` turns into some rotation:
+//! - **`ŷ = x̂ × ẑ`**, a left-handed frame, which the frame's quaternion turns into some rotation:
 //!   caught by the forward error at every `psi:*` and `scale:*` stratum.
 //! - **The single projection**, `ẑ` the normalized `z' − (z'·x̂)x̂` and `ŷ = ẑ × x̂`, the definition
-//!   evaluated as written: orthonormal only to `u / sin ψ`, which `SO3::from_matrix` spreads over
-//!   every axis, caught at `psi:1e-8` (`psi:1e-6@f32`) by the exact axis `R e_x`.
+//!   evaluated as written: orthonormal only to `u / sin ψ`, which the frame's quaternion spreads
+//!   over every axis, caught at `psi:1e-8` (`psi:1e-6@f32`) by the exact axis `R e_x`.
 //! - **`c = z × x̂`** in place of `z' × x'`: `x̂` is rounded, so `c` is not zero on an exactly
 //!   parallel pair and the mask is set there, caught at `exact:parallel` by the mask.
 
-use helicoid::SO3;
-use helicoid_linalg::{Mat3, Precision, Real, Vec3, Vector};
+use helicoid::{Quat, SO3};
+use helicoid_linalg::{Precision, Real, Vec3, Vector};
 
 use crate::conformance::corpus::Record;
 use crate::conformance::subject::{Output, Registered, Subject};
@@ -63,6 +63,94 @@ fn over<S: Real>(v: Vec3<S>, d: S) -> Vec3<S> {
     Vector(v.0.map(|e| e / d))
 }
 
+/// Veltkamp's halves, `a = h + l` exactly, each half at most half the significand.
+fn halves<S: Real>(a: S) -> (S, S) {
+    let split = match S::PRECISION {
+        Precision::F64 => S::lit(134_217_729.0),
+        Precision::F32 => S::lit(4_097.0),
+    };
+    let c = split * a;
+    let h = c - (c - a);
+    (h, a - h)
+}
+
+/// `a b − p` exactly, for `p` the rounded `a b` (Dekker).
+fn product_error<S: Real>((ah, al): (S, S), (bh, bl): (S, S), p: S) -> S {
+    (((ah * bh - p) + ah * bl) + al * bh) + al * bl
+}
+
+/// `a + b − s` exactly, for `s` the rounded `a + b` (Knuth).
+fn sum_error<S: Real>(a: S, b: S, s: S) -> S {
+    let bb = s - a;
+    (a - (s - bb)) + (b - bb)
+}
+
+fn two_sum<S: Real>(a: S, b: S) -> (S, S) {
+    let s = a + b;
+    (s, sum_error(a, b, s))
+}
+
+/// §23's quaternion of the frame `[x̂ ŷ ẑ]`: Shepperd's column at `SO3::from_matrix`'s pivot in two
+/// words, times `y = 1/(2√c_j)` with each product's error, and one Newton step on its norm.
+fn frame_quat<S: Real<Mask = bool>>([xh, yh, zh]: [Vec3<S>; 3]) -> Quat<S> {
+    let one = S::one();
+    let ([m00, m10, m20], [m01, m11, m21], [m02, m12, m22]) = (xh.0, yh.0, zh.0);
+    let trace = (m00 + m11) + m22;
+    let c = [
+        one + trace,
+        (one + m00 - m11) - m22,
+        (one + m11 - m00) - m22,
+        (one + m22 - m00) - m11,
+    ];
+    let (best01, best23) = (c[1].lt(c[0]), c[3].lt(c[2]));
+    let first = S::select(best23, c[2], c[3]).lt(S::select(best01, c[0], c[1]));
+    let j = match (first, best01, best23) {
+        (true, true, _) => 0,
+        (true, false, _) => 1,
+        (false, _, true) => 2,
+        (false, _, false) => 3,
+    };
+    let (t, o) = match j {
+        0 => ([m00, m11, m22], [m21, -m12, m02, -m20, m10, -m01]),
+        1 => ([m00, -m11, -m22], [m21, -m12, m01, m10, m02, m20]),
+        2 => ([-m00, m11, -m22], [m02, -m20, m01, m10, m12, m21]),
+        _ => ([-m00, -m11, m22], [m10, -m01, m02, m20, m12, m21]),
+    };
+    let (s0, e0) = two_sum(t[0], t[1]);
+    let (s1, e1) = two_sum(s0, t[2]);
+    let (p, e2) = two_sum(one, s1);
+    let col = [
+        (p, (e0 + e1) + e2),
+        two_sum(o[0], o[1]),
+        two_sum(o[2], o[3]),
+        two_sum(o[4], o[5]),
+    ];
+    let y = S::lit(0.5) / c[j].sqrt();
+    let ys = halves(y);
+    let vt = col.map(|(h, l)| {
+        let v = h * y;
+        (v, product_error(halves(h), ys, v) + l * y)
+    });
+    let sq = vt.map(|(v, _)| v * v);
+    let (n01, n012) = (sq[0] + sq[1], (sq[0] + sq[1]) + sq[2]);
+    let n2 = n012 + sq[3];
+    let sq_lo = vt.map(|(v, _)| {
+        let (vh, vl) = halves(v);
+        ((vh * vh - v * v) + (vh + vh) * vl) + vl * vl
+    });
+    let n2_lo = ((sum_error(sq[0], sq[1], n01) + sum_error(n01, sq[2], n012))
+        + sum_error(n012, sq[3], n2))
+        + ((sq_lo[0] + sq_lo[1]) + (sq_lo[2] + sq_lo[3]))
+        + S::lit(2.0)
+            * ((vt[0].0 * vt[0].1 + vt[1].0 * vt[1].1) + (vt[2].0 * vt[2].1 + vt[3].0 * vt[3].1));
+    let half_e = S::lit(0.5) * ((one - n2) - n2_lo);
+    let mut q = vt.map(|(v, t)| v + (t + v * half_e));
+    // The pivot's entry comes first in `col`; it belongs at `j`.
+    q[..=j].rotate_left(1);
+    let [w, x, y, z] = q;
+    Quat { w, x, y, z }
+}
+
 /// `(R, sin ψ, valid)` of §23 with `planted` in it.
 pub(crate) fn evaluate<S: Real<Mask = bool>>(
     x: Vec3<S>,
@@ -90,7 +178,6 @@ pub(crate) fn evaluate<S: Real<Mask = bool>>(
     let xh = over(xs, nx);
     let cs = over(c, mc);
     let nc = cs.norm();
-    let y0 = over(cs, nc);
     let (yh, zh) = match planted {
         Some(Planted::SingleProjection) => {
             let v = zs - xh.scale(zs.dot(xh));
@@ -98,19 +185,26 @@ pub(crate) fn evaluate<S: Real<Mask = bool>>(
             (zh.cross(xh), zh)
         }
         Some(Planted::LeftHanded) => {
-            let w = xh.cross(y0);
+            let w = xh.cross(cs);
             let zh = over(w, w.norm());
             (xh.cross(zh), zh)
         }
         _ => {
-            let w = xh.cross(y0);
+            let w = xh.cross(cs);
             let zh = over(w, w.norm());
             (zh.cross(xh), zh)
         }
     };
     let mcn = mc * nc;
-    let sin = mcn / (zs.norm() * nx);
-    (SO3::from_matrix(&Mat3::from_cols([xh, yh, zh])), sin, valid)
+    let a = zs.dot(xs).abs();
+    let le = a.le(mcn);
+    let r = S::select(le, a, mcn) / S::select(le, mcn, a);
+    let sin = S::select(le, one, r) / (one + r * r).sqrt();
+    (
+        SO3::from_quat_unchecked(frame_quat([xh, yh, zh])),
+        sin,
+        valid,
+    )
 }
 
 fn answer<S: Real<Mask = bool> + Into<f64>>(record: &Record, planted: Option<Planted>) -> Output {

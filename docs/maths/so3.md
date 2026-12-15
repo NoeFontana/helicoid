@@ -29,7 +29,7 @@ not the tangent dimension of the index.
 | SO.10 | $\partial(Rp)/\partial R$ (both sides), $\partial/\partial p$; the SE(3) rows | §2.4 | `act_jacobians` |
 | SO.11–SO.13 | $4qq^\top = K(R) + I$; Shepperd's four extractions, pivot rule, error bound $\tfrac74\varepsilon$, the output sign; non-orthogonal input; nearest rotation | §3.4 | `SO3::from_matrix` |
 | SO.14–SO.15 | Newton step: $\lVert q'\rVert^2 - 1 = -\tfrac34\eta^2 + \tfrac14\eta^3$ exactly; the $2^{-40}$, $2^{-16}$ bounds | §3.6 | `renormalize`, `Quat::from_wxyz_unchecked` |
-| SO.16–SO.17 | a frame from an exact axis and a hint: the mask exact on parallel inputs and clear only below $\sin\psi \le (2 + \sqrt2)\mathsf u$; orthonormal at every $\psi$ by three cross products; the Jacobians, rank one in the hint; conditioning $1/\sin\psi$ | §23 (`0123`) | `SO3::from_x_axis_z_hint`, `from_x_axis_z_hint_jacobians` |
+| SO.16–SO.17 | a frame from an exact axis and a hint: the mask exact on parallel inputs and clear only below $\sin\psi \le (2 + \sqrt2)\mathsf u$; orthonormal at every $\psi$ by three cross products; its quaternion unit to $2\mathsf u$ by Shepperd's column in two words; the sine by $\mu/\operatorname{hypot}(\mu, d)$; the Jacobians, rank one in the hint; conditioning $1/\sin\psi$ | §23 (`0123`) | `SO3::from_x_axis_z_hint`, `from_x_axis_z_hint_jacobians` |
 
 ## 1. Quaternions and $R(q)$
 
@@ -600,8 +600,17 @@ with unit roundoff $\mathsf u$, no product $z'_ix'_j$ below the normal range:
 (a) if $z$ is exactly parallel to $x$ ($z = kx$ for a real $k$, or $z = 0$), then $c = 0$ exactly;
 (b) if $x \ne 0$, $z \ne 0$ and $c = 0$, then $\sin\psi \le (2 + \sqrt2)\,\mathsf u + O(\mathsf u^2)$;
 (c) $R$ is a rotation, $\hat y = \hat z\times\hat x$ (right-handed: $\hat x\times\hat y = \hat z$), and the
-computed $[\hat x\ \hat y\ \hat z]$ of `0123` decision 2 is orthonormal to a few $\mathsf u$ at every
-$\psi$ for which the mask is set (measured, not proved).
+computed $F = [\hat x\ \hat y\ \hat z]$ of `0123` decision 2 is orthonormal to a few $\mathsf u$ at every
+$\psi$ for which the mask is set (measured, not proved);
+(d) the quaternion of `NUMERICS.md` §23 is $q_i = \mathrm{fl}(q^*_i + \rho_i)$ with $q^* = k/\lVert k\rVert$
+the exact unit Shepperd column of the computed $F$ and $\lvert\rho_i\rvert = O(\mathsf u^2)$, so
+$\lvert\lVert q\rVert^2 - 1\rvert \le 2\mathsf u + O(\mathsf u^2)$, whatever $F$'s own rounding;
+(e) the computed $\sin\psi = \mu/\operatorname{hypot}(\mu, d)$ never exceeds 1, is exactly 1 where
+$\mathrm{fl}(r^2)$ vanishes against 1 (there $1 - \sin\psi \le \mathsf u/2 + O(\mathsf u^{3/2})$), and to first order
+$$
+\lvert\widehat{\sin\psi} - \sin\psi\rvert \le \Big(2\lvert\cos\psi\rvert + (\sqrt2 + 5.5\sin\psi)\cos^2\psi
++ 3\sin\psi\lvert\cos\psi\rvert + (2.75 + \cos^2\psi)\sin\psi\Big)\mathsf u.
+$$
 
 *Proof.* (a) $\mathrm m(z) = \lvert k\rvert\,\mathrm m(x)$, so $z_i/\mathrm m(z)$ and $\operatorname{sign}(k)\,x_i/\mathrm m(x)$
 are one real number and round alike (rounding to nearest is odd): $z' = \pm x'$. Each component of
@@ -613,9 +622,31 @@ two rounded products means $\mathrm{fl}(a_k) = \mathrm{fl}(b_k)$, so $\lvert a_k
 Each of $x'$, $z'$ is its input's direction to within an angle of sine $\mathsf u$ (componentwise
 relative error $\mathsf u$). (c) $\hat x\times\hat y = \hat z$ for $\hat y = \hat z\times\hat x$ and orthonormal
 $\hat x \perp \hat z$; the computed $c$ is orthogonal to $x'$ only to $\mathsf u\lVert z'\rVert\lVert x'\rVert$,
-which is $\mathsf u/\sin\psi$ of its length, so $\hat y_0$ is not orthogonal to $\hat x$ at small $\psi$;
-$w = \hat x\times\hat y_0$ and $\hat y = \hat z\times\hat x$ cross factors orthogonal to within that angle,
-whose products are orthogonal to their factors to a few $\mathsf u$ of their own length. $\square$
+which is $\mathsf u/\sin\psi$ of its length, so $c'$ is not orthogonal to $\hat x$ at small $\psi$;
+$w = \hat x\times c'$ and $\hat y = \hat z\times\hat x$ cross factors orthogonal to within that angle,
+whose products are orthogonal to their factors to a few $\mathsf u$ of their own length. (d) The
+column's entries are sums of at most four of $F$'s entries and $1$, so two-sums give $k = h + l$
+exactly; $\lvert k_i\rvert \le 4$, so Dekker's halves make $h_iy - v_i$ exact, and $t_i$ errs by
+$\mathsf u\lvert l_iy\rvert = O(\mathsf u^2)$: $v + t = ky$ to $O(\mathsf u^2)$. $y = \tfrac12/\sqrt{c_j}$ is
+$1/\lVert k\rVert$ to a few $\mathsf u$ ($\lVert k\rVert^2 = 4c_j$ for an orthonormal $F$), so
+$\epsilon = 1 - \lVert ky\rVert^2 = O(\mathsf u)$, and $e$ is it to $O(\mathsf u^2)$ ($v_i^2$ and the
+sums' errors exact, $\sum t_i^2 = O(\mathsf u^2)$). $(1 - \epsilon)^{-1/2} = 1 + \epsilon/2 + O(\epsilon^2)$, so
+$v_i + t_i + v_ie/2 = q^*_i + O(\mathsf u^2)$, and the correction $t_i + v_ie/2 = O(\mathsf u)$ is itself
+formed to $O(\mathsf u^2)$: one rounding remains, $q_i = q^*_i(1 + \delta_i) + O(\mathsf u^2)$ with
+$\lvert\delta_i\rvert \le \mathsf u$, and $\lVert q\rVert^2 - 1 = 2\sum q_i^{*2}\delta_i + O(\mathsf u^2)$. (e) With
+$\mu > 0$ and $r = \min/\max \le 1$: $1/\sqrt{1 + r^2} \le 1$ since $\mathrm{fl}(1 + r^2) \ge 1$, and
+$r/\sqrt{1 + r^2} \le 1/\sqrt2$ to rounding. Where $\mathrm{fl}(1 + r^2) = 1$ the answer is
+$\mathrm{fl}(1/\mathrm{fl}(\sqrt1)) = 1$, and the true $\lvert\cot\psi\rvert \le \sqrt{\mathsf u} + 3\mathsf u$ by the
+bound on $d$ below. The bound is first order in each rounding: $x'$, $z'$ are their inputs'
+directions to an angle $\mathsf u$ each, which moves $\sin\psi$ by $2\mathsf u\lvert\cos\psi\rvert$; with
+$P = \lVert z'\rVert\lVert x'\rVert$, $\lVert\Delta c\rVert \le \sqrt2\,\mathsf uP + \mathsf u\lVert c\rVert$ (the proof of (b))
+and $c'$, $n_c$ and the product add $4.5\mathsf u$ relative, so $\mu$ errs by $(\sqrt2 + 5.5\sin\psi)\mathsf uP$,
+and $\lvert\Delta d\rvert \le 3\mathsf uP$. $\partial\log\sin\psi/\partial\log\mu = -\partial\log\sin\psi/\partial\log\lvert d\rvert
+= \cos^2\psi$, which turns these into the second and third terms ($\mu = P\sin\psi$,
+$\lvert d\rvert = P\lvert\cos\psi\rvert$). The quotient $r$ enters with weight $\cos^2\psi$, $r^2$ with
+$\tfrac12\min(\sin^2\psi, \cos^2\psi) \le \tfrac14$, $1 + r^2$ with $\tfrac12$, the root and the final quotient
+with 1: the last term. The quotient sine $\mu/(\lVert z'\rVert n_x)$ carries the norms' errors with
+weight 1 at every $\psi$. $\square$
 
 **Proposition SO.17 (the Jacobians and the conditioning).** For $x \ne 0$, $0 < \psi < \pi$ and the
 right perturbation $R \leftarrow R\,\mathrm{Exp}(\delta)$, $\delta$ in the frame's own axes:
@@ -655,5 +686,22 @@ $z$ = $kx$ with each component moved one ulp with probability 0.3: 20,221 had $c
 exact $\sin\psi$ among them $0.86\mathsf u$. (c) 264,056 near-parallel pairs with $c \ne 0$ (each
 component of $kx$ moved one ulp up or down with probability 0.5): at most $8.69\mathsf u$ off
 orthonormal. Scales $10^{\pm150}$ on either input, both at $10^{150}$, and $(10^{-300}, 10^{300})$:
-at most $8.78\mathsf u$, every output finite. Scripts not committed. **Permanent:** planned, corpus
-ids `so3_from_x_z` and `so3_from_x_z_jac` and `from_x_axis_z_hint_jacobians_match_dual` (`0123`).
+at most $8.78\mathsf u$, every output finite. Those figures are the frame with
+$\hat y_0 = c'/n_c$ before $w$; `0123`'s amendment crosses $c'$ directly, and the same harness
+(2 000 draws per $\psi$) reads it at most $9.67\mathsf u$ off orthonormal at binary64 and
+$8.69\mathsf u$ at binary32, $\hat y$'s and $\hat z$'s forward error times $\sin\psi$ at most $3.38$
+and $2.15\mathsf u$ at $\psi = \pi/2$ against $3.85$ and $2.12$ with $\hat y_0$. (d) and (e), binary64
+against 60 digits on the stored inputs, 2 000 draws per stratum drawn as the generator draws them,
+and a binary64 transcription equal to the kernel bit for bit on 20 000 pairs: $\lvert\lVert q\rVert^2 - 1\rvert$
+at most $1.58\mathsf u$ (`SO3::from_matrix` of the same frame $3.21$), $R(q)e_x$ within $2.62\mathsf u$
+of $x$ ($3.81$), from $\psi = 10^{-8}$ to $\pi - 10^{-4}$ and at $10^{\pm150}$; the sine's largest
+error per $\psi$ against (e)'s bound, in $\mathsf u$: $0.74$ ($3.41$) at $10^{-8}$, $0.77$ ($4.61$) at
+$0.1$, $1.91$ ($7.82$) at $0.5$, $2.04$ ($8.06$) at $0.7$, $1.62$ ($7.86$) at $\pi/4$, $2.05$ ($6.77$)
+at $1$, $0.33$ ($4.51$) at $1.3$, $0$ at $\pi/2$, $1.10$ ($5.74$) at $2$, $1.51$ ($7.86$) at $3\pi/4$,
+$1.06$ at $\pi - 10^{-8}$, where the quotient sine read up to $4.86$ (at $1.3$) and $4.00$ at
+$\pi/2$; binary32 (each operation rounded from binary64) at most $1.75\mathsf u$. The exact sine of
+the scaled pair, rounded once, reads $0.82\mathsf u$; with $\mu$ and $d$ correctly rounded and the
+hypotenuse in two words, $1.12\mathsf u$: the floor of a sine from $x'$ and $z'$. Scripts not
+committed. **Permanent:** planned, corpus
+ids `so3_from_x_z` and `so3_from_x_z_jac` and `from_x_axis_z_hint_jacobians_match_dual` (`0123`);
+`the_kernel_is_the_scratch_transcription_to_the_bit` holds the transcription's bits.
