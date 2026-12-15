@@ -5,8 +5,8 @@ use crate::laws::{
     frame_axes, frame_equivariance, frame_scaling, sample, tangent, unit, within, Rng, Sample,
 };
 use crate::so3::frame::frame;
-use crate::{LieGroup, SO3};
-use helicoid_linalg::{Mask, Real, Vec3, Vector};
+use crate::{Left, LieGroup, Right, Side, SO3};
+use helicoid_linalg::{Dual, Mask, Real, Vec3, Vector};
 use proptest::prelude::*;
 use std::vec::Vec;
 
@@ -626,5 +626,171 @@ fn measure_from_x_axis_z_hint() {
         "laws (equivariance, axes): f64 {:?} f32 {:?}",
         laws_worst::<f64>(),
         laws_worst::<f32>()
+    );
+}
+
+// The Jacobians (`0123` decision 5, SO.17).
+
+/// `[∂δ/∂x | ∂δ/∂z]`, `3 x 6`, row-major, from the closed forms.
+fn closed<S: Real, Sd: Side>(x: Vec3<S>, z: Vec3<S>) -> [[f64; 6]; 3] {
+    let (_, jx, jz, _, _) = SO3::from_x_axis_z_hint_jacobians::<Sd>(x, z);
+    core::array::from_fn(|r| {
+        core::array::from_fn(|c| match c < 3 {
+            true => jx.get(r, c).value_f64(),
+            false => jz.get(r, c - 3).value_f64(),
+        })
+    })
+}
+
+/// `[∂δ/∂x | ∂δ/∂z]` by `Dual<S, 6>` through the value function: `x`, `z` seeded, `δ` the
+/// `rminus` (right) or `lminus` (left) of the moved rotation from the unmoved one.
+fn by_dual<S: Real, Sd: Side>(x: Vec3<S>, z: Vec3<S>) -> [[f64; 6]; 3] {
+    type D<S> = Dual<S, 6>;
+    let seed =
+        |v: Vec3<S>, at: usize| Vector(core::array::from_fn(|i| D::variable(v.0[i], at + i)));
+    let lift = |v: Vec3<S>| Vector(v.0.map(D::constant));
+    let (moved, _, _) = SO3::<D<S>>::from_x_axis_z_hint(seed(x, 0), seed(z, 3));
+    let (base, _, _) = SO3::<D<S>>::from_x_axis_z_hint(lift(x), lift(z));
+    let delta = match Sd::IS_RIGHT {
+        true => moved.rminus(&base),
+        false => moved.lminus(&base),
+    };
+    core::array::from_fn(|r| core::array::from_fn(|c| delta.phi.0[r].d[c].value_f64()))
+}
+
+/// The closed forms against [`by_dual`], both blocks scored relative to the Jacobian's size,
+/// `‖ΔJ‖ ‖v‖ sin ψ / u` with `v` the block's input (`‖J‖ ‖v‖ sin ψ = 1`, SO.17): `(that, that
+/// sin ψ)`, the second `0123` decision 6's `sin²ψ` weight.
+fn dual_err<S: Real, Sd: Side>(x: Vec3<S>, z: Vec3<S>) -> (f64, f64) {
+    let (a, b) = (closed::<S, Sd>(x, z), by_dual::<S, Sd>(x, z));
+    let (_, sin, valid) = SO3::from_x_axis_z_hint(x, z);
+    assert!(valid.all());
+    let s = sin.value_f64();
+    let block = |from: usize, v: Vec3<S>| {
+        let d: f64 = (0..3)
+            .flat_map(|r| (from..from + 3).map(move |c| (r, c)))
+            .map(|(r, c)| (a[r][c] - b[r][c]).powi(2))
+            .sum();
+        let v = f64s(v);
+        d.sqrt() * dot(v, v).sqrt() * s / unit::<S>()
+    };
+    let rel = crate::laws::worst(block(0, x), block(3, z));
+    (rel, rel * s)
+}
+
+/// 20 000 draws uniform on `[-2, 2]³` each, and 500 per `ψ` of the orthonormality sweep, both
+/// sides: the worst relative error where `sin ψ ≥ √u`, and the worst `sin ψ`-weighted one over all.
+///
+/// The two sides differentiate one rounded frame, so they differ at second order in its error,
+/// `(u / sin ψ)²` relative, which passes `u` at `sin ψ ≈ √u`: at `ψ = 1e-12` the relative figure
+/// reads `3.7e6 u` (`f64`), at `1e-6` `2.4e3 u` (`f32`). Above `√u` it stays a few `u`.
+fn dual_worst<S: Sample>(psis: &[f64]) -> (f64, f64) {
+    let mut rng = Rng(0x0123_0007);
+    let (mut rel, mut weighted) = (0.0_f64, 0.0_f64);
+    let mut both = |x: Vec3<S>, z: Vec3<S>| {
+        let (_, sin, _) = SO3::from_x_axis_z_hint(x, z);
+        for (r, w) in [dual_err::<S, Right>(x, z), dual_err::<S, Left>(x, z)] {
+            weighted = crate::laws::worst(weighted, w);
+            if sin.value_f64() >= unit::<S>().sqrt() {
+                rel = crate::laws::worst(rel, r);
+            }
+        }
+    };
+    for _ in 0..20_000 {
+        let (x, z) = (
+            rng.arr::<3>().map(|v| 2.0 * v),
+            rng.arr::<3>().map(|v| 2.0 * v),
+        );
+        both(vec3(x), vec3(z));
+    }
+    for &psi in psis {
+        for _ in 0..500 {
+            let (x, z) = at_angle::<S>(&mut rng, psi);
+            both(vec3(x), vec3(z));
+        }
+    }
+    (rel, weighted)
+}
+
+/// `NUMERICS.md` §14's row for the Jacobians: `Dual<S, 6>` through the value function and
+/// `rminus` (`lminus` for the left), both sides, both precisions.
+///
+/// Measured worst, relative where `sin ψ ≥ √u` / weighted everywhere: `f64` 12.47 / 12.47 `u`,
+/// `f32` 12.04 / 11.68 `u`, both at the uniform draws; each bound is twice the larger, rounded up.
+#[test]
+fn from_x_axis_z_hint_jacobians_match_dual() {
+    let ((a, b), (c, d)) = (dual_worst::<f64>(&F64_PSI), dual_worst::<f32>(&F32_PSI));
+    assert!(a.max(c) <= JAC_DUAL, "{a} u, {c} u");
+    assert!(b.max(d) <= JAC_DUAL_WEIGHTED, "{b} u, {d} u");
+}
+
+const JAC_DUAL: f64 = 25.0;
+const JAC_DUAL_WEIGHTED: f64 = 25.0;
+
+/// The Jacobians' rotation, sine and mask are the value function's to the bit, both sides, on
+/// valid and degenerate inputs alike; the Jacobians are zero on a finite degenerate input and NaN
+/// on a non-finite one.
+fn the_jacobians_share_the_value<S: Sample, Sd: Side>() {
+    let mut rng = Rng(0x0123_0008);
+    let mut cases: Vec<([f64; 3], [f64; 3])> =
+        (0..200).map(|_| (rng.arr::<3>(), rng.arr::<3>())).collect();
+    let degenerate = [
+        ([0.0; 3], [1.0, 2.0, 3.0]),
+        ([0.0; 3], [0.0; 3]),
+        ([1.0, -2.0, 0.5], [0.0; 3]),
+        ([1.0, -2.0, 0.5], [3.0, -6.0, 1.5]),
+        ([0.0, 0.0, -3.0], [0.0, 0.0, 0.25]),
+    ];
+    let bad = [
+        ([f64::NAN, 1.0, 0.0], [0.0, 0.0, 1.0]),
+        ([1.0, 0.0, 0.0], [0.0, f64::INFINITY, 1.0]),
+        ([1.0, f64::NEG_INFINITY, 0.0], [0.0; 3]),
+        ([0.0; 3], [0.0, 0.0, f64::NAN]),
+    ];
+    cases.extend(degenerate);
+    cases.extend(bad);
+    for (i, (x, z)) in cases.into_iter().enumerate() {
+        let (x, z) = (vec3::<S>(x), vec3::<S>(z));
+        let (r, sin, valid) = SO3::from_x_axis_z_hint(x, z);
+        let (rj, jx, jz, sinj, validj) = SO3::from_x_axis_z_hint_jacobians::<Sd>(x, z);
+        let bits = |r: SO3<S>, s: S| {
+            let q = r.quat();
+            [q.w, q.x, q.y, q.z, s].map(|v| v.value_f64().to_bits())
+        };
+        assert_eq!(bits(r, sin), bits(rj, sinj), "{i}");
+        assert_eq!(valid.all(), validj.all(), "{i}");
+        let entries: Vec<f64> = (0..9)
+            .flat_map(|k| [jx.get(k / 3, k % 3), jz.get(k / 3, k % 3)])
+            .map(S::value_f64)
+            .collect();
+        let n = 200 + degenerate.len();
+        if (200..n).contains(&i) {
+            assert!(
+                !valid.any() && entries.iter().all(|e| e.abs() <= 0.0),
+                "{i}"
+            );
+        }
+        if i >= n {
+            assert!(!valid.any() && entries.iter().all(|e| e.is_nan()), "{i}");
+        }
+    }
+}
+
+#[test]
+fn the_jacobians_share_the_value_and_vanish_where_it_is_degenerate() {
+    the_jacobians_share_the_value::<f64, Right>();
+    the_jacobians_share_the_value::<f64, Left>();
+    the_jacobians_share_the_value::<f32, Right>();
+    the_jacobians_share_the_value::<f32, Left>();
+}
+
+#[test]
+#[ignore = "measurement: prints the figure `JAC_DUAL` is recorded from"]
+#[allow(clippy::print_stdout)]
+fn measure_from_x_axis_z_hint_jacobians() {
+    std::println!(
+        "dual (relative, weighted): f64 {:?} f32 {:?}",
+        dual_worst::<f64>(&F64_PSI),
+        dual_worst::<f32>(&F32_PSI)
     );
 }
