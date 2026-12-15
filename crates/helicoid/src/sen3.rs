@@ -271,8 +271,9 @@ impl<S: Real, const N: usize> SEn3<S, N> {
     /// # Domain
     ///
     /// None, as [`Quat::renormalize`]'s is none: the step is defined for every input and only its
-    /// *accuracy* has a domain — one step is a normalization for `|‖q‖² − 1|` at most `2^-26.29`
-    /// (`f64`) or `2^-11.79` (`f32`), the drift a chain of compositions accumulates.
+    /// *accuracy* has a domain — one step is a normalization for `|‖q‖² − 1|` at most `2^-17.44`
+    /// (`f64`) or `2^-7.77` (`f32`), which holds the drift band of `2^-26.29` (`2^-11.79`) a chain
+    /// of compositions accumulates (`0127`).
     #[inline]
     pub fn renormalize(&mut self) {
         self.q.renormalize();

@@ -95,10 +95,10 @@ impl<S: Real> Quat<S> {
     ///
     /// One `sqrt` and one division per component, so the result is unit for every `q` in the
     /// domain — which is what this constructor is for, and why it is not
-    /// [`renormalize`](Quat::renormalize): the Newton step costs no `sqrt` but is a normalization
-    /// only within `| ‖q‖² - 1 | <= 2^-26.29` (`f64`) or `2^-11.79` (`f32`), returns zero at
-    /// `‖q‖² = 3` and reverses `q` beyond it (`docs/maths/so3.md` SO.14). Use that one to repair
-    /// the drift of a quaternion already near unit norm, and this one for anything else.
+    /// [`renormalize`](Quat::renormalize): that step costs no `sqrt` but is a normalization only
+    /// within `| ‖q‖² - 1 | <= 2^-17.44` (`f64`) or `2^-7.77` (`f32`), and grows `q` beyond
+    /// `‖q‖² = 7/3` (`docs/maths/so3.md` SO.14). Use that one to repair the drift of a quaternion
+    /// already near unit norm, and this one for anything else.
     ///
     /// # Domain
     ///
@@ -217,30 +217,56 @@ impl<S: Real> Quat<S> {
         ])
     }
 
-    /// One first-order Newton step, `q ← q (3 - ‖q‖²)/2` (`NUMERICS.md` §3.6), in place. It is
-    /// the only `&mut self` numeric method (`docs/API.md` R2).
+    /// One second-order step back onto the unit sphere, `q ← q - q h` with `η = ‖q‖² - 1` and
+    /// `h = η (1/2 - 3η/8)` (`NUMERICS.md` §3.6, `0127`), in place. It is the only `&mut self`
+    /// numeric method (`docs/API.md` R2).
     ///
-    /// With `η = ‖q‖² - 1` the step gives `‖q'‖² - 1 = -¾η² + ¼η³` exactly and keeps the
-    /// direction of `q` for `η < 2` (`docs/maths/so3.md` SO.14). The truncation term `¾η²` is at
-    /// most `u` for `|η| <= 2^-26.29` (`f64`) or `2^-11.79` (`f32`); the computed `|η'|` is a few
-    /// `u` (measured at most `5u` for `f64` and `3.73u` for `f32`, from the edge of the domain of
-    /// [`from_wxyz_unchecked`](Quat::from_wxyz_unchecked)). From a larger `η` it is only a better
-    /// guess, not a normalization: it returns zero at `η = 2` and reverses `q` beyond it. For a
+    /// The multiplier `1 - h` is the second-order Taylor polynomial of `(1 + η)^(-1/2)`, so the
+    /// step gives `‖q'‖² - 1 = 5η³/8 - 15η⁴/64 + 9η⁵/64` exactly (`docs/maths/so3.md` SO.14). The
+    /// truncation term `5η³/8` is at most `u` for `|η| <= 2^-17.44` (`f64`) or `2^-7.77` (`f32`).
+    /// `η` is formed without rounding error worth a bit (each component split on a fixed grid, so
+    /// the squares of the leading parts sum exactly), and `q h` is subtracted rather than `q`
+    /// multiplied by a rounded `1 - h`: inside that band the result is the correctly rounded
+    /// `q / ‖q‖` but for near-ties (SO.15). Beyond it the step is only a better guess. The
+    /// multiplier is positive for every `η` (at least `5/6`), so `q` keeps its direction; repeated
+    /// steps converge, cubically, from every `‖q‖²` in `(0, 7/3)`, and grow `q` beyond. For a
     /// quaternion that is not already near unit norm, use
     /// [`from_wxyz_normalized`](Quat::from_wxyz_normalized), which divides by `‖q‖`.
     ///
     /// # Domain
     ///
     /// None is asserted (`NUMERICS.md` §3.6 and §12 state none), so the step is defined for every
-    /// input, as `docs/maths/so3.md` SO.14 reads it; only its accuracy has a domain, above.
+    /// input, as `docs/maths/so3.md` SO.14 reads it; only its accuracy has a domain, above. A NaN
+    /// or infinite component gives NaN in every component, and the zero quaternion gives zero.
     #[inline]
     pub fn renormalize(&mut self) {
-        let k = (S::lit(3.0) - self.norm_sq()) * S::lit(0.5);
+        // `h_i = c_i` rounded to a multiple of `2^-25` (`f64`) or `2^-11` (`f32`), `l_i = c_i - h_i`,
+        // both exact for `|c_i| < 2^26` (`2^11`). The `h_i²` are integers times the grid's square,
+        // so their sum less one is exact while it stays below `8` (`4`); `c² - h² = (c + h) l` is
+        // the remainder, at most `2^-24` (`2^-10`) in all, so its rounding is about `2^-22 u`
+        // (`2^-8 u`) of `η` (SO.15).
+        let sigma = match S::PRECISION {
+            Precision::F64 => S::lit(201_326_592.0),
+            Precision::F32 => S::lit(6_144.0),
+        };
+        let split = |c: S| {
+            let h = (c + sigma) - sigma;
+            (h, c - h)
+        };
+        let Self { w, x, y, z } = *self;
+        let (hw, lw) = split(w);
+        let (hx, lx) = split(x);
+        let (hy, ly) = split(y);
+        let (hz, lz) = split(z);
+        let lead = (hw * hw + hx * hx) + ((hy * hy + hz * hz) - S::one());
+        let rest = ((w + hw) * lw + (x + hx) * lx) + ((y + hy) * ly + (z + hz) * lz);
+        let eta = lead + rest;
+        let h = eta * (S::lit(0.5) - S::lit(0.375) * eta);
         *self = Self {
-            w: self.w * k,
-            x: self.x * k,
-            y: self.y * k,
-            z: self.z * k,
+            w: w - w * h,
+            x: x - x * h,
+            y: y - y * h,
+            z: z - z * h,
         };
     }
 

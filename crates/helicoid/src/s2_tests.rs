@@ -403,7 +403,7 @@ fn basis_ignores_the_sign_of_zero() {
 /// `0063`'s measurement, as a test: one step from `| ‖n‖² - 1 | = 2^ℓ U(½, 1)`, `ℓ` up to the band's
 /// edge, lands within about `5u` of the sphere at both precisions. Measured `5.005 u` (`f64`) and
 /// `4.447 u` (`f32`) over these draws: `0063`'s table gives the `f64` worst as `5`, rounded, and
-/// the step's own truncation `¾η²` is already `1.0 u` at the edge (SO.14). The bound is the
+/// the step's own truncation `¾η²` is already `1.0 u` at the edge (SO.14(a)). The bound is the
 /// measurement rounded up to the half `u`.
 #[test]
 fn renormalize_lands_within_five_u_in_the_band() {

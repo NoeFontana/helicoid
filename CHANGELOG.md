@@ -39,6 +39,23 @@ defined by the status tables in `docs/`; they win over this file.
   and changes the side, `Right` → `Left` and back, the covariance copied bit for bit. Bench rows
   `gaussian/{between,compose}_se3/{right,left}`.
 
+### Changed
+
+- **`Quat::renormalize`** (and `SO3`, `SEn3`, `Sim3::renormalize`, which delegate to it)
+  ([`0127`](docs/decisions/0127-renormalize-forms-eta-exactly-and-steps-to-second-order.md)): the
+  second-order step `q − q h`, `h = η (1/2 − 3η/8)`, replaces the first-order Newton step
+  `q (3 − ‖q‖²)/2`. `η = ‖q‖² − 1` is formed exactly, from a split of each component on a fixed
+  grid. Inside the drift band the result is `q/‖q‖` correctly rounded but for near-ties: on the
+  corpus id `quat_renormalize` it reads at most 0.715 `u` (`f64`) and 0.725 (`f32`), where it read
+  2.05 and 1.75. Over 5000 draws per stratum it is the correctly rounded floor, at most 0.86 `u`,
+  where nalgebra's `renormalize_fast` reads up to 2.64 (`f64`) and 2.01 (`f32`).
+  The step is a normalization for `|η| ≤ 2^-17.44` (`f64`) or `2^-7.77` (`f32`), not `2^-26.29`
+  and `2^-11.79`. It never zeroes or reverses `q` (it returned zero at `‖q‖² = 3`); repeated steps
+  converge from every `‖q‖²` in `(0, 7/3)` and grow `q` beyond. A NaN or infinite component now
+  gives NaN in every component. It costs more: +36–39% in a loop that composes and renormalizes
+  every step, +38–59% in independent batches. New twin `reference::renormalize`.
+  `S2::renormalize` keeps the first-order step.
+
 ### Fixed
 
 - **`nearest_rotation` of a rank-one matrix of equal magnitudes is a rotation, not `NaN`.**
@@ -59,7 +76,6 @@ Not shipped in the crates.
   nalgebra's `UnitQuaternion::mean_of` answers the equal-weight records, read back from the
   component order its 0.35.0 returns. Two seeded defects, the conditioning without `d` and the
   summed quaternions, caught on `det:neg` and `qsign` at both precisions.
-
 ## [0.0.14] - 2026-12-04
 
 The spline jerk release. `helicoid-spline` evaluates the third derivative, `ω̈` (on Rⁿ `p⃛`), as a value in the same pass as the velocity and acceleration, with no jerk Jacobian (`0120`). **API break:** `Weights` and `Kinematics` each gain a public field. Every existing output keeps its bits, except one `NaN` that becomes `+0` (below).

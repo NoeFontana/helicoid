@@ -6,8 +6,8 @@
 //! `f64` bounds: its value path is bit-identical (`dual_value_is_plain_value`). The worst
 //! errors, `f64` then `f32`: `conj` 6.00 and 3.00, `assoc` 5.00 and 5.00,
 //! `orth` 13.00 and 6.90, `det` 18.00 and 6.94, `matrix` 7.00 and 3.35, `sandwich` 6.00 and 5.48,
-//! `jpl` 7.00 and 3.37, `step` (one Newton step from `|η| = 2^-40` or `2^-16`, the edge of what
-//! `from_wxyz_unchecked` accepts) 5.00 and 3.73, `norm` (`from_wxyz_normalized` of a quaternion
+//! `jpl` 7.00 and 3.37, `step` (one `renormalize` step from `|η| = 2^-40` or `2^-16`, the edge of what
+//! `from_wxyz_unchecked` accepts) 3.00 and 1.62, `norm` (`from_wxyz_normalized` of a quaternion
 //! that is not unit) 6.00 and 5.50. `orth` and `det` include the rounding of the `f64` check
 //! itself.
 
@@ -40,7 +40,7 @@ const F64: Bounds = Bounds {
     matrix: 14.0,
     sandwich: 12.0,
     jpl: 14.0,
-    step: 10.0,
+    step: 6.0,
     norm: 12.0,
 };
 const F32: Bounds = Bounds {
@@ -51,7 +51,7 @@ const F32: Bounds = Bounds {
     matrix: 7.0,
     sandwich: 11.0,
     jpl: 7.0,
-    step: 8.0,
+    step: 4.0,
     norm: 11.0,
 };
 
@@ -195,7 +195,7 @@ fn jpl_matrix<S: Sample>(v: &[f64; 4]) -> f64 {
 
 /// `|η'|` after one step from a unit `q` scaled to `η = ±2^-40` (`f64`) or `±2^-16` (`f32`), the
 /// edge of what `from_wxyz_unchecked` accepts.
-fn newton_step<S: Sample>(v: &[f64; 4], negative: bool) -> f64 {
+fn one_step<S: Sample>(v: &[f64; 4], negative: bool) -> f64 {
     let edge = match S::PRECISION {
         Precision::F64 => 2_f64.powi(-40),
         Precision::F32 => 2_f64.powi(-16),
@@ -255,8 +255,8 @@ macro_rules! props {
                     within(jpl_matrix::<S>(&a), $B.jpl)?;
                 }
                 #[test]
-                fn a_newton_step_repairs_the_accepted_range(a in unit_sample(), neg in any::<bool>()) {
-                    within(newton_step::<S>(&a, neg), $B.step)?;
+                fn one_step_repairs_the_accepted_range(a in unit_sample(), neg in any::<bool>()) {
+                    within(one_step::<S>(&a, neg), $B.step)?;
                 }
                 #[test]
                 fn from_wxyz_normalized_is_unit(a in scaled_sample()) {
@@ -316,7 +316,7 @@ fn measure_worst_errors() {
             up(4, matrix_form::<S>(&a));
             up(5, sandwich::<S>(&a, &p));
             up(6, jpl_matrix::<S>(&a));
-            up(7, newton_step::<S>(&a, rng.next() & 1 == 1));
+            up(7, one_step::<S>(&a, rng.next() & 1 == 1));
             let k = (1.0 + scale.unif().abs()) * 2_f64.powi((scale.next() % 21) as i32 - 10);
             up(8, normalizes::<S>(&a.map(|x| x * k)));
         }
@@ -441,20 +441,21 @@ fn iterates<S: Sample>(eta0: f64, steps: usize) -> Vec<f64> {
     out
 }
 
-/// `η' = -3/4 η² + 1/4 η³` exactly (`docs/maths/so3.md` SO.14): each step squares the deviation
-/// with constant `-3/4`, checked while the truncation term is above rounding.
-fn quadratic_convergence<S: Sample>(eta0: f64, live: usize, tol: f64) {
+/// `η' = 5/8 η³ - 15/64 η⁴ + 9/64 η⁵` exactly (`docs/maths/so3.md` SO.14): each step cubes the
+/// deviation with constant `5/8`, checked while the truncation term is above rounding.
+fn cubic_convergence<S: Sample>(eta0: f64, live: usize, tol: f64) {
     let e = iterates::<S>(eta0, live + 1);
     for k in 0..live {
-        let predicted = -0.75 * e[k] * e[k] + 0.25 * e[k].powi(3);
+        let predicted = 0.625 * e[k].powi(3) - 0.234_375 * e[k].powi(4) + 0.140_625 * e[k].powi(5);
         let off = (e[k + 1] - predicted).abs() / u::<S>();
         assert!(
             off <= tol,
             "step {k}: {off} u off the closed form (eta = {e:?})"
         );
+        // The ratio reads the rounding of `e[k + 1]` as well, so only where that is far above it.
         assert!(
-            (e[k + 1] / (e[k] * e[k]) + 0.75).abs() < 0.01,
-            "step {k}: not quadratic ({e:?})"
+            predicted.abs() <= 1024.0 * u::<S>() || (e[k + 1] / e[k].powi(3) - 0.625).abs() < 0.01,
+            "step {k}: not cubic ({e:?})"
         );
     }
     assert!(
@@ -464,25 +465,147 @@ fn quadratic_convergence<S: Sample>(eta0: f64, live: usize, tol: f64) {
 }
 
 #[test]
-fn renormalize_converges_quadratically() {
-    quadratic_convergence::<f64>(1e-3, 2, 4.0);
-    quadratic_convergence::<Dual<f64, 4>>(1e-3, 2, 4.0);
-    quadratic_convergence::<f32>(2_f64.powi(-8), 1, 4.0);
+fn renormalize_converges_cubically() {
+    cubic_convergence::<f64>(2_f64.powi(-5), 2, 4.0);
+    cubic_convergence::<Dual<f64, 4>>(2_f64.powi(-5), 2, 4.0);
+    cubic_convergence::<f32>(2_f64.powi(-5), 1, 4.0);
 }
 
+/// Repeated steps converge from every `‖q‖²` in `(0, 7/3)`, the fixed point `7/3` of
+/// `s ↦ s k(s - 1)²` (SO.14), and leave it beyond: `q` grows there and is never reversed.
 #[test]
-fn newton_step_hand_case() {
-    // `η = 0.5625`, `k = (3 - 1.5625)/2 = 0.71875`: exact in binary.
+fn renormalize_converges_below_seven_thirds_and_grows_beyond() {
+    let run = |s0: f64, steps: usize| {
+        let mut q = raw(s0.sqrt(), 0.0, 0.0, 0.0);
+        for _ in 0..steps {
+            q.renormalize();
+        }
+        q
+    };
+    for s0 in [1e-6, 0.01, 0.25, 0.9, 1.1, 2.0, 2.3, 2.333] {
+        let q = run(s0, 60);
+        assert!(
+            (q.norm_sq() - 1.0).abs() <= 2.0 * u::<f64>(),
+            "from {s0}: {q:?}"
+        );
+        assert!(q.w > 0.0);
+    }
+    for s0 in [2.334, 2.5, 3.0, 4.0] {
+        let q = run(s0, 3);
+        assert!(q.w > s0.sqrt(), "from {s0}: {q:?}");
+    }
+}
+
+/// The derivative lanes of a `Dual` step are the derivative of `q (1 - h(η))`: the split's lead
+/// `(c + σ) - σ` carries `dc` and its remainder `c - h` none, so `η` differentiates as `2 q·dq`.
+/// `∂q'_i/∂q_j = δ_ij (1 - h) - 2 q_i q_j h'(η)`, `h' = 1/2 - 3η/4`, in band and far outside,
+/// `|η|` from `2^-40` to `1/2`. The bounds are twice the worst of `measure_step_derivative`, `7.00 u`
+/// (`f64`) and `2.98 u` (`f32`), the rounding of the lanes and of the `f64` formula together.
+fn step_derivative<S: Sample>(v: &[f64; 4], eta: f64) -> f64 {
+    let lambda = (1.0 + eta).sqrt();
+    let c: [f64; 4] = array::from_fn(|i| S::sample(v[i] * lambda, i).value_f64());
+    let mut q = raw(
+        Dual::<S, 4>::variable(S::lit(c[0]), 0),
+        Dual::variable(S::lit(c[1]), 1),
+        Dual::variable(S::lit(c[2]), 2),
+        Dual::variable(S::lit(c[3]), 3),
+    );
+    q.renormalize();
+    let e = c.iter().map(|x| x * x).sum::<f64>() - 1.0;
+    let (h, dh) = (e * (0.5 - 0.375 * e), 0.5 - 0.75 * e);
+    let out = [q.w, q.x, q.y, q.z];
+    let mut worst = 0.0_f64;
+    for i in 0..4 {
+        let want: [f64; 4] = array::from_fn(|j| {
+            let delta = if i == j { 1.0 - h } else { 0.0 };
+            delta - 2.0 * c[i] * c[j] * dh
+        });
+        let got = out[i].d.map(S::value_f64);
+        worst = worst.max(diff::<S>(&got, &want));
+    }
+    worst
+}
+
+proptest! {
+    #[test]
+    fn renormalize_differentiates_the_step(
+        a in unit_sample(),
+        k in -40_i32..=-1,
+        neg in any::<bool>(),
+    ) {
+        let eta = if neg { -1.0 } else { 1.0 } * 2_f64.powi(k);
+        let d64 = step_derivative::<f64>(&a, eta);
+        prop_assert!(d64 <= 14.0, "f64: {d64} u");
+        let d32 = step_derivative::<f32>(&a, eta);
+        prop_assert!(d32 <= 6.0, "f32: {d32} u");
+    }
+}
+
+/// The step against its twin `reference::renormalize`, `q (1 - h)` from `norm_sq` (§14): the
+/// largest componentwise gap, in `u`, values and (for `Dual`) every derivative lane.
+fn twin_gap<S: Sample>(v: &[f64; 4], eta: f64) -> f64 {
+    let lambda = (1.0 + eta).sqrt();
+    let s: [S; 4] = array::from_fn(|i| S::sample(v[i] * lambda, i));
+    let mut fast = raw(s[0], s[1], s[2], s[3]);
+    let twin = crate::reference::renormalize(&fast);
+    fast.renormalize();
+    diff::<S>(&vals(&fast), &vals(&twin))
+}
+
+fn twin_lane_gap(v: &[f64; 4], eta: f64) -> f64 {
+    let lambda = (1.0 + eta).sqrt();
+    let s: [Dual<f64, 4>; 4] = array::from_fn(|i| Dual::variable(v[i] * lambda, i));
+    let mut fast = raw(s[0], s[1], s[2], s[3]);
+    let twin = crate::reference::renormalize(&fast);
+    fast.renormalize();
+    let lanes = |q: &Quat<Dual<f64, 4>>| [q.w, q.x, q.y, q.z].map(|c| c.d);
+    let (a, b) = (lanes(&fast), lanes(&twin));
+    (0..4).fold(0.0, |m: f64, i| m.max(diff::<f64>(&a[i], &b[i])))
+}
+
+proptest! {
+    /// Bounded at twice the worst of `measure_twin_gap`.
+    #[test]
+    fn renormalize_matches_reference(
+        a in unit_sample(),
+        k in -40_i32..=-1,
+        neg in any::<bool>(),
+    ) {
+        let eta = if neg { -1.0 } else { 1.0 } * 2_f64.powi(k);
+        let g64 = twin_gap::<f64>(&a, eta);
+        prop_assert!(g64 <= TWIN_F64, "f64: {g64} u");
+        let g32 = twin_gap::<f32>(&a, eta);
+        prop_assert!(g32 <= TWIN_F32, "f32: {g32} u");
+        let lanes = twin_lane_gap(&a, eta);
+        prop_assert!(lanes <= TWIN_LANES, "Dual lanes: {lanes} u");
+    }
+}
+
+// Twice `measure_twin_gap`'s `2.00`, `2.00` and `7.00` `u`.
+const TWIN_F64: f64 = 4.0;
+const TWIN_F32: f64 = 4.0;
+const TWIN_LANES: f64 = 14.0;
+
+#[test]
+fn renormalize_hand_case() {
+    // `η = 9/16`, `h = 9/16 (1/2 - 27/128) = 333/2048`, `w' = 5/4 - 5/4 h = 8575/8192`: exact.
     let mut q = raw(1.25_f64, 0.0, 0.0, 0.0);
     q.renormalize();
-    assert_eq!(bits(&q), [0.898_437_5, 0.0, 0.0, 0.0].map(f64::to_bits));
-    // `η = -1/4`, `k = 9/8`, and `η' = -3/4 η² + 1/4 η³ = -0.05078125`; all exact.
+    assert_eq!(
+        bits(&q),
+        [1.046_752_929_687_5, 0.0, 0.0, 0.0].map(f64::to_bits)
+    );
+    // `η = -1/4`, `h = -19/128`, `c' = 147/256`, and `η' = 5/8 η³ - 15/64 η⁴ + 9/64 η⁵ =
+    // -709/65536`; all exact.
     let mut q = raw(0.5_f64, 0.5, 0.5, 0.0);
     q.renormalize();
-    assert_eq!(bits(&q), [0.5625, 0.5625, 0.5625, 0.0].map(f64::to_bits));
-    assert_eq!(eta(&q).to_bits(), (-0.050_781_25_f64).to_bits());
+    assert_eq!(
+        bits(&q),
+        [0.574_218_75, 0.574_218_75, 0.574_218_75, 0.0].map(f64::to_bits)
+    );
+    assert_eq!(eta(&q).to_bits(), (-709.0_f64 / 65_536.0).to_bits());
     // The same input through `from_wxyz_normalized`, which divides by `‖q‖` (`0027`): `η` is one
-    // `u`, not `-0.05`. The step left 2.9e14 u of it, from an input one eighth away from unit.
+    // `u`, not `-0.01`. The step left 9.7e13 u of it, from an input one eighth away from unit.
     let n = Quat::from_wxyz_normalized(0.5_f64, 0.5, 0.5, 0.0);
     let third = 1.0_f64 / 3.0_f64.sqrt();
     assert_eq!(bits(&n), fb([third, third, third, 0.0]));
@@ -646,27 +769,39 @@ fn out_of_domain_does_not_panic_in_release() {
     assert!([n.w, n.x, n.y, n.z].iter().all(|c| c.is_nan()));
 }
 
-/// The step asserts nothing (`NUMERICS.md` §3.6 states no domain): it is `q (3 - ‖q‖²)/2` for
-/// every input in every profile, zero at `η = 2` and reversing `q` beyond it (SO.14).
+/// The step asserts nothing (`NUMERICS.md` §3.6 states no domain): it is `q (1 - h(η))` for
+/// every input in every profile, its multiplier at least `5/6` (SO.14), so `q` is never zeroed or
+/// reversed. A non-finite component gives NaN everywhere; past the overflow of `‖q‖²` nothing is
+/// finite.
 #[test]
 fn the_step_is_defined_for_every_input() {
     let step = |w, x, y, z| {
         let mut q = raw(w, x, y, z);
         q.renormalize();
-        bits(&q)
+        q
     };
-    assert_eq!(step(0.0, 1.0, 1.0, 1.0), fb([0.0; 4]));
-    assert_eq!(step(2.0, 0.0, 0.0, 0.0), fb([-1.0, -0.0, -0.0, -0.0]));
-    assert_eq!(step(0.0, 0.0, 0.0, 0.0), fb([0.0; 4]));
-    // In `f32`: `‖q‖² = 2.25`, `k = 0.375`, `w' = 0.5625`.
+    // `η = 2`: `h = -1/2`, `q' = 3q/2`. `η = 3`: `h = -15/8`, `w' = 23/4`.
+    assert_eq!(bits(&step(0.0, 1.0, 1.0, 1.0)), fb([0.0, 1.5, 1.5, 1.5]));
+    assert_eq!(bits(&step(2.0, 0.0, 0.0, 0.0)), fb([5.75, 0.0, 0.0, 0.0]));
+    assert_eq!(bits(&step(0.0, 0.0, 0.0, 0.0)), fb([0.0; 4]));
+    // `‖q‖² = 10^20`: finite and grown.
+    let far = step(1e10_f64, 0.0, 0.0, 0.0);
+    assert!(far.w.is_finite() && far.w > 1e10);
+    assert!(!vals(&step(1e200, 0.0, 0.0, 0.0))
+        .iter()
+        .all(|c| c.is_finite()));
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(vals(&step(0.5, bad, 0.5, 0.5)).iter().all(|c| c.is_nan()));
+    }
+    // In `f32`: `‖q‖² = 2.25`, `h = 5/128`, `w' = 1.5 - 1.5 h = 369/256`.
     let mut q = raw(1.5_f32, 0.0, 0.0, 0.0);
     q.renormalize();
-    assert_eq!(q.w.to_bits(), 0.5625_f32.to_bits());
+    assert_eq!(q.w.to_bits(), (369.0_f32 / 256.0).to_bits());
 }
 
 /// `from_wxyz_normalized` divides by `‖q‖` (`0027`), so it is unit where the step is not a
-/// normalization at all: the three inputs below are the step's zero, its reversal, and the
-/// `‖q‖² = 3` case that returns the zero quaternion.
+/// normalization at all: the three inputs below are `‖q‖² = 3`, `4` and `9`, where the step
+/// grows `q` (SO.14).
 #[test]
 fn from_wxyz_normalized_is_unit_far_from_unit_norm() {
     let third = 1.0_f64 / 3.0_f64.sqrt();
@@ -798,4 +933,41 @@ fn matrix_sums_group_as_written() {
             ],
         ]
     );
+}
+
+/// The worst of `step_derivative` over `2·10^5` seeded cases per scalar, the figures
+/// `renormalize_differentiates_the_step` is bounded from.
+#[test]
+#[ignore = "measurement: prints the figures the derivative bounds are recorded from"]
+#[allow(clippy::print_stdout)]
+fn measure_step_derivative() {
+    let mut rng = Rng(0x0123_4567_89AB_CDEF);
+    let (mut w64, mut w32) = (0.0_f64, 0.0_f64);
+    for _ in 0..200_000 {
+        let a = unit_draw(&mut rng);
+        let k = -((rng.next() % 40) as i32) - 1;
+        let eta = if rng.next() & 1 == 1 { -1.0 } else { 1.0 } * 2_f64.powi(k);
+        w64 = w64.max(step_derivative::<f64>(&a, eta));
+        w32 = w32.max(step_derivative::<f32>(&a, eta));
+    }
+    std::println!("f64 {w64:.2} f32 {w32:.2}");
+}
+
+/// The worst of `twin_gap` and `twin_lane_gap` over `2·10^5` seeded cases, the figures
+/// `renormalize_matches_reference` is bounded from.
+#[test]
+#[ignore = "measurement: prints the figures the twin bounds are recorded from"]
+#[allow(clippy::print_stdout)]
+fn measure_twin_gap() {
+    let mut rng = Rng(0x0123_4567_89AB_CDEF);
+    let mut w = [0.0_f64; 3];
+    for _ in 0..200_000 {
+        let a = unit_draw(&mut rng);
+        let k = -((rng.next() % 40) as i32) - 1;
+        let eta = if rng.next() & 1 == 1 { -1.0 } else { 1.0 } * 2_f64.powi(k);
+        w[0] = w[0].max(twin_gap::<f64>(&a, eta));
+        w[1] = w[1].max(twin_gap::<f32>(&a, eta));
+        w[2] = w[2].max(twin_lane_gap(&a, eta));
+    }
+    std::println!("f64 {:.2} f32 {:.2} lanes {:.2}", w[0], w[1], w[2]);
 }
