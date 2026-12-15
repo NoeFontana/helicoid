@@ -79,13 +79,21 @@ read at most 8.78, 2.91, and 3.42 $u$ on $\sin\psi$, every output finite.
    2. $c = z' \times x'$, `Vector::cross`. $c$ is exactly $0$ for every exactly parallel stored pair
       (SO.16(a)).
    3. $n_x = \lVert x'\rVert$, $\hat x = x'/n_x$.
-   4. $c' = c/\mathrm m(c)$, $n_c = \lVert c'\rVert$, $\hat y_0 = c'/n_c$ (safe argument $1$ for
-      $\mathrm m(c)$ and $n_c$ where $\mathrm m(c) = 0$).
-   5. $w = \hat x \times \hat y_0$, $\hat z = w/\lVert w\rVert$; $\hat y = \hat z \times \hat x$. These two
+   4. $c' = c/\mathrm m(c)$, $n_c = \lVert c'\rVert$ (safe argument $1$ for $\mathrm m(c)$ where
+      $\mathrm m(c) = 0$).
+   5. $w = \hat x \times c'$, $\hat z = w/\lVert w\rVert$; $\hat y = \hat z \times \hat x$. These two
       cross products take factors orthogonal to within $u/\sin\psi$, so each is orthogonal to its
       factors to a few $u$ of its own length: the frame is orthonormal at every $\psi$.
-   6. $\sin\psi = (\mathrm m(c)\,n_c)/(\lVert z'\rVert\,n_x)$.
-   7. $R$ = `SO3::from_matrix` of $[\hat x\ \hat y\ \hat z]$, unchanged.
+   6. $\mu = \mathrm m(c)\,n_c$, $d = z'\cdot x'$, $a = \lvert d\rvert$; $r = \min(a, \mu)/\max(a, \mu)$
+      by `le` and `select`; $\sin\psi = 1/\sqrt{1 + r^2}$ where $a \le \mu$, else $r/\sqrt{1 + r^2}$,
+      one quotient of the selected numerator ($\mu/\operatorname{hypot}(\mu, d)$ by Lagrange's
+      identity, SO.16(e)).
+   7. $R$ is the quaternion of $F = [\hat x\ \hat y\ \hat z]$ by `SO3::from_matrix`'s candidates
+      and pivot $j$, to the bit, and then, in two words without a fused multiply-add: Shepperd's
+      column $k = 4q_jq$ exactly as $h + l$ (two-sums), $y = \tfrac12/\sqrt{c_j}$,
+      $v_i = \mathrm{fl}(h_iy)$, $t_i = (h_iy - v_i) + l_iy$ (Dekker), $e = 1 - \sum(v_i + t_i)^2$ to
+      $u^2$, $q_i = v_i + (t_i + v_ie/2)$ (SO.16(d), `NUMERICS.md` §23's order). `SO3::from_matrix`
+      is unchanged.
 
    Every norm is of a vector whose largest entry is $\pm1$, so no square overflows and none
    underflows to zero at any finite scale. Square roots and divisions only: no transcendental, so
@@ -108,9 +116,9 @@ read at most 8.78, 2.91, and 3.42 $u$ on $\sin\psi$, every output finite.
    near-parallel pairs (each component of $kx$ moved one ulp with probability 0.3) found 20,221
    with $c = 0$, the largest exact $\sin\psi$ among them $0.86u$; every exactly parallel pair, with
    a power-of-two or a general exact ratio (20,000 each), cleared. Where the mask stays set at
-   $\sin\psi$ of a few $u$, $\hat y_0$ is noise but the frame is not: over 264,056 such pairs (each
-   component of $kx$ moved one ulp up or down with probability 0.5) it read at most $8.69u$ off
-   orthonormal.
+   $\sin\psi$ of a few $u$, $c'$'s direction is noise but the frame is not: over 264,056 such pairs
+   (each component of $kx$ moved one ulp up or down with probability 0.5) it read at most $8.69u$
+   off orthonormal.
 
 4. **The sine is the conditioning, and the caller reads it.** $\lVert\partial R/\partial z\rVert =
    1/(\lVert z\rVert\sin\psi)$ (SO.17). A hint at $\psi = 10^{-12}$ is valid, and its $\hat z$ is
@@ -165,8 +173,8 @@ read at most 8.78, 2.91, and 3.42 $u$ on $\sin\psi$, every output finite.
      every $\psi$ and reads it at $2.1\times10^8u$; the norm drift stays as the orthonormality term.
      The $\sin^2\psi$ weighting of the Jacobians is kept: it is the relative error over the
      problem's relative condition number $1/\sin\psi$, $O(1)$ on the shipped blocks at every
-     $\psi$ (at most $4.63u$, binary64, $4.97u$, binary32), where the relative error alone reads
-     the conditioning ($6.1\times10^3u$ at $\psi = 10^{-4}$).
+     $\psi$ (at most $4.91u$, binary64, $6.60u$, binary32), where the relative error alone reads the conditioning
+     ($6.1\times10^3u$ at $\psi = 10^{-4}$).
    - **Oracle:** nalgebra's `Rotation3::face_towards(&x, &z)` (`runners/nalgebra`), relabelled
      $[\hat x\ \hat y\ \hat z] = [z'\ x'\ y']$ of its columns. It has no mask and no Jacobians; it
      answers `so3_from_x_z`'s non-degenerate strata (NaN where an input is not finite, either is
@@ -187,6 +195,17 @@ read at most 8.78, 2.91, and 3.42 $u$ on $\sin\psi$, every output finite.
 
 ## Rationale
 
+- **The sine by Lagrange's hypotenuse, not by the norms.** $\lVert c\rVert^2 + d^2 =
+  \lVert z'\rVert^2\lVert x'\rVert^2$ takes the two norms out: what is left, $\mu$ and $d$, enters with
+  weight $\cos^2\psi$, which vanishes where the quotient was worst. The squared form
+  $\sqrt{\mu^2/(\mu^2 + d^2)}$ and $\mu/\sqrt{\mu^2 + d^2}$ read up to 2.0 and 3.0 `u` and
+  need an underflow arm; the hypotenuse in two words on the rounded $\mu$, $d$ gains 0.35 `u`.
+- **The rotation's quaternion in two words, not `SO3::from_matrix`.** Shepperd's quotients round the
+  column and its scale apart, so the quaternion's norm and the exact axis carry `from_matrix`'s
+  rounding on top of the frame's; changing `from_matrix` would move shipped bits. The private
+  kernel keeps its pivot and so its branch, and spends only sums, products and their error terms
+  (no root or quotient waits on the column), which is why it costs a quarter of the value row
+  rather than doubling it.
 - **Three cross products, not a projection.** Same operation count as the definition's two
   projections, orthonormal at every $\psi$ (*Context*). Gram–Schmidt twice, as `rq3` does (`0117`),
   would also work, at the cost of a second projection and its dot products.
@@ -223,7 +242,8 @@ read at most 8.78, 2.91, and 3.42 $u$ on $\sin\psi$, every output finite.
 - `maths/so3.md` gains SO.16–SO.17.
 - Two corpus ids with `PHASE1.md` rows, coverage, envelope rows, the nalgebra runner's answer and
   three seeded defects.
-- No shipped body changes; every existing digest stays.
+- No shipped body changes; every existing digest stays. `helicoid::coeffs`' four error-free terms
+  (`halves`, `square_error`, `product_error`, `sum_error`) become crate-visible, their bodies unchanged.
 - `PHASE6.md` §0.0 gains a row under §4.
 
 ## Implementation plan

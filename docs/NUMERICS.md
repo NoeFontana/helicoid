@@ -1212,18 +1212,38 @@ $\lvert v_i\rvert$, by `lt` and `select` (the first of equals).
 - **Cross.** $c = z'\times x'$, `Vector::cross`: exactly $0$ on every exactly parallel stored pair
   (SO.16(a)). Not $z\times\hat x$, which is not $0$ there, $\hat x$ being rounded.
 - **Axis.** $n_x = \lVert x'\rVert$, $\hat x = x'/n_x$.
-- **Hint.** $c' = c/\mathrm m(c)$, $n_c = \lVert c'\rVert$, $\hat y_0 = c'/n_c$, the safe argument $1$
-  for $\mathrm m(c)$ and $n_c$ where $\mathrm m(c) = 0$.
-- **Frame.** $w = \hat x\times\hat y_0$, $\hat z = w/\lVert w\rVert$, $\hat y = \hat z\times\hat x$. $\hat y_0$
-  is orthogonal to $\hat x$ only to $\mathsf u/\sin\psi$; the two cross products take factors
-  orthogonal to within that angle and are orthogonal to them to a few $\mathsf u$ of their own
-  length, so the frame is orthonormal at every $\psi$ (SO.16(c)). Two projections, or `face_towards`'s
-  two cross products, lose orthogonality as $\mathsf u/\sin\psi$.
-- **Sine.** $\sin\psi = (\mathrm m(c)\,n_c)/(\lVert z'\rVert\,n_x)$, in that order.
-- **Rotation.** `SO3::from_matrix` of $[\hat x\ \hat y\ \hat z]$.
+- **Hint.** $c' = c/\mathrm m(c)$, $n_c = \lVert c'\rVert$, the safe argument $1$ for $\mathrm m(c)$
+  where $\mathrm m(c) = 0$.
+- **Frame.** $w = \hat x\times c'$, $\hat z = w/\lVert w\rVert$, $\hat y = \hat z\times\hat x$. $c'$
+  is orthogonal to $\hat x$ only to $\mathsf u/\sin\psi$ of its length; the two cross products take
+  factors orthogonal to within that angle and are orthogonal to them to a few $\mathsf u$ of their
+  own length, so the frame is orthonormal at every $\psi$ (SO.16(c)). $\lVert w\rVert \in [1, \sqrt3]$
+  to rounding, so $c'$ need not be normalized first. Two projections, or `face_towards`'s two cross
+  products, lose orthogonality as $\mathsf u/\sin\psi$.
+- **Sine.** With $\mu = \mathrm m(c)\,n_c$ ($\lVert c\rVert$) and $d = z'\cdot x'$, Lagrange's identity
+  $\lVert c\rVert^2 + d^2 = \lVert z'\rVert^2\lVert x'\rVert^2$ gives $\sin\psi = \mu/\operatorname{hypot}(\mu, d)$:
+  with $a = \lvert d\rvert$, $r = \min(a, \mu)/\max(a, \mu)$ (by `le` and `select`; $\mu > 0$ where
+  the mask is set), $\sin\psi = 1/\sqrt{1 + r^2}$ where $a \le \mu$, else $r/\sqrt{1 + r^2}$, one
+  quotient of the selected numerator. Errors in $\mu$ and $d$ enter weighted by $\cos^2\psi$, the
+  norms $\lVert z'\rVert$, $n_x$ not at all: $\sin\psi$ is exactly $1$ where $r^2$ rounds away
+  against $1$ and never exceeds it (SO.16(e)). The quotient $\mu/(\lVert z'\rVert n_x)$ it
+  replaces read $4\mathsf u$ at $\psi = \pi/2$ (three norms, a product and a quotient).
+- **Rotation.** The quaternion of $F = [\hat x\ \hat y\ \hat z]$ (SO.16(d)), in two-word
+  arithmetic without a fused multiply-add: `SO3::from_matrix`'s candidates
+  $c_j$ and pivot $j$, to the bit; Shepperd's column $k = 4q_jq$ of $F$ (the pivot
+  $1 \pm F_{00} \pm F_{11} \pm F_{22}$, three two-sums from the signed diagonal, then $1$; the other three
+  entries one two-sum each of the two summands) exactly as $h + l$; $y = \tfrac12/\sqrt{c_j}$;
+  $v_i = \mathrm{fl}(h_iy)$ and $t_i = (h_iy - v_i) + l_iy$, the first term exact by Dekker's
+  halves; $e = 1 - \sum_i(v_i + t_i)^2$ to $\mathsf u^2$ ($v_i^2$ exactly through its halves, the four
+  summed with their two-sum errors in index order, plus $2\sum v_it_i$); and
+  $q_i = v_i + (t_i + v_i\,e/2)$, one Newton step on $1/\sqrt{\cdot}$, the pivot's entry put back at $j$.
+  The root and the quotient wait only on $c_j$. `SO3::from_matrix` itself is unchanged; its
+  quotients round the column and the scale apart and read $3\mathsf u$ on $\lvert\lVert q\rVert^2 - 1\rvert$
+  and $3.7\mathsf u$ on $R(q)e_x$ for this frame.
 
-Every norm is of a vector whose largest entry is $\pm1$, so no square overflows and none underflows
-to zero at any finite scale. Square roots and divisions only: no transcendental (D16).
+Every norm is of a vector whose largest entry is $\pm1$, or of $\hat x\times c'$, so no square
+overflows and none underflows to zero at any finite scale; the column's entries are at most $4$ in
+magnitude, so its halves are exact. Square roots and divisions only: no transcendental (D16).
 
 **The mask and the degenerate arms.** `valid` is set iff all six inputs are finite (each
 $v\cdot0 \le 0$; their sum is read, which is $\pm0$ exactly when each term is), $\mathrm m(x) > 0$ and
@@ -1264,13 +1284,18 @@ $\cot\psi = (z'\cdot x')/\mu$. The right side's two zero rows of $\partial\delta
 $\sin\psi\cdot0$: $+0$, or `NaN` on a non-finite input. Dispatched by `match Sd::IS_RIGHT`.
 
 **Measured** (`so3_frame_tests`, 2 000 draws per $\psi$, norms in $[0.5, 2]$): the frame's
-$\lVert C^\top C - I\rVert_F$ at most $8.49\mathsf u$ for $\psi$ from $10^{-12}$ to $\pi - 10^{-8}$ at
-binary64 and $8.81\mathsf u$ from $10^{-6}$ to $\pi - 10^{-4}$ at binary32, $\lvert\lVert q\rVert^2 - 1\rvert$
-at most $3.00$ and $3.37\mathsf u$; at binary32 against the definition in binary64, the forward error
-times $\sin\psi$ at most $4.09\mathsf u$ and $\sin\psi$ within $4.00\mathsf u$. Every finite scale,
-$10^{\pm150}$ and $(10^{-300}, 10^{300})$ at binary64, $10^{\pm30}$ at binary32, at $\psi = 0.7$: a
-set mask, every output finite, within $7.11\mathsf u$ of the unscaled pair.
-The Jacobians against `Dual<S, 6>` through the value (§14): at most $12.47\mathsf u$ (binary64) and
-$12.04\mathsf u$ (binary32) relative to their size $1/(\lVert v\rVert\sin\psi)$ where
+$\lVert C^\top C - I\rVert_F$ at most $9.67\mathsf u$ for $\psi$ from $10^{-12}$ to $\pi - 10^{-8}$ at
+binary64 and $8.69\mathsf u$ from $10^{-6}$ to $\pi - 10^{-4}$ at binary32, $\lvert\lVert q\rVert^2 - 1\rvert$
+at most $1.42$ and $1.65\mathsf u$ (SO.16(d) bounds it by $2\mathsf u$); at binary32 against the
+definition in binary64, the forward error times $\sin\psi$ at most $4.14\mathsf u$ and $\sin\psi$
+within $0.81\mathsf u$. Every finite scale, $10^{\pm150}$ and $(10^{-300}, 10^{300})$ at binary64,
+$10^{\pm30}$ at binary32, at $\psi = 0.7$: a set mask, every output finite, within $5.03\mathsf u$ of
+the unscaled pair. Against 60 digits on the stored inputs (scratch, 2 000 draws per stratum as the
+generator draws them, binary64): $R(q)e_x$ within $2.62\mathsf u$ of $x$, $\lvert\lVert q\rVert^2 - 1\rvert$
+at most $1.58\mathsf u$, and $\sin\psi$ within $1.96\mathsf u$ (exactly $1$ at $\psi = \pi/2$), where
+`SO3::from_matrix` of the same frame and the quotient sine read $3.81$, $3.21$ and $4.00\mathsf u$, and
+nalgebra's `face_towards` and `from_rotation_matrix` $4.46$ and $4.35\mathsf u$ on the first two.
+The Jacobians against `Dual<S, 6>` through the value (§14): at most $12.60\mathsf u$ (binary64) and
+$10.21\mathsf u$ (binary32) relative to their size $1/(\lVert v\rVert\sin\psi)$ where
 $\sin\psi \ge \sqrt{\mathsf u}$; below it the two differ at second order in the frame's rounding,
-$(\mathsf u/\sin\psi)^2$, and the $\sin^2\psi$-weighted figure stays at most $12.47\mathsf u$.
+$(\mathsf u/\sin\psi)^2$, and the $\sin^2\psi$-weighted figure stays at most $12.60\mathsf u$.

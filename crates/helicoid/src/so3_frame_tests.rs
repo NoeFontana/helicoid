@@ -91,9 +91,9 @@ fn at_angle<S: Sample>(rng: &mut Rng, psi: f64) -> ([f64; 3], [f64; 3]) {
 }
 
 /// The algorithm of `0123` decision 2 run through a scratch binary64 transcription (Python floats,
-/// which are IEEE without a fused multiply-add): `(x, z, [x̂ ŷ ẑ], sin ψ)` as bits. The kernel must
-/// be it to the bit, on every operation order the record fixes.
-type Scratch = ([u64; 3], [u64; 3], [u64; 9], u64);
+/// which are IEEE without a fused multiply-add): `(x, z, [x̂ ŷ ẑ], sin ψ, q)` as bits, `q` as
+/// `[w, x, y, z]`. The kernel must be it to the bit, on every operation order the record fixes.
+type Scratch = ([u64; 3], [u64; 3], [u64; 9], u64, [u64; 4]);
 
 const SCRATCH: [Scratch; 8] = [
     (
@@ -103,14 +103,20 @@ const SCRATCH: [Scratch; 8] = [
             0x3FD11ACEE560242A,
             0x3FE11ACEE560242A,
             0x3FE9A8365810363F,
-            0xBFEEB99EC614C572,
-            0x3FCBEE9056FB9C38,
-            0x3FC6587378C949C7,
-            0xBFB4E6FDF33CF031,
-            0xBFEA20BD700C2C3E,
+            0xBFEEB99EC614C571,
+            0x3FCBEE9056FB9C39,
+            0x3FC6587378C949C6,
+            0xBFB4E6FDF33CF032,
+            0xBFEA20BD700C2C3D,
             0x3FE24A1E34D5522B,
         ],
-        0x3FE79738F756F7C7,
+        0x3FE79738F756F7C5,
+        [
+            0x3FE6F29F31C07271,
+            0x3FD61CC26834AB89,
+            0xBFD3B5F5B20AE972,
+            0x3FE0ACA16117FA57,
+        ],
     ),
     (
         [0x3FD3333333333333, 0xBFE6666666666666, 0x3FC999999999999A],
@@ -126,7 +132,13 @@ const SCRATCH: [Scratch; 8] = [
             0x3FDCEB5F84F322DA,
             0x3FE3E1D1AB6727ED,
         ],
-        0x3F9659279709E1C3,
+        0x3F9659279709E1C4,
+        [
+            0x3FE70E4780C0DCDC,
+            0xBFDA7EDB051DB5B9,
+            0x3FC1267225E884A1,
+            0xBFE147485DCD2FAE,
+        ],
     ),
     (
         [0x5F138D352E5096AF, 0x5EF7763FD12D819F, 0xDF238D352E5096AF],
@@ -135,14 +147,20 @@ const SCRATCH: [Scratch; 8] = [
             0x3FDC5E1490024F58,
             0x3FC1053F899AFC68,
             0xBFEC5E1490024F58,
-            0xBFCB7B397EB8FAC0,
-            0x3FEF3A92CA2F4B7D,
+            0xBFCB7B397EB8FABF,
+            0x3FEF3A92CA2F4B7C,
             0x3FA3FC86E7CC5946,
-            0x3FEBD9964C7E3236,
-            0x3FC625A6DA9A4D98,
+            0x3FEBD9964C7E3235,
+            0x3FC625A6DA9A4D97,
             0x3FDD82CF9CE35E6E,
         ],
         0x3FE6F804A656882C,
+        [
+            0x3FEB27722168530B,
+            0xBFA4360D3C4840D1,
+            0x3FE090002B6870F3,
+            0x3FBA38C93A5C5D9A,
+        ],
     ),
     (
         [0x4000000000000000, 0x3E112E0BE826D695, 0x0000000000000000],
@@ -151,14 +169,20 @@ const SCRATCH: [Scratch; 8] = [
             0x3FF0000000000000,
             0x3E012E0BE826D695,
             0x0000000000000000,
-            0xBDF84BC6EB0AA98B,
-            0x3FE6A09E667F3BCD,
-            0x3FE6A09E667F3BCD,
-            0x3DF84BC6EB0AA98B,
-            0xBFE6A09E667F3BCD,
-            0x3FE6A09E667F3BCD,
+            0xBDF84BC6EB0AA98A,
+            0x3FE6A09E667F3BCC,
+            0x3FE6A09E667F3BCC,
+            0x3DF84BC6EB0AA98A,
+            0xBFE6A09E667F3BCC,
+            0x3FE6A09E667F3BCC,
         ],
         0x3E084BC6EB0AA98B,
+        [
+            0x3FED906BCF328D46,
+            0x3FD87DE2A6AEA963,
+            0x3DDA4C3CF6A1669B,
+            0x3DEFBE87C259649F,
+        ],
     ),
     (
         [0xBFD0000000000000, 0x3FF8000000000000, 0x3FC0000000000000],
@@ -167,14 +191,20 @@ const SCRATCH: [Scratch; 8] = [
             0xBFC4F8EB16A5984A,
             0x3FEF7560A1F8646F,
             0x3FB4F8EB16A5984A,
-            0xBFEED5C0C770CE2F,
+            0xBFEED5C0C770CE2E,
             0xBFC6B10D7CBD5D3D,
-            0x3FC99E9B9D59ED67,
-            0x3FCB0B85703F0C68,
-            0xBFA7A07C8540BACD,
-            0x3FEF3E201C10124D,
+            0x3FC99E9B9D59ED64,
+            0x3FCB0B85703F0C65,
+            0xBFA7A07C8540BACB,
+            0x3FEF3E201C10124C,
         ],
         0x3FEFFF76D8E23A98,
+        [
+            0x3FE475C5A30D7FBF,
+            0x3FB8A7680ABD0D51,
+            0x3FA9E5FE71358AA6,
+            0x3FE85B6C3F6CDD6D,
+        ],
     ),
     (
         [0xBFFCA61325DBCC14, 0xBFFA6B8891D92D66, 0xBFD7BF00F7786428],
@@ -183,14 +213,20 @@ const SCRATCH: [Scratch; 8] = [
             0xBFE74171873F1BDD,
             0xBFE5724E50278AAD,
             0xBFC346A35E3CEDA2,
-            0xBFE0677616672C32,
-            0x3FD886CFF33AB69E,
+            0xBFE0677616672C31,
+            0x3FD886CFF33AB69C,
             0x3FE8963EAD23D930,
-            0xBFDD434D33DEFCD9,
+            0xBFDD434D33DEFCDA,
             0x3FE456AE81F4D920,
-            0xBFE3E8056122204E,
+            0xBFE3E8056122204D,
         ],
         0x3FEFC6C13FFBCB9E,
+        [
+            0xBFB7BF08CA4E4406,
+            0xBFD6E652F93A181D,
+            0x3FEA723B0BEAF132,
+            0x3FDB2E140B27B43D,
+        ],
     ),
     (
         [0x3FC28912E3FD07A0, 0xBFE57A8BBA8C172C, 0x3FF68896506A4B6A],
@@ -200,13 +236,19 @@ const SCRATCH: [Scratch; 8] = [
             0xBFDB6AB97C37A884,
             0x3FECC36C8CEC14B0,
             0xBFE1887D5B02042A,
-            0x3FE76B90EAF1D1DF,
-            0x3FD9EDECC76AAAE6,
-            0xBFEA9AF4480764FB,
+            0x3FE76B90EAF1D1E0,
+            0x3FD9EDECC76AAAE7,
+            0xBFEA9AF4480764FC,
             0xBFE0F53F4C2B5A9A,
             0xBFC562CC797814C5,
         ],
-        0x3FEED0D675954CF1,
+        0x3FEED0D675954CF3,
+        [
+            0xBFE498E9D1659636,
+            0xBFD73E73C51F04E1,
+            0x3FE581546967655F,
+            0xBFA7C4B0CCF9211B,
+        ],
     ),
     (
         [0xBFF04F3E5EB095C4, 0xBFFFE4A130C0B496, 0xBFD0503AC73EC470],
@@ -222,18 +264,27 @@ const SCRATCH: [Scratch; 8] = [
             0x3FD913EA2D5F2A4F,
             0xBFE6999FCCD0A51C,
         ],
-        0x3FEF031B59ED2970,
+        0x3FEF031B59ED296E,
+        [
+            0xBFC3A38DBF783718,
+            0xBFE002359D41C849,
+            0x3FE8D8957E252551,
+            0x3FD679DDFB05F32D,
+        ],
     ),
 ];
 
 #[test]
 fn the_kernel_is_the_scratch_transcription_to_the_bit() {
-    for (x, z, cols, sin) in SCRATCH {
-        let f = frame(Vector(x.map(f64::from_bits)), Vector(z.map(f64::from_bits)));
+    for (x, z, cols, sin, q) in SCRATCH {
+        let (x, z) = (Vector(x.map(f64::from_bits)), Vector(z.map(f64::from_bits)));
+        let f = frame(x, z);
         assert!(f.valid);
         let got: Vec<u64> = f.cols.iter().flat_map(|c| c.0.map(f64::to_bits)).collect();
-        assert_eq!(got, cols, "x {x:x?}");
-        assert_eq!(f.sin.to_bits(), sin, "x {x:x?}");
+        assert_eq!(got, cols, "x {x:?}");
+        assert_eq!(f.sin.to_bits(), sin, "x {x:?}");
+        let r = SO3::from_x_axis_z_hint(x, z).0.quat();
+        assert_eq!([r.w, r.x, r.y, r.z].map(f64::to_bits), q, "x {x:?}");
     }
 }
 
@@ -286,15 +337,15 @@ fn exactly_parallel_clears<S: Sample>(seed: u64, bits: (u32, u32), exp: (i32, i3
 }
 
 /// Measured worst angle of `R e_x` from `x` over the 20 000 draws, read on `R(q)` and so through
-/// `from_matrix` and `to_matrix`: `f64` 5.56 `u`, `f32` 5.89 `u`; the bound is twice the larger,
-/// rounded up.
+/// the frame's quaternion and `to_matrix`: `f64` 3.91 `u`, `f32` 3.89 `u`; the bound is twice the
+/// larger, rounded up.
 #[test]
 fn exactly_parallel_inputs_clear_the_mask() {
     let worst = parallel_worst::<f64>().max(parallel_worst::<f32>());
     assert!(worst <= PARALLEL_AXIS, "{worst} u");
 }
 
-const PARALLEL_AXIS: f64 = 12.0;
+const PARALLEL_AXIS: f64 = 8.0;
 
 fn parallel_worst<S: Sample>() -> f64 {
     match S::PRECISION {
@@ -390,8 +441,8 @@ fn a_non_finite_input_is_nan() {
 /// directions at unit scale, rotation by `‖⊖_R‖` and the sine, both in `u`. The scaled inputs are
 /// rounded, so this is the frame's conditioning on one input rounding and not zero.
 ///
-/// Measured worst over the 2 000 draws per scale, both errors and every scale: `f64` 6.33 `u`,
-/// `f32` 7.11 `u`; the bound is twice the larger, rounded up.
+/// Measured worst over the 2 000 draws per scale, both errors and every scale: `f64` 4.78 `u`,
+/// `f32` 5.03 `u`; the bound is twice the larger, rounded up.
 fn every_scale_is_reached<S: Sample>(scales: &[(f64, f64)]) -> f64 {
     let mut worst = 0.0_f64;
     for &(kx, kz) in scales {
@@ -447,10 +498,10 @@ fn every_finite_scale_is_reached() {
     assert!(worst <= FRAME_SCALE, "{worst} u");
 }
 
-const FRAME_SCALE: f64 = 15.0;
+const FRAME_SCALE: f64 = 11.0;
 
-/// The frame `[x̂ ŷ ẑ]` before `from_matrix`, orthonormal across `ψ`, its Gram matrix read to
-/// `u²`, and the quaternion `from_matrix` makes of it, unit: `|‖q‖² − 1| / u`, also to `u²`, which
+/// The frame `[x̂ ŷ ẑ]` before its quaternion, orthonormal across `ψ`, its Gram matrix read to
+/// `u²`, and the quaternion made of it, unit: `|‖q‖² − 1| / u`, also to `u²`, which
 /// is all that separates `R(q)` from a rotation. The mask is set at every draw. The definition
 /// evaluated as written reads `6.0e12 u` at `ψ = 1e-12` (`0123`'s *Context*).
 fn orthonormal_across_psi<S: Sample>(psis: &[f64]) -> (f64, f64) {
@@ -498,9 +549,10 @@ const F32_PSI: [f64; 7] = [
     core::f64::consts::PI - 1e-4,
 ];
 
-/// Measured worst over 2 000 draws per `ψ`, frame / `|‖q‖² − 1|`: `f64` 8.49 / 3.00 `u`, `f32`
-/// 8.81 / 3.37 `u` (`0123` read 7.33 and 7.62 on the frame over 400 draws per `ψ`); each bound is
-/// twice the larger, rounded up.
+/// Measured worst over 2 000 draws per `ψ`, frame / `|‖q‖² − 1|`: `f64` 9.67 / 1.42 `u`, `f32`
+/// 8.69 / 1.65 `u` (`0123` read 7.33 and 7.62 on the frame over 400 draws per `ψ`, and 3.00 and
+/// 3.37 on `q` through `SO3::from_matrix` before its amendment). The frame's bound is twice the
+/// larger, rounded up; `q`'s is 1.5 times, so that it fails on the `from_matrix` quaternion.
 #[test]
 fn the_frame_is_orthonormal_at_every_angle() {
     let (a, b) = orthonormal_across_psi::<f64>(&F64_PSI);
@@ -509,8 +561,8 @@ fn the_frame_is_orthonormal_at_every_angle() {
     assert!(b.max(d) <= QUAT_UNIT, "{b} u, {d} u");
 }
 
-const FRAME_ORTHO: f64 = 18.0;
-const QUAT_UNIT: f64 = 7.0;
+const FRAME_ORTHO: f64 = 20.0;
+const QUAT_UNIT: f64 = 2.5;
 
 /// At `f32` the definition in `f64` on the stored inputs is a reference to well below `u`: each
 /// product of two binary32 numbers is exact in binary64, and `ψ ≥ 1e-6` keeps the cancellation
@@ -538,22 +590,25 @@ fn f32_forward() -> (f64, f64) {
     (fwd, sin)
 }
 
-/// Measured worst over 2 000 draws per `ψ`: 4.09 `u` (frame `× sin ψ`) and 4.00 `u` (`sin ψ`); the
-/// bound is twice the larger, rounded up.
+/// Measured worst over 2 000 draws per `ψ`: 4.14 `u` (frame `× sin ψ`) and 0.81 `u` (`sin ψ`; the
+/// quotient by `‖z'‖ n_x` it replaced read 4.00 at `ψ = π/2`); each bound is twice its figure,
+/// rounded up.
 #[test]
 fn at_f32_the_frame_is_forward_stable() {
     let (fwd, sin) = f32_forward();
-    assert!(fwd.max(sin) <= F32_FORWARD, "{fwd} u, {sin} u");
+    assert!(fwd <= F32_FORWARD, "{fwd} u");
+    assert!(sin <= F32_SINE, "{sin} u");
 }
 
 const F32_FORWARD: f64 = 9.0;
+const F32_SINE: f64 = 2.0;
 
 // The laws, `0123` decision 6, on `laws::sample`'s distribution. Bounds are twice the worst of
-// 10^6 draws of `Rng::shaped` (the proptest's distribution), rounded up: equivariance `f64` 9.57
-// / `f32` 9.85 `u`, `R e_x ∥ x` 9.19 / 9.28 `u` (read on `R(q)`, through `from_matrix` and
-// `to_matrix`).
-const EQUIVARIANCE: f64 = 20.0;
-const AXES: f64 = 19.0;
+// 10^6 draws of `Rng::shaped` (the proptest's distribution), rounded up: equivariance `f64` 8.06
+// / `f32` 8.27 `u`, `R e_x ∥ x` 5.06 / 4.88 `u` (read on `R(q)`, through the frame's quaternion
+// and `to_matrix`).
+const EQUIVARIANCE: f64 = 17.0;
+const AXES: f64 = 11.0;
 
 fn frame_laws<S: Sample>(
     x: &[f64; 3],
@@ -715,8 +770,8 @@ fn dual_worst<S: Sample>(psis: &[f64]) -> (f64, f64) {
 /// `NUMERICS.md` §14's row for the Jacobians: `Dual<S, 6>` through the value function and
 /// `rminus` (`lminus` for the left), both sides, both precisions.
 ///
-/// Measured worst, relative where `sin ψ ≥ √u` / weighted everywhere: `f64` 12.47 / 12.47 `u`,
-/// `f32` 12.04 / 11.68 `u`, both at the uniform draws; each bound is twice the larger, rounded up.
+/// Measured worst, relative where `sin ψ ≥ √u` / weighted everywhere: `f64` 12.60 / 12.60 `u`,
+/// `f32` 10.21 / 10.20 `u`, both at the uniform draws; each bound is twice the larger, rounded up.
 #[test]
 fn from_x_axis_z_hint_jacobians_match_dual() {
     let ((a, b), (c, d)) = (dual_worst::<f64>(&F64_PSI), dual_worst::<f32>(&F32_PSI));
@@ -724,8 +779,8 @@ fn from_x_axis_z_hint_jacobians_match_dual() {
     assert!(b.max(d) <= JAC_DUAL_WEIGHTED, "{b} u, {d} u");
 }
 
-const JAC_DUAL: f64 = 25.0;
-const JAC_DUAL_WEIGHTED: f64 = 25.0;
+const JAC_DUAL: f64 = 26.0;
+const JAC_DUAL_WEIGHTED: f64 = 26.0;
 
 /// The Jacobians' rotation, sine and mask are the value function's to the bit, both sides, on
 /// valid and degenerate inputs alike; the Jacobians are zero on a finite degenerate input and NaN
