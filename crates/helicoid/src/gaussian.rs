@@ -6,7 +6,7 @@
 //! of GG.14's seven misreadings (V1, `NEES = 3.2·10³` at a 197 m pose) and nothing in a raw matrix
 //! shows it.
 
-use crate::{Jac, Left, LieGroup, Right, Side, Tangent};
+use crate::{Jac, Left, LieGroup, Product, Right, Side, Tangent};
 use core::array;
 use core::marker::PhantomData;
 use helicoid_linalg::{chol, solve_lower, Matrix, Real, Vector};
@@ -160,6 +160,21 @@ impl<S: Real, G: LieGroup<S>, const D: usize> Gaussian<S, G, Right, D> {
     pub fn to_left(&self) -> Gaussian<S, G, Left, D> {
         Gaussian::new(self.mean, self.mean.adjoint().sandwich(&self.cov))
     }
+
+    /// The law of `X⁻¹`: a **left** law on `mean⁻¹` with the same covariance, exactly
+    /// (GG.15(a), `0124`): `(μ Exp ξ)⁻¹ = Exp(−ξ) μ⁻¹`, and `−ξ` has the covariance of `ξ`.
+    ///
+    /// No truncation and no rounding: the covariance is copied bit for bit and the mean is
+    /// `mean.inverse()`. A caller that wants the law on the right calls
+    /// [`to_right`](Gaussian::to_right) after, GG.8's exact change of side.
+    #[inline]
+    pub fn inverse(&self) -> Gaussian<S, G, Left, D> {
+        Gaussian {
+            mean: self.mean.inverse(),
+            cov: self.cov,
+            _side: PhantomData,
+        }
+    }
 }
 
 impl<S: Real, G: LieGroup<S>, const D: usize> Gaussian<S, G, Left, D> {
@@ -170,6 +185,187 @@ impl<S: Real, G: LieGroup<S>, const D: usize> Gaussian<S, G, Left, D> {
     pub fn to_right(&self) -> Gaussian<S, G, Right, D> {
         Gaussian::new(self.mean, self.mean.inverse().adjoint().sandwich(&self.cov))
     }
+
+    /// The law of `X⁻¹`: a **right** law on `mean⁻¹` with the same covariance, exactly
+    /// (GG.15(a), `0124`): `(Exp(ξ) μ)⁻¹ = μ⁻¹ Exp(−ξ)`. The covariance is copied bit for bit;
+    /// [`to_left`](Gaussian::to_left) after keeps the left side.
+    #[inline]
+    pub fn inverse(&self) -> Gaussian<S, G, Right, D> {
+        Gaussian {
+            mean: self.mean.inverse(),
+            cov: self.cov,
+            _side: PhantomData,
+        }
+    }
+}
+
+/// A joint law of two elements of one group: `Σ` is `E[ξ ξᵀ]`, `ξ = (ξ_a, ξ_b)` in
+/// `Product<G, G>`'s dense order, so `Σ_ab = E[ξ_a ξ_bᵀ]` is the block above the diagonal
+/// (GG.15, `0124`).
+///
+/// The joint is built with [`Gaussian::new`] and [`Product::from_parts`]; there is no other
+/// constructor and no `marginals`. Two poses under one parent with their `12 x 12` covariance:
+///
+/// ```
+/// use helicoid::{Gaussian, LieGroup, Product, Right, Twist, SE3};
+/// use helicoid_linalg::{Matrix, Vector};
+///
+/// let a = SE3::<f64>::exp(&Twist { phi: Vector([0.1, 0.2, 0.3]), rho: [Vector([1.0, 2.0, 3.0])] });
+/// let b = a * SE3::exp(&Twist { phi: Vector([0.01, 0.0, 0.0]), rho: [Vector([0.12, 0.0, 0.0])] });
+/// // Rows and columns 0..6 are `ξ_a`, 6..12 `ξ_b`; the upper-right block is `Σ_ab = E[ξ_a ξ_bᵀ]`.
+/// let mut cov = Matrix::<f64, 12, 12>::identity().scale(1e-4);
+/// for i in 0..6 {
+///     cov.set(i, 6 + i, 0.9e-4);
+///     cov.set(6 + i, i, 0.9e-4);
+/// }
+/// let joint = Gaussian::<f64, Product<SE3<f64>, SE3<f64>>, Right, 12>::new(
+///     Product::from_parts(a, b),
+///     cov,
+/// );
+/// // `a⁻¹ b` on the right; `D` is named by the binding.
+/// let rel: Gaussian<f64, SE3<f64>, Right, 6> = joint.between();
+/// let (_, positive_definite) = rel.whitener();
+/// assert!(positive_definite);
+/// let _chain = joint.compose::<6>();
+/// ```
+///
+/// Both operations are first order (GG.15(b), GG.9(b)): the covariance is right to relative
+/// `O(Σ)` and the mean to `O(Σ)`. With correlated factors the second-order term of the mean —
+/// `½ E[u, v]`, `u = −Ad_{F⁻¹} ξ_a`, `v = ξ_b` for the right `between` — is linear in `Σ_ab` and
+/// does not vanish: about `σ` of one standard deviation. It is **not applied** (GG.15(c)).
+///
+/// Rounding: componentwise within `γ_k |J||Σ||J|ᵀ` of the inputs, `J = [J_a J_b]` the row of
+/// `NUMERICS.md` §2.3, `k = 24`: twice the worst measured against the dense twin over `10⁵`
+/// cases per group, both sides, both precisions (11.6 on Sim(3)).
+/// Where the factors are strongly correlated the four terms of `J Σ Jᵀ` cancel, and the loss is
+/// **in the stored `Σ`**: perturbing its entries by `u` already moves the answer by `u |Σ|`, so no
+/// algorithm on a stored joint recovers it. On GG.15(d)'s rigid pair (a camera known to
+/// `(0.3, 0.3, 1)°` and `(2, 2, 10)` cm, a second one attached to it to `0.005°` and `0.1` mm) the
+/// result keeps about ten digits at `f64` (`9.5·10⁻¹¹` relative on the diagonal) and **one at
+/// `f32`** (`6.8·10⁻²`): hold such a joint at `f64`.
+/// Nothing is factored, so a semidefinite joint is legal; an indefinite result is what
+/// [`mahalanobis_sq`](Gaussian::mahalanobis_sq)'s mask reports.
+///
+/// `D2 == 2 D` is asserted at monomorphization and `D == G::DOF` by [`Gaussian::new`]; stable Rust
+/// cannot compute `D` from `D2`, so a binding or a turbofish names it:
+///
+/// ```compile_fail,E0080
+/// use helicoid::{Gaussian, LieGroup, Product, Right, SO3};
+/// use helicoid_linalg::Matrix;
+/// let joint = Gaussian::<f64, Product<SO3<f64>, SO3<f64>>, Right, 6>::new(
+///     Product::from_parts(SO3::identity(), SO3::identity()),
+///     Matrix::identity(),
+/// );
+/// let _ = joint.between::<4>();
+/// ```
+///
+/// Positive control:
+///
+/// ```
+/// use helicoid::{Gaussian, LieGroup, Product, Right, SO3};
+/// use helicoid_linalg::Matrix;
+/// let joint = Gaussian::<f64, Product<SO3<f64>, SO3<f64>>, Right, 6>::new(
+///     Product::from_parts(SO3::identity(), SO3::identity()),
+///     Matrix::identity(),
+/// );
+/// let _ = joint.between::<3>();
+/// ```
+impl<S: Real, G: LieGroup<S>, Sd: Side, const D2: usize> Gaussian<S, Product<G, G>, Sd, D2> {
+    /// The law of `first⁻¹ · second`, first order (GG.15), on the joint's side; the mean is
+    /// `second.inv_mul(&first)` ([`LieGroup::inv_mul`]).
+    ///
+    /// Right: `[J_a J_b] = [−Ad_{F⁻¹}, I]`, `F = a⁻¹ b`; left: `Ad_{a⁻¹} [−I, I]` (`NUMERICS.md`
+    /// §2.3). No Jacobian is taken from the caller: the side is the law's, so the left pair cannot
+    /// meet a right law. Accuracy as stated on this `impl`.
+    #[inline]
+    pub fn between<const D: usize>(&self) -> Gaussian<S, G, Sd, D> {
+        const { assert!(D2 == 2 * D, "a joint law has twice its factor's dimension") };
+        let (a, b) = self.mean.parts();
+        let cov = match Sd::IS_RIGHT {
+            true => k1::<S, G, D, D2, true>(&a.inv_mul(b).adjoint(), &self.cov, 0),
+            false => k2::<S, G, D, D2>(&a.inverse().adjoint(), &self.cov),
+        };
+        Gaussian::new(b.inv_mul(a), cov)
+    }
+
+    /// The law of `first · second`, first order (GG.15, GG.9(c) with the cross terms), on the
+    /// joint's side; the mean is `first * second`.
+    ///
+    /// Right: `[J_a J_b] = [Ad_{b⁻¹}, I]`; left: `[I, Ad_a]` (`NUMERICS.md` §2.3). Accuracy as
+    /// stated on this `impl`.
+    #[inline]
+    pub fn compose<const D: usize>(&self) -> Gaussian<S, G, Sd, D> {
+        const { assert!(D2 == 2 * D, "a joint law has twice its factor's dimension") };
+        let (a, b) = self.mean.parts();
+        let cov = match Sd::IS_RIGHT {
+            true => k1::<S, G, D, D2, false>(&b.inverse().adjoint(), &self.cov, 0),
+            false => k1::<S, G, D, D2, false>(&a.adjoint(), &self.cov, D),
+        };
+        Gaussian::new(*a * *b, cov)
+    }
+}
+
+/// The `D x D` block of `m` whose top-left entry is `(r0, c0)`.
+#[inline]
+fn block<S: Real, const D: usize, const D2: usize>(
+    m: &Matrix<S, D2, D2>,
+    r0: usize,
+    c0: usize,
+) -> Matrix<S, D, D> {
+    Matrix::from_cols(array::from_fn(|c| {
+        Vector(array::from_fn(|r| m.get(r0 + r, c0 + c)))
+    }))
+}
+
+/// K1 of `NUMERICS.md` §2.3 (`0124`): `A Σ_pp Aᵀ + s (X + Xᵀ) + Σ_qq`, `X = A Σ_pq`, the factor `p`
+/// at `p0` (`0` or `D`) and `q` the other, `s = −1` where `MINUS`. `A Σ_pp Aᵀ` by `sandwich`, `X` by
+/// `apply` on `Σ_pq`'s columns, and the lower triangle as `((S_rc ± X_rc) ± X_cr) + (Σ_qq)_rc`; the
+/// upper one is left for [`Gaussian::new`] to overwrite.
+#[inline]
+fn k1<S: Real, G: LieGroup<S>, const D: usize, const D2: usize, const MINUS: bool>(
+    a: &G::Jac,
+    cov: &Matrix<S, D2, D2>,
+    p0: usize,
+) -> Matrix<S, D, D> {
+    let q0 = D - p0;
+    let s = a.sandwich::<D>(&block::<S, D, D2>(cov, p0, p0));
+    let pq = block::<S, D, D2>(cov, p0, q0);
+    let x: Matrix<S, D, D> = Matrix::from_cols(array::from_fn(|c| {
+        let mut col = [S::zero(); D];
+        a.apply(&G::Tangent::read_dense(&pq.col(c).0))
+            .write_dense(&mut col);
+        Vector(col)
+    }));
+    Matrix::from_cols(array::from_fn(|c| {
+        Vector(array::from_fn(|r| {
+            if r < c {
+                return S::zero();
+            }
+            let (xrc, xcr, qq) = (x.get(r, c), x.get(c, r), cov.get(q0 + r, q0 + c));
+            let t = if MINUS {
+                (s.get(r, c) - xrc) - xcr
+            } else {
+                (s.get(r, c) + xrc) + xcr
+            };
+            t + qq
+        }))
+    }))
+}
+
+/// K2 of `NUMERICS.md` §2.3 (`0124`): `A T Aᵀ`, `T_rc = (((Σ_aa)_rc − (Σ_ba)_rc) − (Σ_ba)_cr) +
+/// (Σ_bb)_rc` on the lower triangle of the joint, mirrored, then one `sandwich`.
+#[inline]
+fn k2<S: Real, G: LieGroup<S>, const D: usize, const D2: usize>(
+    a: &G::Jac,
+    cov: &Matrix<S, D2, D2>,
+) -> Matrix<S, D, D> {
+    let t = Matrix::from_cols(array::from_fn(|c| {
+        Vector(array::from_fn(|r| {
+            let (i, j) = if r >= c { (r, c) } else { (c, r) };
+            ((cov.get(i, j) - cov.get(D + i, j)) - cov.get(D + j, i)) + cov.get(D + i, D + j)
+        }))
+    }));
+    a.sandwich::<D>(&t)
 }
 
 /// A [`Gaussian`] with `Σ = L Lᵀ` factored, from [`Gaussian::whitener`]: a `χ²` gate's many

@@ -18,7 +18,7 @@ stated side; and consumer migrations onto `helicoid` without unrecorded regressi
 | Γ₁, Γ₂, directional Jacobians (§4) | Done ([`0064`](./decisions/0064-the-integrated-exponentials-reuse-the-swept-switches.md), #127, #128): `so3::{gamma1, gamma2, gamma_apply_jacobians::<M>}`, `M` 1 or 2 (one coefficient evaluation, [`0066`](./decisions/0066-gamma-shares-its-coefficients-and-a-gaussian-factors-once.md)); the twin `reference::gamma_apply`; corpus id `so3_gamma2` at both precisions; the seeded defect Γ₂ from Γ₁'s coefficients |
 | `Exp`, Γ₁ and Γ₂ from one evaluation (§4) | Done ([`0119`](./decisions/0119-exp-and-gamma-share-one-evaluation.md)): `so3::{exp_gamma_apply, exp_gamma_apply_jacobians}` and the alias `GammaJacobians`, each output the separate calls' to the bit; no corpus id of its own, read on the `so3_gamma2` and `so3_exp` records |
 | `Gaussian<S, G, Sd, D>` (§5) | Done ([`0065`](./decisions/0065-a-gaussian-names-its-side-and-is-stored-symmetric.md), #129, #130): `to_left`, `to_right`, `propagate`, `mahalanobis_sq`, and `whitener` for many-point gating ([`0066`](./decisions/0066-gamma-shares-its-coefficients-and-a-gaussian-factors-once.md)); the round-trip bound and the twins on SE(3), SE₂(3), SO(3), SO(3)×ℝ³; corpus ids `gaussian_mahalanobis_{se3,se23}` |
-| Joint-law operations `Gaussian::{between, compose, inverse}`, `LieGroup::{inv_mul, inv_mul_jacobians}` (§5) | Not started ([`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md), ready) |
+| Joint-law operations `Gaussian::{between, compose, inverse}`, `LieGroup::{inv_mul, inv_mul_jacobians}` (§5) | Done ([`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)): `NUMERICS.md` §2.3's `X⁻¹Y` row and the kernels K1, K2; the twins `reference::gaussian_{between, compose}` within `γ_24 \|J\|\|Σ\|\|J\|ᵀ` on SO(3), SE(3), SE₂(3), Sim(3), ℝ³ at both sides and precisions; the side diagram, `between` after `inverse`, GG.9(c), and three negative controls; bench rows `gaussian/{between,compose}_se3/{right,left}`. No corpus id (D7) |
 | Consumer migrations (§6) | Not started |
 
 ## 0. Non-goals and guardrails — read first
@@ -149,6 +149,12 @@ pub struct Gaussian<S: Real, G: LieGroup<S>, Sd: Side, const D: usize> {
 - `whitener(&self) -> (Whitener, S::Mask)`: $L$ once, then `Whitener::mahalanobis_sq(x) -> S` per
   point, `mahalanobis_sq`'s value to the bit ([`0066`](./decisions/0066-gamma-shares-its-coefficients-and-a-gaussian-factors-once.md)).
 - Side is encoded in the type for invariant safety.
+- `inverse(&self)`: the law of $X^{-1}$ on the other side, exact: `Right` → `Left` and back, the
+  covariance copied bit for bit (GG.15(a)).
+- On a joint law `Gaussian<S, Product<G, G>, Sd, D2>`, $\Sigma_{ab} = \mathbb E[\xi_a\xi_b^\top]$ above
+  the diagonal: `between::<D>()`, the law of $a^{-1}b$ (mean `b.inv_mul(&a)`), and `compose::<D>()`,
+  that of $ab$, first order on the joint's side, through `NUMERICS.md` §2.3's kernels K1 and K2;
+  no Jacobian from the caller, `D2 == 2D` asserted at monomorphization ([`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)).
 
 [`0065`](./decisions/0065-a-gaussian-names-its-side-and-is-stored-symmetric.md) fixes what this leaves open:
 - `new` is the only constructor. Only `cov`'s lower triangle is read, and every value a method
