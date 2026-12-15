@@ -140,6 +140,7 @@ const RUNNERS: &[Runner] = &[
             "quat_renormalize",
             "mat2_inverse_adj",
             "rq3",
+            "so3_chordal_mean",
         ],
         answers: &[
             "eig3",
@@ -159,6 +160,7 @@ const RUNNERS: &[Runner] = &[
             "quat_renormalize",
             "mat2_inverse_adj",
             "rq3",
+            "so3_chordal_mean",
         ],
     },
     Runner {

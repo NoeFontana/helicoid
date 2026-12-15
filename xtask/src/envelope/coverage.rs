@@ -102,6 +102,8 @@ pub(super) fn required() -> Vec<String> {
     // `0120`'s, the third derivative, a primal with no Jacobian id.
     ids.extend(["so3", "rn", "se3"].map(|g| format!("{g}_spline_jerk")));
     ids.push("rn_spline_gram".to_string());
+    // `0122`'s, the weighted chordal mean, with its corpus file in the same step.
+    ids.push("so3_chordal_mean".to_string());
     ids
 }
 

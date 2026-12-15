@@ -26,6 +26,8 @@
 //!   [`ROTATION_ITERATIONS`] steps.
 //! - `rq3` (`docs/decisions/0117` decision 9): `QR` (Householder) of `Mᵀ J`, `J` the reversal,
 //!   turned into `M = U R` and put in that record's convention by exact sign changes.
+//! - `so3_chordal_mean` (`docs/decisions/0122` decision 6): `UnitQuaternion::mean_of`, the top
+//!   eigenvector of `Σ qᵢqᵢᵀ`, on the records whose weights are all equal; `q` alone.
 //!
 //! The matrices of `eig3` and `chol_*` are exactly symmetric, so the triangle read changes nothing;
 //! the corpus test asserts it. In binary64 every record is answered, `@f32` strata included: the protocol
@@ -36,7 +38,8 @@
 use std::collections::BTreeMap;
 
 use nalgebra::{
-    Cholesky, Quaternion, RealField, Rotation3, SMatrix, SVector, Schur, SymmetricEigen, Unit, SVD,
+    Cholesky, Quaternion, RealField, Rotation3, SMatrix, SVector, Schur, SymmetricEigen, Unit,
+    UnitQuaternion, SVD,
 };
 
 /// Named arrays: a record's `in` object (its `shape` as two numbers), or the `out` of the answer.
@@ -86,7 +89,7 @@ type Evaluate = fn(&Fields) -> Result<Fields, String>;
 /// The function ids this runner answers, each with its evaluation in binary64 and in binary32:
 /// the one list, so an id cannot be advertised without an answer or answered without being
 /// advertised.
-const TABLE: [(&str, Evaluate, Evaluate); 17] = [
+const TABLE: [(&str, Evaluate, Evaluate); 18] = [
     ("eig3", eig3::<f64>, eig3::<f32>),
     ("eig_sym_n4", eig_sym4::<f64>, eig_sym4::<f32>),
     ("eig_sym_n9", eig_sym9::<f64>, eig_sym9::<f32>),
@@ -116,6 +119,7 @@ const TABLE: [(&str, Evaluate, Evaluate); 17] = [
         nearest_rotation::<f32>,
     ),
     ("rq3", rq3::<f64>, rq3::<f32>),
+    ("so3_chordal_mean", chordal_mean::<f64>, chordal_mean::<f32>),
 ];
 
 /// The iterations `SymmetricEigen`, `Schur` and `SVD` get. Their `new` is `try_new(m, T::EPSILON, 0)`,
@@ -370,6 +374,41 @@ fn rq3<T: Real>(input: &Fields) -> Result<Fields, String> {
         ("U", nalgebra_to_helicoid_matrix(&u)),
         ("valid", vec![if valid { 1.0 } else { 0.0 }]),
     ]))
+}
+
+/// `UnitQuaternion::mean_of` of the record's quaternions (`docs/decisions/0122` decision 6): the
+/// eigenvector of the largest eigenvalue of `Σ qᵢqᵢᵀ`, `try_symmetric_eigen` with 10 iterations,
+/// which is the chordal L2 mean (`docs/maths/svd3.md` PO.4(c)). It is unweighted, so a record whose
+/// weights are not all equal is answered NaN: answered, so no stratum is the runner's choice, and
+/// non-finite, as basalt answers the records it does not take (`0116`). `mean_of` `assert!`s on a
+/// zero sum and `expect`s its eigensolver to converge: a panic is NaN too. It returns no `λ`, and
+/// the metric scores `q` alone.
+///
+/// nalgebra 0.35.0's `mean_of` turns the eigenvector `v`, in `coords`' order `[i, j, k, w]`, into
+/// `Quaternion::new(v[0], v[1], v[2], v[3])`, whose arguments are `(w, i, j, k)`: the quaternion
+/// it returns is `v` read one place off, a different rotation (`mean_of`'s own doc example, three
+/// rotations about `x`, cannot tell: it reads only the roll). The runner reads `v` back, exactly,
+/// since both are `v` over its norm: `w` is the returned `k`, and `(i, j, k)` its `(w, i, j)`
+/// (`mean_of_returns_its_eigenvector_one_place_off`).
+fn chordal_mean<T: Real>(input: &Fields) -> Result<Fields, String> {
+    let w = take::<T>(input, "w", input.get("w").map_or(0, Vec::len))?;
+    let q = take::<T>(input, "q", 4 * w.len())?;
+    let nan = || fields([("q", vec![f64::NAN; 4])]);
+    let positive = w.first().is_some_and(|w0| *w0 > T::zero());
+    if !positive || w.iter().any(|x| *x != w[0]) {
+        return Ok(nan());
+    }
+    let samples: Vec<UnitQuaternion<T>> = q
+        .chunks_exact(4)
+        .map(|c| Unit::new_unchecked(Quaternion::new(c[0], c[1], c[2], c[3])))
+        .collect();
+    let mean = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        UnitQuaternion::mean_of(samples)
+    }));
+    Ok(match mean {
+        Ok(m) => fields([("q", wide(&[m.k, m.w, m.i, m.j]))]),
+        Err(_) => nan(),
+    })
 }
 
 /// `A.try_inverse()` and `A.determinant()`; `None`: a NaN inverse.
@@ -752,6 +791,55 @@ mod tests {
             .iter()
             .all(|&x| f64::from(x as f32).to_bits() == x.to_bits()));
         assert!((r - t).norm() < 1e-5, "{r}");
+        Ok(())
+    }
+
+    fn chordal(q: Vec<f64>, w: Vec<f64>) -> Result<Vec<f64>, String> {
+        get(&chordal_mean::<f64>(&input([("q", q), ("w", w)])), "q")
+    }
+
+    /// The pin's behaviour, so a nalgebra that fixes it fails here and not silently in the rows:
+    /// three copies of `q` come back as `q`'s components one place off, `(x, y, z, w)` in the
+    /// `(w, x, y, z)` slots, up to the sign of the eigenvector.
+    #[test]
+    fn mean_of_returns_its_eigenvector_one_place_off() {
+        let q = UnitQuaternion::from_quaternion(Quaternion::new(0.9f64, 0.1, 0.2, 0.3));
+        let m = UnitQuaternion::mean_of([q; 3]);
+        let s = if m.w * q.i > 0.0 { 1.0 } else { -1.0 };
+        let got = [m.w, m.i, m.j, m.k].map(|x| s * x);
+        let want = [q.i, q.j, q.k, q.w];
+        assert!(
+            got.iter().zip(want).all(|(g, w)| (g - w).abs() < 1e-14),
+            "{got:?}"
+        );
+    }
+
+    /// Three copies of `q` read back as `q` up to sign, and the midpoint of two rotations about
+    /// `z`; unequal weights, and a sum `mean_of` panics on, are NaN.
+    #[test]
+    fn the_chordal_mean_is_mean_of_read_back_on_equal_weights() -> Result<(), String> {
+        let q = [0.5, -0.5, 0.5, 0.5];
+        let got = chordal(q.repeat(3), vec![2.0; 3])?;
+        let s = got[0].signum();
+        assert!(
+            got.iter().zip(q).all(|(g, w)| (s * g - w).abs() < 1e-15),
+            "{got:?}"
+        );
+        let (c, h) = (0.75f64.cos(), 0.75f64.sin());
+        let got = chordal(vec![1.0, 0.0, 0.0, 0.0, c, 0.0, 0.0, h], vec![1.0, 1.0])?;
+        let want = [(0.75f64 / 2.0).cos(), 0.0, 0.0, (0.75f64 / 2.0).sin()];
+        let s = got[0].signum();
+        assert!(
+            got.iter().zip(want).all(|(g, w)| (s * g - w).abs() < 1e-15),
+            "{got:?}"
+        );
+        assert!(chordal(q.repeat(2), vec![1.0, 2.0])?
+            .iter()
+            .all(|x| x.is_nan()));
+        assert!(chordal(vec![0.0; 8], vec![1.0, 1.0])?
+            .iter()
+            .all(|x| x.is_nan()));
+        assert!(chordal(q.to_vec(), vec![1.0, 1.0]).is_err());
         Ok(())
     }
 

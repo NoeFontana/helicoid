@@ -196,6 +196,7 @@ side of `docs/maths/coefficients.md` CO.12.
 | `eig_sym_n{4,9,16,24,40,64}` | $A$, symmetric | `eig3`'s, at $n$; and `kappa`, $\kappa_2(D^{-1}AD^{-1})$ with $D = \mathrm{diag}(\sqrt{a_{ii}})$ where $A$ is positive definite (an exact $LDL^\top$), else 0, the scale of `NUMERICS.md` §11's relative reading ([`0111`](./decisions/0111-eig-sym-is-eig3-s-jacobi-at-general-n.md)) |
 | `svd3` | $A$ | `mp.svd_r` in the signed convention: $U, V \in \mathrm{SO}(3)$, `sigma` with $\sigma_1 \ge \sigma_2 \ge \lvert\sigma_3\rvert$, $\operatorname{sign}\sigma_3 = \operatorname{sign}\det A$; zero singular values exact by the rank in rationals ([`0101`](./decisions/0101-svd3-is-one-sided-jacobi-on-eig3-s-rotation.md)) |
 | `nearest_rotation` | $M$ | $U\,\mathrm{diag}(1, 1, d)V^\top$ from `mp.svd_r`, $d$ the exact sign of $\det M$ ([`0102`](./decisions/0102-the-nearest-rotation-takes-newton-where-it-is-well-posed.md)) |
+| `so3_chordal_mean` | $(q_1 \dots q_n, w_1 \dots w_n)$, `q` the $4n$ stacked | ([`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md) decision 6) `mp.svd_r` of $M = \sum_i w_iR(q_i/\lVert q_i\rVert)$, the exact sum of the stored samples in rationals ($R(q/\lVert q\rVert) = R_h(q)/\lVert q\rVert^2$, $R_h$ homogeneous): `q` the quaternion of $U\,\mathrm{diag}(1, 1, d)V^\top$, $d = \operatorname{sign}\det M$ exactly, and `lambda` $= (d\sigma_3, \sigma_2, \sigma_1)/W$, $W = \sum_iw_i$, ascending; a singular value zero by $M$'s rank is 0. Where the mean is not unique ($\sigma_2 + d\sigma_3 = 0$, decided in rationals as `nearest_rotation`'s) `q` is 0, no rotation being the reference, and $\lambda_1 = -\lambda_2$ exactly. Cross-checks: $\lambda^2$ the eigenvalues of $M^\top M/W^2$, $\operatorname{sign}\lambda_1 = \operatorname{sign}\det M$, $R(q)^\top M$ symmetric with the eigenvalues $W\lambda$, and `q` the top eigenvector of $\sum_iw_iq_iq_i^\top/\lVert q_i\rVert^2$ (`maths/svd3.md` PO.4(c)) |
 | `rq3` | $M$ | RQ.1's construction (`maths/rq3.md`) at 120 digits: `U` (zeros below), `R`, $u_{11}$'s sign checked against $\det M$ and the rank of $(m_2, m_3)$ decided in rationals, a dependent pair completed by `NUMERICS.md` §22's axis rule; `kappa_U`, `kappa_R` the 2-norms of RQ.6's linear map, 0 where it is not unique ([`0117`](./decisions/0117-rq-and-lq-are-gram-schmidt-twice-on-scaled-rows.md)) |
 | `chol_n{3,6}` | $A$, symmetric | `valid` decided exactly by an $LDL^\top$ in rationals; `L` = `mp.cholesky`, zeros where `valid` is 0 |
 | `chol_solve_n{3,6}` | $(A, b)$ | `mp.lu_solve` of the equilibrated system $DAD$, $D = \mathrm{diag}(A)^{-1/2}$ |
@@ -316,6 +317,24 @@ Series are summed until the term's norm is below $10^{-110}$ relative. Phase 2's
   `rq:near-singular-1e-k`, k = 4, 8, 12 (2, 4, 6); `rq:negative-det`; `rq:rank-bottom`;
   `rq:zero` (4); `rq:rotation`; `rq:scale-{up,down}`. 16 records per stratum, 32 for `rq:random`,
   64 in the deep tier.
+
+- `so3_chordal_mean`'s ([`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)
+  decision 6), each named value its own stratum, the others fixed: every weight 1 but
+  `w:graded`'s. `spread:<t>`, $t \in \{0, 10^{-8}, 10^{-4}, 10^{-1}, 1\}$: $n = 16$ rotations
+  $C\,\mathrm{Exp}(a_ie_i)$ about a Haar centre $C$, $e_i$ uniform on S², $a_i$ uniform in $[0, t]$
+  (`spread:0` is $n$ copies of $C$). `n:<n>`, $n \in \{1, 2, 8, 64\}$: that cluster at
+  $t = 10^{-2}$. `gap:1e-6`: $n = 4$ rotations $Q\,R_z(t_i)\,Q'$, $Q, Q'$ Haar, $t_i = t_0 + 2\pi i/4$
+  with $t_0$ moved by $2\arcsin g$: $\sigma = (4, 2g, 2g)$, $d = 1$, so $\lambda_1 + \lambda_2 = g = 10^{-6}$
+  to the rounding ($10^{-16}$ relative; $3\%$ at binary32). `gap:0`: exactly non-unique sums of
+  Hurwitz units (components $0, \pm\frac12, \pm1$, exact at both precisions), $\{1, k\}$ and
+  $\{1, \omega, \omega^2\}$ (rank 1, $\omega$ the turn by $2\pi/3$ about the diagonal),
+  $\{1, i, j\}$ ($\sigma = (1, 1, 1)$, $d = -1$) and $\{1, i, j, k\}$ ($M = 0$), each left and right
+  multiplied by a Hurwitz unit, each sample's sign drawn. `det:neg`: four records of the three
+  half turns $\{i, j, k\}$ so multiplied ($M = -QQ'$, not unique), then three Haar rotations
+  drawn until $\det M < 0$ in rationals. `w:graded`: the $t = 10^{-1}$ cluster, the first weight
+  1 and the others log-uniform in $[10^{-12}, 1]$. `qsign`: the `n:16` cluster at $t = 10^{-2}$
+  with every odd sample's quaternion negated. **12 records per stratum**, 64 in the deep tier,
+  then the `@f32` twin of each, the same draws rounded once to binary32: 336 records, 0.66 MB.
 
 - The spline ids' ([`0116`](./decisions/0116-the-spline-is-measured-before-it-ships.md)
   decision 2), one axis at a time off one default cell, `inc:generic`: every increment
@@ -548,6 +567,8 @@ any is not detected** by its named mechanism.
 | $\ddot\lambda$ without its $h^{-2}$ (`0116`) | `h:1e-3` and `h:1e3` of `so3_spline_acc` and `rn_spline_acc`, and their twins, read more than $1024\times$ the clean max; every other stratum, all at $h = 1$, reads the clean max to the bit |
 | $\dot\omega^{(j)}$ without its 2 in the jerk's $\mathrm{ad}(d_j)$ argument ([`0120`](./decisions/0120-the-spline-owes-a-third-derivative.md)) | every `so3_spline_jerk` stratum but `inc:tiny` (and its twin) reads more than $1024\times$ the clean max |
 | $\dddot\lambda$ without its $h^{-3}$ (`0120`) | `h:1e-3` and `h:1e3` of `so3_spline_jerk` and `rn_spline_jerk`, and their twins, read more than $1024\times$ the clean max; every other stratum reads the clean max to the bit |
+| the chordal mean's conditioning read from `svd3`'s $(\lvert\sigma_3\rvert, \sigma_2, \sigma_1)/W$, without $d$ ([`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md) decision 6) | `det:neg` of `so3_chordal_mean` reads more than $1024\times$ the clean max (at least 1), at `f64` and `f32`, the clean max the seeded composition's (`xtask/src/seeded/chordal.rs`, `xtask/src/conformance/selftest_chordal.rs`) |
+| the chordal mean as the normalized weighted sum of the quaternions (`0122`) | `qsign` of `so3_chordal_mean` reads more than $1024\times$ the clean max, at `f64` and `f32` |
 | a Gram matrix without its $h^{1-2r}$ (`0116`) | `rn_spline_gram` misses its 0-ulp bar at $h \ne 1$ and meets it at $h = 1$, at both precisions; the clean Gram meets it everywhere |
 
 ## 11. Definition of done

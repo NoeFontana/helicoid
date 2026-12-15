@@ -73,5 +73,7 @@ pub(crate) fn registry() -> Vec<Registered> {
     all.extend(crate::seeded::registry());
     // `0116`'s clean spline evaluator, which only a named run or the self-test evaluates.
     all.push(crate::seeded::spline::registered());
+    // `0122`'s clean chordal mean, the twin's composition, likewise.
+    all.push(crate::seeded::chordal::registered());
     all
 }
