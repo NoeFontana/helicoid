@@ -11,10 +11,12 @@
 //! type is the matrix itself.
 //!
 //! The module is public for the integrated exponentials [`gamma1`], [`gamma2`] and
-//! [`gamma_apply_jacobians`] (`docs/PHASE5.md` §4, `0064`); the group and its tangent are also at the
-//! crate root.
+//! [`gamma_apply_jacobians`] (`docs/PHASE5.md` §4, `0064`) and the weighted chordal mean
+//! [`chordal_mean`] (`0122`); the group and its tangent are also at the crate root.
 
+mod chordal;
 mod gamma;
+pub use chordal::chordal_mean;
 pub use gamma::{
     exp_gamma_apply, exp_gamma_apply_jacobians, gamma1, gamma2, gamma_apply_jacobians,
     GammaJacobians,
