@@ -79,11 +79,13 @@ pub(crate) use kernel::exp_gamma_switches;
 // The sweep and the tests read `(b, d, e)` alone; the library through `q_five_coeffs`.
 #[cfg(any(test, feature = "__sweep"))]
 pub(crate) use kernel::q_coeffs;
+// Dekker's and Knuth's error-free terms, which `SO3::from_x_axis_z_hint` also takes (`0123`).
 pub(crate) use kernel::{
     b_takes_exact_arm, exp_coeffs, exp_gamma_coeffs, exp_gamma_coeffs_dz, gamma2_coeffs, jr_coeffs,
     jr_coeffs_sinc, jr_inv_coeff, jr_inv_coeff_dz, log_ratio, log_ratio_scale, log_ratio_short,
     log_ratio_takes_short_arm, q_five_coeffs,
 };
+pub(crate) use kernel::{halves, product_error, square_error, sum_error};
 pub(crate) use sim3::{
     sim3_coeffs, sim3_coeffs_scaled, sim3_coeffs_scaled_pair, sim3_v, sim3_v_scaled, unscale,
     Sim3Coeffs,

@@ -4,6 +4,8 @@
 use helicoid_linalg::{Blend, Mask, Mat3, Real, Vec3, Vector};
 
 use super::SO3;
+use crate::coeffs::{halves, product_error, square_error, sum_error};
+use crate::quat::Quat;
 use crate::s2::basis;
 use crate::side::Side;
 
@@ -26,7 +28,7 @@ fn over<S: Real>(v: Vec3<S>, d: S) -> Vec3<S> {
 /// `sin ψ`, the mask, and the three scalars of SO.17 from the scaled quantities (`0123` decision 5).
 #[derive(Clone, Copy)]
 pub(crate) struct Frame<S: Real> {
-    /// `[x̂ ŷ ẑ]`, before `SO3::from_matrix`.
+    /// `[x̂ ŷ ẑ]`, before [`frame_quat`].
     pub(crate) cols: [Vec3<S>; 3],
     pub(crate) sin: S,
     pub(crate) valid: S::Mask,
@@ -62,17 +64,22 @@ pub(crate) fn frame<S: Real>(x: Vec3<S>, z: Vec3<S>) -> Frame<S> {
             let xh = over(xs, nx);
             let cs = over(c, S::select(cpos, mc, one));
             let nc = cs.norm();
-            let y0 = over(cs, S::select(cpos, nc, one));
-            // `y0` is orthogonal to `xh` only to `u / sin ψ`; these two cross products take it to a
-            // few `u` of their own length at every `ψ` (SO.16(c)).
-            let w = xh.cross(y0);
+            // `c'` is orthogonal to `xh` only to `u / sin ψ` of its length; these two cross
+            // products take the frame to a few `u` of orthonormal at every `ψ` (SO.16(c)).
+            let w = xh.cross(cs);
             let zh = over(w, w.norm());
             let yh = zh.cross(xh);
+            // `μ = ‖c‖` and `d = z'·x'`, so `sin ψ = μ/hypot(μ, d)` (Lagrange's identity): the
+            // smaller over the larger, `r ≤ 1`, and `1` or `r` over `√(1 + r²)`.
             let mcn = mc * nc;
-            let sin = mcn / (zs.norm() * nx);
+            let d = zs.dot(xs);
+            let a = d.abs();
+            let le = a.le(mcn);
+            let r = S::select(le, a, mcn) / S::select(le, mcn, a);
+            let sin = S::select(le, one, r) / (one + r * r).sqrt();
             let inv_x = one / (mx * nx);
             let inv_z_sin = nx / (mz * mcn);
-            let cot = zs.dot(xs) / mcn;
+            let cot = d / mcn;
             ([xh, yh, zh], sin, inv_x, inv_z_sin, cot)
         },
         move || {
@@ -114,6 +121,92 @@ fn degenerate<S: Real>(
     (cols, s, s, s, s)
 }
 
+/// `a + b` and its rounding error (Knuth's two-sum).
+#[inline]
+fn two_sum<S: Real>(a: S, b: S) -> (S, S) {
+    let s = a + b;
+    (s, sum_error(a, b, s))
+}
+
+/// The unit quaternion of the frame `[x̂ ŷ ẑ]` (`NUMERICS.md` §23, `0123` decision 2, SO.16(d)):
+/// Shepperd's column of `K + I` at `SO3::from_matrix`'s pivot, `4 q_j q`, exactly in two words
+/// (sums and differences of the entries, Knuth's two-sum), divided by its own norm to `u²`
+/// (Dekker's products, no fused multiply-add), each component rounded once. The pivot is positive.
+/// `SO3::from_matrix`'s quotients round the column and its scale apart, and read `|‖q‖² − 1|` up
+/// to `3 u` and `R e_x` up to `3.7 u` off `x` on this frame.
+#[inline]
+fn frame_quat<S: Real>([xh, yh, zh]: [Vec3<S>; 3]) -> Quat<S> {
+    let one = S::one();
+    let ([m00, m10, m20], [m01, m11, m21], [m02, m12, m22]) = (xh.0, yh.0, zh.0);
+    // `SO3::from_matrix`'s candidates and choice, to the bit.
+    let trace = (m00 + m11) + m22;
+    let (c0, c1, c2, c3) = (
+        one + trace,
+        (one + m00 - m11) - m22,
+        (one + m11 - m00) - m22,
+        (one + m22 - m00) - m11,
+    );
+    let best01 = c1.lt(c0);
+    let best23 = c3.lt(c2);
+    let first = S::select(best23, c2, c3).lt(S::select(best01, c0, c1));
+    // The pivot's candidate and signed diagonal, and the other three entries' summands in
+    // `(w, x, y, z)` order.
+    let ((cp, t0, t1, t2), (a1, b1, a2, b2, a3, b3)) = S::branch(
+        first,
+        move || {
+            S::branch(
+                best01,
+                move || ((c0, m00, m11, m22), (m21, -m12, m02, -m20, m10, -m01)),
+                move || ((c1, m00, -m11, -m22), (m21, -m12, m01, m10, m02, m20)),
+            )
+        },
+        move || {
+            S::branch(
+                best23,
+                move || ((c2, -m00, m11, -m22), (m02, -m20, m01, m10, m12, m21)),
+                move || ((c3, -m00, -m11, m22), (m10, -m01, m02, m20, m12, m21)),
+            )
+        },
+    );
+    let (s0, e0) = two_sum(t0, t1);
+    let (s1, e1) = two_sum(s0, t2);
+    let (p, e2) = two_sum(one, s1);
+    let col = [
+        (p, (e0 + e1) + e2),
+        two_sum(a1, b1),
+        two_sum(a2, b2),
+        two_sum(a3, b3),
+    ];
+    // `y = 1/(2√c_j)`, Shepperd's own scale, is `1/‖col‖` to a few `u`: `col y = v + t` to `u²`,
+    // `v` rounded and `t` its error, exactly through Dekker's halves.
+    let y = S::lit(0.5) / cp.sqrt();
+    let ys = halves(y);
+    let vt = col.map(|(h, l)| {
+        let v = h * y;
+        (v, product_error(halves(h), ys, v) + l * y)
+    });
+    // `e = 1 − ‖v + t‖²` to `u²`, a few `u`: `Σ v²` exactly through the halves of each `v`, and
+    // one Newton step on `1/√`, `q = (v + t)(1 + e/2)`, leaves `‖q‖² − 1 = O(e²)`.
+    let sq = vt.map(|(v, _)| v * v);
+    let (n01, n012) = (sq[0] + sq[1], (sq[0] + sq[1]) + sq[2]);
+    let n2 = n012 + sq[3];
+    let sq_lo = vt.map(|(v, _)| square_error(halves(v), v * v));
+    let n2_lo = ((sum_error(sq[0], sq[1], n01) + sum_error(n01, sq[2], n012))
+        + sum_error(n012, sq[3], n2))
+        + ((sq_lo[0] + sq_lo[1]) + (sq_lo[2] + sq_lo[3]))
+        + S::lit(2.0)
+            * ((vt[0].0 * vt[0].1 + vt[1].0 * vt[1].1) + (vt[2].0 * vt[2].1 + vt[3].0 * vt[3].1));
+    let half_e = S::lit(0.5) * ((one - n2) - n2_lo);
+    let q = |(v, t): (S, S)| v + (t + v * half_e);
+    let (qp, q1, q2, q3) = (q(vt[0]), q(vt[1]), q(vt[2]), q(vt[3]));
+    let (w, x, y, z) = S::branch(
+        first,
+        move || S::branch(best01, move || (qp, q1, q2, q3), move || (q1, qp, q2, q3)),
+        move || S::branch(best23, move || (q1, q2, qp, q3), move || (q1, q2, q3, qp)),
+    );
+    Quat { w, x, y, z }
+}
+
 impl<S: Real> SO3<S> {
     /// `(R, sin ψ, valid)`: `R = [x̂ ŷ ẑ]`, `x̂` along `x` exactly, `ẑ` the hint `z` made orthogonal
     /// to it, `ŷ = ẑ × x̂` (`NUMERICS.md` §23, `0123`).
@@ -123,12 +216,18 @@ impl<S: Real> SO3<S> {
     /// matters. `R` is the frame's orientation in the inputs' frame: `R v` takes coordinates in the
     /// frame to the inputs'. The frame is right-handed, `x̂ × ŷ = ẑ`, and orthonormal to a few `u`
     /// at every `ψ` the mask passes (SO.16(c)); neither input need be unit, and every finite scale
-    /// is reached without overflow (each is divided by its largest entry first).
+    /// is reached without overflow (each is divided by its largest entry first). Its quaternion is
+    /// Shepperd's column of the frame carried in two words and normalized in them, each component
+    /// rounded once (SO.16(d)): `|‖q‖² − 1|` is about `1.5 u`, and `R e_x` is within about `3 u`
+    /// of `x` (measured), not `SO3::from_matrix`'s bits.
     ///
     /// `sin ψ`, `ψ` the angle between `x` and `z`, is the map's conditioning: `R`'s sensitivity to
     /// `z` is `1/(‖z‖ sin ψ)` (SO.17), so `R`'s forward error is `u / sin ψ`. A hint at
     /// `ψ = 1e-12` is valid and its `ẑ` is noise at the `1e-4` level. No tolerance is typed here
-    /// (D5): the caller owns the bound, and compares `sin ψ` with it.
+    /// (D5): the caller owns the bound, and compares `sin ψ` with it. It is
+    /// `‖c‖ / hypot(‖c‖, d)` with `c = z' × x'` and `d = z'·x'` of the scaled inputs (Lagrange's
+    /// identity): within about `2 u` at every `ψ` and `u` below `ψ = 0.1` (measured), exactly `1`
+    /// where the computed `|cot ψ|` is below `√u`, and never above `1`.
     ///
     /// `valid` is set iff all six inputs are finite, `x ≠ 0` and `ẑ` is defined to working
     /// precision: the computed cross product of the scaled inputs is not zero. By SO.16 it is clear
@@ -161,7 +260,7 @@ impl<S: Real> SO3<S> {
     #[inline]
     pub fn from_x_axis_z_hint(x: Vec3<S>, z: Vec3<S>) -> (Self, S, S::Mask) {
         let f = frame(x, z);
-        (Self::from_matrix(&Mat3::from_cols(f.cols)), f.sin, f.valid)
+        (Self(frame_quat(f.cols)), f.sin, f.valid)
     }
 
     /// `(R, ∂δ/∂x, ∂δ/∂z, sin ψ, valid)`, `δ` the perturbation of `R` on side `Sd`
@@ -216,12 +315,6 @@ impl<S: Real> SO3<S> {
                 )
             }
         };
-        (
-            Self::from_matrix(&Mat3::from_cols(f.cols)),
-            jx,
-            jz,
-            f.sin,
-            f.valid,
-        )
+        (Self(frame_quat(f.cols)), jx, jz, f.sin, f.valid)
     }
 }
