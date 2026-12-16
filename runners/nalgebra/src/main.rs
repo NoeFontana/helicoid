@@ -9,154 +9,61 @@
 //! ```
 //!
 //! An answer line is `{"id":N,"out":{"<field>":["<hex float>",…]}}`, `N` the record's `id`, fields
-//! flat (matrices column-major, no `shape`), values as in [`hexfloat`]. In binary64 every record
-//! is answered; with `--precision f32` the `@f32` records alone, in binary32
+//! flat (matrices column-major, no `shape`), values as in [`runners_common::hexfloat`]. In binary64
+//! every record is answered; with `--precision f32` the `@f32` records alone, in binary32
 //! (`docs/decisions/0077`).
 
 mod convert;
-mod hexfloat;
 
-use std::collections::BTreeMap;
-use std::io::Write;
-use std::path::Path;
 use std::process::ExitCode;
 
-use serde_json::{json, Map, Value};
-
 use convert::{answer, supported, Fields, Precision};
+use runners_common::Runner;
 
 /// The oracle, as `Cargo.toml` pins it.
 const PIN: &str = "nalgebra@0.35.0";
 
-/// The `in` object of a corpus record: every entry is a hex-float string or an array of them,
-/// except a matrix's sibling `shape`, two integers, which is kept as two numbers.
-fn inputs(object: &Map<String, Value>) -> Result<Fields, String> {
-    let mut fields = BTreeMap::new();
-    for (key, value) in object {
-        let one = |v: &Value| match (key.as_str(), v) {
-            ("shape", v) => v
-                .as_u64()
-                .and_then(|n| u32::try_from(n).ok())
-                .map(f64::from)
-                .ok_or_else(|| format!("`shape`: not a dimension: {v}")),
-            (_, Value::String(s)) => hexfloat::parse(s),
-            (_, v) => Err(format!("`{key}`: not a string: {v}")),
-        };
-        let values = match value {
-            Value::Array(items) => items.iter().map(one).collect::<Result<_, _>>()?,
-            v => vec![one(v)?],
-        };
-        fields.insert(key.clone(), values);
+type EvalFn = fn(&str, &Fields, runners_common::Precision) -> Option<Result<Fields, String>>;
+
+fn convert_precision(p: runners_common::Precision) -> Precision {
+    match p {
+        runners_common::Precision::F64 => Precision::F64,
+        runners_common::Precision::F32 => Precision::F32,
     }
-    Ok(fields)
 }
 
-/// The answer file of `fn_id` for the corpus file `text` at `precision`: one line per record of
-/// that precision (every record in binary64, the `@f32` ones in binary32), in order.
-fn answer_file(fn_id: &str, text: &str, precision: Precision) -> Result<String, String> {
-    let mut out = String::with_capacity(text.len() / 2);
-    for (i, line) in text.lines().enumerate() {
-        let at = |e: String| format!("line {}: {e}", i + 1);
-        let record: Value = serde_json::from_str(line).map_err(|e| at(e.to_string()))?;
-        let id = record
-            .get("id")
-            .and_then(Value::as_u64)
-            .ok_or_else(|| at("no `id`".into()))?;
-        let stratum = record
-            .get("stratum")
-            .and_then(Value::as_str)
-            .ok_or_else(|| at("no `stratum`".into()))?;
-        if precision == Precision::F32 && !stratum.ends_with("@f32") {
-            continue;
-        }
-        let object = record
-            .get("in")
-            .and_then(Value::as_object)
-            .ok_or_else(|| at("no `in` object".into()))?;
-        let given = inputs(object).map_err(at)?;
-        let answered = answer(fn_id, &given, precision)
-            .ok_or_else(|| format!("`{fn_id}` is not supported"))?
-            .map_err(at)?;
-        let out_fields: Map<String, Value> = answered
-            .into_iter()
-            .map(|(k, v)| {
-                (
-                    k,
-                    v.iter()
-                        .map(|&x| Value::from(hexfloat::format(x)))
-                        .collect(),
-                )
-            })
-            .collect();
-        out.push_str(&json!({ "id": id, "out": out_fields }).to_string());
-        out.push('\n');
-    }
-    Ok(out)
-}
-
-fn run(args: &[String], stdout: &mut impl Write, stderr: &mut impl Write) -> Result<(), String> {
-    let io = |e: std::io::Error| e.to_string();
-    let (precision, rest) = match args {
-        [flag, p, rest @ ..] if flag == "--precision" && p == "f32" => (Precision::F32, rest),
-        rest => (Precision::F64, rest),
-    };
-    match rest {
-        [flag] if flag == "--version" && rest.len() == args.len() => {
-            writeln!(stdout, "{PIN}").map_err(io)
-        }
-        [flag, dir, files @ ..] if flag == "--out" && !files.is_empty() => {
-            let dir = Path::new(dir);
-            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-            let (mut answered, mut skipped) = (Vec::new(), 0usize);
-            for file in files {
-                let path = Path::new(file);
-                let fn_id = path
-                    .file_stem()
-                    .and_then(|s| s.to_str())
-                    .unwrap_or_default();
-                if !supported().any(|id| id == fn_id) {
-                    skipped += 1;
-                    continue;
-                }
-                let text = std::fs::read_to_string(path).map_err(|e| format!("{file}: {e}"))?;
-                let lines =
-                    answer_file(fn_id, &text, precision).map_err(|e| format!("{file}: {e}"))?;
-                let target = dir.join(format!("{fn_id}.jsonl"));
-                std::fs::write(&target, lines).map_err(|e| format!("{}: {e}", target.display()))?;
-                answered.push(fn_id);
-            }
-            writeln!(
-                stderr,
-                "answered {answered:?} in {precision:?}; {skipped} files of other ids skipped"
-            )
-            .map_err(io)
-        }
-        _ => {
-            Err("usage: nalgebra_runner --version | [--precision f32] --out DIR FILE.jsonl…".into())
-        }
+fn runner() -> Runner<'static, fn(&str) -> bool, EvalFn> {
+    Runner {
+        name: "nalgebra_runner",
+        pin: PIN,
+        supports_f32: true,
+        is_supported: |fn_id| supported().any(|id| id == fn_id),
+        evaluate: |fn_id, given, p| answer(fn_id, given, convert_precision(p)),
     }
 }
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match run(&args, &mut std::io::stdout(), &mut std::io::stderr()) {
-        Ok(()) => ExitCode::SUCCESS,
-        Err(e) => {
-            // Nothing else to do with a failed write to stderr.
-            let _ = writeln!(std::io::stderr(), "nalgebra_runner: {e}");
-            ExitCode::FAILURE
-        }
-    }
+    runners_common::run_protocol(&runner())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use runners_common::{hexfloat, inputs};
+    use serde_json::Value;
 
     const CORPUS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../conformance/corpus");
 
     /// A corpus line as the generator writes it, its reference elided to what the runner ignores.
     const LINE: &str = r#"{"id":0,"in":{"A":["0x1.0000000000000p+2","0x1.0000000000000p+1","0x1.0000000000000p+1","0x1.0000000000000p+1","0x1.4000000000000p+2","0x1.8000000000000p+1","0x1.0000000000000p+1","0x1.8000000000000p+1","0x1.8000000000000p+2"],"shape":[3,3]},"out":{"valid":["1e0"]},"stratum":"chol:spd"}"#;
+
+    fn answer_file(fn_id: &str, text: &str, precision: Precision) -> Result<String, String> {
+        let precision = match precision {
+            Precision::F64 => runners_common::Precision::F64,
+            Precision::F32 => runners_common::Precision::F32,
+        };
+        runners_common::answer_file(fn_id, text, Some(precision), runner().evaluate)
+    }
 
     #[test]
     fn a_record_is_answered_with_its_id_and_hex_floats() -> Result<(), String> {
@@ -297,9 +204,10 @@ mod tests {
     #[test]
     fn the_command_line_is_version_or_out_with_files() {
         let (mut out, mut err) = (Vec::new(), Vec::new());
+        let r = runner();
         let mut go = |args: &[&str]| {
             let args: Vec<String> = args.iter().map(ToString::to_string).collect();
-            run(&args, &mut out, &mut err)
+            runners_common::run(&r, &args, &mut out, &mut err)
         };
         assert!(go(&["--version"]).is_ok());
         for bad in [

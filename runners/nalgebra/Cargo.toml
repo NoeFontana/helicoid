@@ -13,6 +13,7 @@ publish = false
 # line and with `Cargo.lock`): the `subject_version` of every result row. `std` without `macros`,
 # so no proc-macro enters the graph.
 nalgebra = { version = "=0.35.0", default-features = false, features = ["std"] }
+runners-common = { path = "../common" }
 serde_json = "1"
 
 # Its own workspace and lockfile: nothing here enters the root `Cargo.lock` (`docs/PHASE1.md` §0).
