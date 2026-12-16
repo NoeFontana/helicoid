@@ -3,6 +3,7 @@
 //! the disk, so every check tests on fixtures.
 
 mod acos;
+mod book;
 mod budget;
 mod citations;
 mod closure;
@@ -14,6 +15,7 @@ mod generated;
 mod kernel;
 mod metadata;
 mod sweep;
+mod twins;
 mod untracked;
 
 use std::fmt;
@@ -70,6 +72,7 @@ type Check = fn(&[File]) -> Vec<Violation>;
 /// Independent checks; add a line here and nothing else.
 const CHECKS: &[Check] = &[
     acos::check,
+    book::check,
     budget::check,
     citations::check,
     citations::check_symbols,
@@ -78,6 +81,7 @@ const CHECKS: &[Check] = &[
     generated::check_registry,
     fused::check,
     kernel::check,
+    twins::check,
 ];
 
 /// Whether `path` is a test file, by the repository's own `*_tests.rs` / `tests.rs` convention.
@@ -205,6 +209,11 @@ mod tests {
             File::new("crates/a/src/q_tests.rs", "fn kept() {}\n"),
             File::new("crates/a/src/b.rs", "/// see `q_tests::gone`\nfn b() {}\n"),
             File::new("docs/G.md", "<!-- @generated -->\n"),
+            File::new("docs/B.md", "See [missing](missing.md).\n"),
+            File::new(
+                "docs/NUMERICS.md",
+                "## 14. Reference twins\n\n| Fast | Reference twin | Phase |\n|---|---|---|\n| `f` | `reference::gone` | 3 |\n",
+            ),
             // `acos` in the group crate, which D5 forbids and `0053` makes a check.
             File::new("crates/helicoid/src/g.rs", "let a = x.acos();\n"),
             // An exception citing a record this fixture tree does not have (`0046` item 3).
@@ -223,12 +232,14 @@ mod tests {
         let out: Vec<String> = check_all(&files).iter().map(ToString::to_string).collect();
         for tag in [
             "[acos]",
+            "[book]",
             "[budget]",
             "[citations]",
             "[drafts]",
             "[exceptions]",
             "[generated]",
             "[symbols]",
+            "[twins]",
         ] {
             assert_eq!(
                 out.iter().filter(|l| l.contains(tag)).count(),
@@ -236,7 +247,7 @@ mod tests {
                 "{tag}: {out:?}"
             );
         }
-        assert_eq!(out.len(), 7, "{out:?}");
+        assert_eq!(out.len(), 9, "{out:?}");
     }
 
     /// One violation of each manifest check, so one dropped from `MANIFEST_CHECKS` fails here.
@@ -349,8 +360,8 @@ mod tests {
     #[test]
     fn load_tree_reads_tracked_regular_files_only() -> Result<(), String> {
         let io = |e: std::io::Error| e.to_string();
-        let root = std::env::temp_dir().join(format!("xtask-lint-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&root);
+        let scratch = crate::conformance::testkit::Scratch::new("lint-load-tree");
+        let root = &scratch.0;
         std::fs::create_dir_all(root.join("d")).map_err(io)?;
         for (name, bytes) in [
             ("d/a.md", &b"text\n"[..]),
@@ -362,7 +373,7 @@ mod tests {
         }
         std::os::unix::fs::symlink("d", root.join("dirlink")).map_err(io)?;
         let git = |args: &[&str]| {
-            let ok = Command::new("git").arg("-C").arg(&root).args(args).output();
+            let ok = Command::new("git").arg("-C").arg(root).args(args).output();
             ok.map_err(io).and_then(|o| {
                 o.status
                     .success()
@@ -373,9 +384,8 @@ mod tests {
         git(&["init", "-q"])?;
         git(&["add", "d/a.md", "bin.dat", "gone.md", "dirlink"])?;
         std::fs::remove_file(root.join("gone.md")).map_err(io)?;
-        let files = load_tree(&root);
-        let _ = std::fs::remove_dir_all(&root);
-        let names: Vec<String> = files?.into_iter().map(|f| f.path).collect();
+        let files = load_tree(root)?;
+        let names: Vec<String> = files.into_iter().map(|f| f.path).collect();
         assert_eq!(names, ["d/a.md"]);
         Ok(())
     }
