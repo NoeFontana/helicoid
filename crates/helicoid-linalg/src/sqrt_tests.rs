@@ -120,15 +120,13 @@ fn oracle(bits: u64, fmt: Fmt) -> u64 {
     round_pack(r, scaled != r * r, (e - s as i32) / 2 - 36, fmt)
 }
 
+use crate::linalg_tests::splitmix64;
+
 struct SplitMix64(u64);
 
 impl SplitMix64 {
     fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
+        splitmix64(&mut self.0)
     }
     /// Uniform in `lo..=hi` (modulo bias below `2^-40`, which a fixed stream does not care about).
     fn range(&mut self, lo: i64, hi: i64) -> i64 {

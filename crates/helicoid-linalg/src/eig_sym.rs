@@ -6,9 +6,10 @@
 //! mask, every square root and division has a safe argument, and the only operations are
 //! `+ - * /`, `sqrt` and `abs`.
 
-use crate::eig3::{angle, smallest_normal, unit, window, window_scale};
+use crate::jacobi::angle;
 use crate::matrix::Matrix;
 use crate::real::{is_finite, pow2, Blend, Mask, Precision, Real};
+use crate::scale::{smallest_normal, unit, window, window_scale};
 use crate::vector::Vector;
 
 /// The most sweeps before the polish, `CAP[N - 4]`: one more than the most any matrix of the

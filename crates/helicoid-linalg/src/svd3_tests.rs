@@ -17,16 +17,14 @@
 //! `measure_svd3` scores against a double-double reference of the stored matrix instead, per family
 //! (`0101`'s large-sample table).
 
-use crate::linalg_tests::{cfg, unit, Lane};
+use crate::linalg_tests::{
+    cfg, cross, diag, dot, fro, mat, norm, rotation, round, splitmix64, unit, Dd, Lane, M, V3,
+};
 use crate::tests::L2;
 use crate::{svd3, Dual, Mat3, Real, Vector};
 use core::array;
 use proptest::prelude::*;
 use std::vec::Vec;
-
-/// A matrix by rows, as `f64`.
-pub(crate) type M = [[f64; 3]; 3];
-pub(crate) type V3 = [f64; 3];
 
 /// The recorded bound on `back`, `sv` and the weighted angle, in `u`.
 const K: f64 = 21.0;
@@ -41,41 +39,12 @@ pub(crate) struct Svd {
     pub(crate) v: M,
 }
 
-fn dot(x: V3, y: V3) -> f64 {
-    x[0] * y[0] + x[1] * y[1] + x[2] * y[2]
-}
-
-fn cross(x: V3, y: V3) -> V3 {
-    [
-        x[1] * y[2] - x[2] * y[1],
-        x[2] * y[0] - x[0] * y[2],
-        x[0] * y[1] - x[1] * y[0],
-    ]
-}
-
-fn norm(x: V3) -> f64 {
-    dot(x, x).sqrt()
-}
-
 fn col(m: &M, c: usize) -> V3 {
     array::from_fn(|r| m[r][c])
 }
 
-pub(crate) fn fro(m: &M) -> f64 {
-    m.iter().flatten().map(|x| x * x).sum::<f64>().sqrt()
-}
-
 fn det(m: &M) -> f64 {
     dot(col(m, 0), cross(col(m, 1), col(m, 2)))
-}
-
-/// `a` with every entry rounded to `S`.
-pub(crate) fn round<S: Lane>(a: &M) -> M {
-    a.map(|r| r.map(|x| S::make(x, [0.0; 2]).lane(0)))
-}
-
-fn mat<S: Lane>(a: &M) -> Mat3<S> {
-    Mat3::from_rows(a.map(|r| Vector(r.map(|x| S::make(x, [0.0; 2])))))
 }
 
 /// `svd3` at `S` of `a`, read back as `f64`.
@@ -209,18 +178,6 @@ fn check<S: Lane>(what: &str, a: &M, t: &Svd) -> Result<(), TestCaseError> {
     Ok(())
 }
 
-pub(crate) fn rotation([w, x, y, z]: [f64; 4]) -> M {
-    let k = 2.0 / (w * w + x * x + y * y + z * z);
-    let (xx, yy, zz) = (k * x * x, k * y * y, k * z * z);
-    let (xy, xz, yz) = (k * x * y, k * x * z, k * y * z);
-    let (wx, wy, wz) = (k * w * x, k * w * y, k * w * z);
-    [
-        [1.0 - yy - zz, xy - wz, xz + wy],
-        [xy + wz, 1.0 - xx - zz, yz - wx],
-        [xz - wy, yz + wx, 1.0 - xx - yy],
-    ]
-}
-
 /// `U diag(s) V^T` for the rotations of `p`, `q`, and its decomposition in the signed convention
 /// (`s` given as `s_1 >= s_2 >= |s_3|`).
 pub(crate) fn planted(p: [f64; 4], q: [f64; 4], s: V3) -> (M, Svd) {
@@ -329,10 +286,6 @@ proptest! {
 /// Equal to the bit.
 fn bits(x: V3, y: V3) -> bool {
     (0..3).all(|k| x[k].to_bits() == y[k].to_bits())
-}
-
-fn diag(d: V3) -> M {
-    array::from_fn(|i| array::from_fn(|j| if i == j { d[i] } else { 0.0 }))
 }
 
 /// `0015` (draft) PH.2's case: `diag(1, 1, -5)` gives `sigma = (5, 1, -1)`, and `U V^T` is the nearest
@@ -501,12 +454,7 @@ fn a_residual_far_from_orthogonal_keeps_the_frame() {
 /// A seeded stream of numbers in `[-1, 1]` (splitmix64).
 pub(crate) fn lcg(seed: u64) -> impl FnMut() -> f64 {
     let mut state = seed;
-    move || {
-        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let z = (state ^ (state >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        (z ^ (z >> 31)) as f64 / u64::MAX as f64 * 2.0 - 1.0
-    }
+    move || splitmix64(&mut state) as f64 / u64::MAX as f64 * 2.0 - 1.0
 }
 
 /// Special cases and 100 seeded random matrices.
@@ -717,67 +665,6 @@ fn the_derivative_at_a_tie_is_finite() {
             );
         }
         assert!(s.iter().flat_map(|x| x.d).all(|x| x.is_finite()), "{a:?}");
-    }
-}
-
-/// A double-double: `hi + lo`, from the error-free transformations (no fused multiply-add, D16).
-#[derive(Clone, Copy, Debug)]
-struct Dd(f64, f64);
-
-impl Dd {
-    fn of(x: f64) -> Self {
-        Self(x, 0.0)
-    }
-    fn fast(a: f64, b: f64) -> Self {
-        let s = a + b;
-        Self(s, b - (s - a))
-    }
-    fn sum(a: f64, b: f64) -> Self {
-        let s = a + b;
-        let bb = s - a;
-        Self(s, (a - (s - bb)) + (b - bb))
-    }
-    fn prod(a: f64, b: f64) -> Self {
-        let split = |x: f64| {
-            let c = 134_217_729.0 * x;
-            let hi = c - (c - x);
-            (hi, x - hi)
-        };
-        let (p, (ah, al), (bh, bl)) = (a * b, split(a), split(b));
-        Self(p, ((ah * bh - p) + ah * bl + al * bh) + al * bl)
-    }
-    fn add(self, o: Self) -> Self {
-        let (s, t) = (Self::sum(self.0, o.0), Self::sum(self.1, o.1));
-        let s = Self::fast(s.0, s.1 + t.0);
-        Self::fast(s.0, s.1 + t.1)
-    }
-    fn neg(self) -> Self {
-        Self(-self.0, -self.1)
-    }
-    fn sub(self, o: Self) -> Self {
-        self.add(o.neg())
-    }
-    fn mul(self, o: Self) -> Self {
-        let p = Self::prod(self.0, o.0);
-        Self::fast(p.0, p.1 + (self.0 * o.1 + self.1 * o.0))
-    }
-    fn div(self, o: Self) -> Self {
-        let q1 = self.0 / o.0;
-        let r = self.sub(o.mul(Self::of(q1)));
-        let q2 = r.0 / o.0;
-        let r = r.sub(o.mul(Self::of(q2)));
-        Self::fast(q1, q2).add(Self::of(r.0 / o.0))
-    }
-    fn sqrt(self) -> Self {
-        if self.0 <= 0.0 {
-            return Self::of(0.0);
-        }
-        let x = self.0.sqrt();
-        let r = self.sub(Self::prod(x, x));
-        Self::fast(x, r.0 / (2.0 * x))
-    }
-    fn f(self) -> f64 {
-        self.0 + self.1
     }
 }
 

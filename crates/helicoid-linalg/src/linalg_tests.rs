@@ -195,6 +195,128 @@ pub(crate) fn cfg() -> ProptestConfig {
     }
 }
 
+/// A deterministic 64-bit SplitMix64 step, shared across seeded test streams.
+pub(crate) fn splitmix64(state: &mut u64) -> u64 {
+    *state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    let mut z = *state;
+    z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    z ^ (z >> 31)
+}
+
+/// A double-double: `hi + lo`, `|lo| <= u |hi|`, from the error-free transformations (Dekker's
+/// split for the product; no fused multiply-add, D16).
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Dd(pub(crate) f64, pub(crate) f64);
+
+impl Dd {
+    pub(crate) fn of(x: f64) -> Self {
+        Self(x, 0.0)
+    }
+    pub(crate) fn fast(a: f64, b: f64) -> Self {
+        let s = a + b;
+        Self(s, b - (s - a))
+    }
+    pub(crate) fn sum(a: f64, b: f64) -> Self {
+        let s = a + b;
+        let bb = s - a;
+        Self(s, (a - (s - bb)) + (b - bb))
+    }
+    pub(crate) fn prod(a: f64, b: f64) -> Self {
+        let split = |x: f64| {
+            let c = 134_217_729.0 * x;
+            let hi = c - (c - x);
+            (hi, x - hi)
+        };
+        let (p, (ah, al), (bh, bl)) = (a * b, split(a), split(b));
+        Self(p, ((ah * bh - p) + ah * bl + al * bh) + al * bl)
+    }
+    pub(crate) fn add(self, o: Self) -> Self {
+        let (s, t) = (Self::sum(self.0, o.0), Self::sum(self.1, o.1));
+        let s = Self::fast(s.0, s.1 + t.0);
+        Self::fast(s.0, s.1 + t.1)
+    }
+    pub(crate) fn neg(self) -> Self {
+        Self(-self.0, -self.1)
+    }
+    pub(crate) fn sub(self, o: Self) -> Self {
+        self.add(o.neg())
+    }
+    pub(crate) fn mul(self, o: Self) -> Self {
+        let p = Self::prod(self.0, o.0);
+        Self::fast(p.0, p.1 + (self.0 * o.1 + self.1 * o.0))
+    }
+    pub(crate) fn div(self, o: Self) -> Self {
+        let q1 = self.0 / o.0;
+        let r = self.sub(o.mul(Self::of(q1)));
+        let q2 = r.0 / o.0;
+        let r = r.sub(o.mul(Self::of(q2)));
+        Self::fast(q1, q2).add(Self::of(r.0 / o.0))
+    }
+    pub(crate) fn sqrt(self) -> Self {
+        if self.0 <= 0.0 {
+            return Self::of(0.0);
+        }
+        let x = self.0.sqrt();
+        let r = self.sub(Self::prod(x, x));
+        Self::fast(x, r.0 / (2.0 * x))
+    }
+    pub(crate) fn f(self) -> f64 {
+        self.0 + self.1
+    }
+}
+
+/// A 3x3 matrix by rows, as `f64`.
+pub(crate) type M = [[f64; 3]; 3];
+/// A 3-vector, as `f64`.
+pub(crate) type V3 = [f64; 3];
+
+pub(crate) fn dot(x: V3, y: V3) -> f64 {
+    x[0] * y[0] + x[1] * y[1] + x[2] * y[2]
+}
+
+pub(crate) fn cross(x: V3, y: V3) -> V3 {
+    [
+        x[1] * y[2] - x[2] * y[1],
+        x[2] * y[0] - x[0] * y[2],
+        x[0] * y[1] - x[1] * y[0],
+    ]
+}
+
+pub(crate) fn norm(x: V3) -> f64 {
+    dot(x, x).sqrt()
+}
+
+pub(crate) fn fro(m: &M) -> f64 {
+    m.iter().flatten().map(|x| x * x).sum::<f64>().sqrt()
+}
+
+pub(crate) fn diag(d: V3) -> M {
+    array::from_fn(|i| array::from_fn(|j| if i == j { d[i] } else { 0.0 }))
+}
+
+/// `a` with every entry rounded to `S`.
+pub(crate) fn round<S: Lane>(a: &M) -> M {
+    a.map(|r| r.map(|x| S::make(x, [0.0; 2]).lane(0)))
+}
+
+pub(crate) fn mat<S: Lane>(a: &M) -> Mat3<S> {
+    Mat3::from_rows(a.map(|r| Vector(r.map(|x| S::make(x, [0.0; 2])))))
+}
+
+/// The rotation of the unnormalised quaternion `(w, x, y, z)`.
+pub(crate) fn rotation([w, x, y, z]: [f64; 4]) -> M {
+    let k = 2.0 / (w * w + x * x + y * y + z * z);
+    let (xx, yy, zz) = (k * x * x, k * y * y, k * z * z);
+    let (xy, xz, yz) = (k * x * y, k * x * z, k * y * z);
+    let (wx, wy, wz) = (k * w * x, k * w * y, k * w * z);
+    [
+        [1.0 - yy - zz, xy - wz, xz + wy],
+        [xy + wz, 1.0 - xx - zz, yz - wx],
+        [xz - wy, yz + wx, 1.0 - xx - yy],
+    ]
+}
+
 /// `(AB)C` against `A(BC)`. Each side is within `gamma_K + gamma_L + gamma_K gamma_L` of the exact
 /// product times `|A||B||C|`, so they differ by twice that. Measured worst: 0.59 (f64, D) and 0.63
 /// (f32) for 3x3x3x3; 0.54 (f64, D) and 0.55 (f32) for 2x3x4x2.

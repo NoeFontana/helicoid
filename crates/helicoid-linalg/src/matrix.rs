@@ -4,7 +4,7 @@
 //! ([`crate::vector`]'s reduction), for matrix-matrix and matrix-vector alike.
 
 use crate::real::{Blend, Real};
-use crate::vector::{sum, Vector};
+use crate::vector::Vector;
 use core::array;
 use core::ops::{Add, Mul, Neg, Sub};
 
@@ -253,9 +253,20 @@ impl<S: Real, const R: usize, const C: usize> Mul<Vector<S, C>> for Matrix<S, R,
     type Output = Vector<S, R>;
     #[inline]
     fn mul(self, v: Vector<S, C>) -> Vector<S, R> {
-        Vector(array::from_fn(|r| {
-            sum((0..C).map(|k| self.cols[k][r] * v.0[k]))
-        }))
+        // Explicit indexed loop matching `Mul<Matrix>` above: preserves exact left-to-right
+        // addition order from term `0` without `array::from_fn` + iterator `sum`.
+        let mut out = [S::zero(); R];
+        if C == 0 {
+            return Vector(out);
+        }
+        for (r, e) in out.iter_mut().enumerate() {
+            let mut acc = self.cols[0][r] * v.0[0];
+            for k in 1..C {
+                acc = acc + self.cols[k][r] * v.0[k];
+            }
+            *e = acc;
+        }
+        Vector(out)
     }
 }
 

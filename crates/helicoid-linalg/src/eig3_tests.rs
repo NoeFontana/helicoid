@@ -24,16 +24,14 @@
 //! random rotation, `triple`, `rank1`, `near-triple` (`1, 1 + g, 1 + 2g`), `random`, `scatter`,
 //! `reference` (test matrices). The generator is not committed.
 
-use crate::linalg_tests::{cfg, unit, Lane, D};
+use crate::linalg_tests::{
+    cfg, cross, diag, dot, mat, norm, rotation, round, splitmix64, unit, Dd, Lane, D, M, V3,
+};
 use crate::tests::L2;
 use crate::{eig3, eig3_values, Dual, Mat3, Real, Vec3, Vector};
 use core::array;
 use proptest::prelude::*;
 use std::vec::Vec;
-
-/// A matrix by rows, as `f64`.
-type M = [[f64; 3]; 3];
-type V3 = [f64; 3];
 
 /// The recorded bounds of the header: `ev`, `res <= K u |A|` and `ang_k <= K u |A| / gap_k`.
 const K: f64 = 36.0;
@@ -52,22 +50,6 @@ struct Truth {
 #[derive(Clone, Copy, Default)]
 struct Worst([f64; 3]);
 
-fn dot(x: V3, y: V3) -> f64 {
-    x[0] * y[0] + x[1] * y[1] + x[2] * y[2]
-}
-
-fn cross(x: V3, y: V3) -> V3 {
-    [
-        x[1] * y[2] - x[2] * y[1],
-        x[2] * y[0] - x[0] * y[2],
-        x[0] * y[1] - x[1] * y[0],
-    ]
-}
-
-fn norm(x: V3) -> f64 {
-    dot(x, x).sqrt()
-}
-
 fn col(v: &M, c: usize) -> V3 {
     array::from_fn(|r| v[r][c])
 }
@@ -76,18 +58,9 @@ fn apply(a: &M, x: V3) -> V3 {
     a.map(|row| dot(row, x))
 }
 
-/// `a` with every entry rounded to `S`.
-fn round<S: Lane>(a: &M) -> M {
-    a.map(|r| r.map(|x| S::make(x, [0.0; 2]).lane(0)))
-}
-
-fn lower<S: Lane>(a: &M) -> Mat3<S> {
-    Mat3::from_rows(a.map(|r| Vector(r.map(|x| S::make(x, [0.0; 2])))))
-}
-
 /// `eig3` at `S` of `a`: the eigenvalues and the matrix of eigenvectors by rows (`v[r][c]`).
 fn run<S: Lane>(a: &M) -> (V3, M) {
-    let (l, v) = eig3(&lower::<S>(a));
+    let (l, v) = eig3(&mat::<S>(a));
     (
         l.0.map(|x| x.lane(0)),
         array::from_fn(|r| array::from_fn(|c| v.get(r, c).lane(0))),
@@ -293,19 +266,6 @@ fn strata_match_mpmath() {
     strata::<f32>();
 }
 
-/// The rotation of the unnormalised quaternion `(w, x, y, z)`.
-fn rotation([w, x, y, z]: [f64; 4]) -> M {
-    let k = 2.0 / (w * w + x * x + y * y + z * z);
-    let (xx, yy, zz) = (k * x * x, k * y * y, k * z * z);
-    let (xy, xz, yz) = (k * x * y, k * x * z, k * y * z);
-    let (wx, wy, wz) = (k * w * x, k * w * y, k * w * z);
-    [
-        [1.0 - yy - zz, xy - wz, xz + wy],
-        [xy + wz, 1.0 - xx - zz, yz - wx],
-        [xz - wy, yz + wx, 1.0 - xx - yy],
-    ]
-}
-
 /// `Q diag(l) Q^T` for the rotation `q`, and its eigenpairs by construction (`l` sorted).
 fn planted(q: [f64; 4], l: V3) -> (M, Truth) {
     let r = rotation(q);
@@ -457,10 +417,6 @@ proptest! {
     }
 }
 
-fn diag(d: V3) -> M {
-    array::from_fn(|i| array::from_fn(|j| if i == j { d[i] } else { 0.0 }))
-}
-
 /// Reference cases: the axes of a diagonal matrix, eigen equation and unit
 /// length on test matrices, an indefinite diagonal, a rank-2 matrix and a
 /// negative definite one. Multiples of identity produce orthonormal frames.
@@ -546,12 +502,7 @@ fn the_upper_triangle_is_ignored() {
 /// A seeded stream of numbers in `[-1, 1]` (splitmix64).
 fn lcg(seed: u64) -> impl FnMut() -> f64 {
     let mut state = seed;
-    move || {
-        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let z = (state ^ (state >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        (z ^ (z >> 31)) as f64 / u64::MAX as f64 * 2.0 - 1.0
-    }
+    move || splitmix64(&mut state) as f64 / u64::MAX as f64 * 2.0 - 1.0
 }
 
 /// The matrices of the fixture, the special cases and 100 seeded random ones.
@@ -841,65 +792,6 @@ fn the_safe_argument_keeps_the_frame_on_a_tiny_block() {
     }
     at::<f64>(2.0_f64.powi(-540));
     at::<f32>(2.0_f64.powi(-70));
-}
-
-/// A double-double: `hi + lo`, `|lo| <= u |hi|`, from the error-free transformations (Dekker's
-/// split for the product; no fused multiply-add, D16). `eig_sym_tests`' reference is built on it.
-#[derive(Clone, Copy)]
-pub(crate) struct Dd(pub(crate) f64, pub(crate) f64);
-
-impl Dd {
-    pub(crate) fn of(x: f64) -> Self {
-        Self(x, 0.0)
-    }
-    pub(crate) fn fast(a: f64, b: f64) -> Self {
-        let s = a + b;
-        Self(s, b - (s - a))
-    }
-    pub(crate) fn sum(a: f64, b: f64) -> Self {
-        let s = a + b;
-        let bb = s - a;
-        Self(s, (a - (s - bb)) + (b - bb))
-    }
-    pub(crate) fn prod(a: f64, b: f64) -> Self {
-        let split = |x: f64| {
-            let c = 134_217_729.0 * x;
-            let hi = c - (c - x);
-            (hi, x - hi)
-        };
-        let (p, (ah, al), (bh, bl)) = (a * b, split(a), split(b));
-        Self(p, ((ah * bh - p) + ah * bl + al * bh) + al * bl)
-    }
-    pub(crate) fn add(self, o: Self) -> Self {
-        let (s, t) = (Self::sum(self.0, o.0), Self::sum(self.1, o.1));
-        let s = Self::fast(s.0, s.1 + t.0);
-        Self::fast(s.0, s.1 + t.1)
-    }
-    pub(crate) fn neg(self) -> Self {
-        Self(-self.0, -self.1)
-    }
-    pub(crate) fn sub(self, o: Self) -> Self {
-        self.add(o.neg())
-    }
-    pub(crate) fn mul(self, o: Self) -> Self {
-        let p = Self::prod(self.0, o.0);
-        Self::fast(p.0, p.1 + (self.0 * o.1 + self.1 * o.0))
-    }
-    pub(crate) fn div(self, o: Self) -> Self {
-        let q1 = self.0 / o.0;
-        let r = self.sub(o.mul(Self::of(q1)));
-        let q2 = r.0 / o.0;
-        let r = r.sub(o.mul(Self::of(q2)));
-        Self::fast(q1, q2).add(Self::of(r.0 / o.0))
-    }
-    pub(crate) fn sqrt(self) -> Self {
-        if self.0 <= 0.0 {
-            return Self::of(0.0);
-        }
-        let x = self.0.sqrt();
-        let r = self.sub(Self::prod(x, x));
-        Self::fast(x, r.0 / (2.0 * x))
-    }
 }
 
 /// The eigenpairs of `a` by cyclic Jacobi in double-double, to about `1e-32 |A|`: the reference of

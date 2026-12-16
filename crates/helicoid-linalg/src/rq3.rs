@@ -6,9 +6,9 @@
 //! decision is a mask, every square root and division has a safe argument. `lq3` is `rq3` of the
 //! reversed matrix, reversed.
 
-use crate::eig3::{into_window, smallest_normal, unit, window};
 use crate::matrix::Mat3;
 use crate::real::{Blend, Mask, Real};
+use crate::scale::{into_window, smallest_normal, unit, window};
 use crate::tri::{LowerTri3, UpperTri3};
 use crate::vector::{Vec3, Vector};
 

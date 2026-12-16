@@ -8,6 +8,7 @@ use std::println;
 use std::string::String;
 use std::vec::Vec;
 
+use crate::linalg_tests::splitmix64;
 use crate::math::fit::{ATAN_HI, ATAN_LO, CENTRES, PI4_HI, PI4_LO};
 use crate::math::{atan2, atan2f, centre};
 
@@ -16,11 +17,7 @@ struct Draw(u64);
 
 impl Draw {
     fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
+        splitmix64(&mut self.0)
     }
 
     /// `±m·2^e`, `m` uniform in `[1, 2)`, `e` uniform in `[lo, hi]`.
@@ -41,67 +38,7 @@ impl Draw {
 /// A double-double reference, about `2^-100` relative: enough to read an error in binary64
 /// ulps to many digits. `π/4` is its own `atan(1)`, so nothing here is a typed constant.
 mod dd {
-    #[derive(Clone, Copy, Debug)]
-    pub(super) struct Dd(pub(super) f64, pub(super) f64);
-
-    const SPLIT: f64 = 134_217_729.0;
-
-    fn fast_two_sum(a: f64, b: f64) -> (f64, f64) {
-        let s = a + b;
-        (s, b - (s - a))
-    }
-
-    /// Dekker's exact product, for operands whose halves' products are normal.
-    fn two_product(a: f64, b: f64) -> (f64, f64) {
-        let halves = |x: f64| {
-            let c = SPLIT * x;
-            let hi = c - (c - x);
-            (hi, x - hi)
-        };
-        let h = a * b;
-        let ((ah, al), (bh, bl)) = (halves(a), halves(b));
-        (h, ((ah * bh - h) + ah * bl + al * bh) + al * bl)
-    }
-
-    fn two_sum(a: f64, b: f64) -> (f64, f64) {
-        let s = a + b;
-        let bb = s - a;
-        (s, (a - (s - bb)) + (b - bb))
-    }
-
-    impl Dd {
-        pub(super) fn of(x: f64) -> Self {
-            Dd(x, 0.0)
-        }
-        pub(super) fn add(self, o: Self) -> Self {
-            let (s, e) = two_sum(self.0, o.0);
-            let (t, f) = two_sum(self.1, o.1);
-            let (s, e) = fast_two_sum(s, e + t);
-            let (s, e) = fast_two_sum(s, e + f);
-            Dd(s, e)
-        }
-        pub(super) fn neg(self) -> Self {
-            Dd(-self.0, -self.1)
-        }
-        pub(super) fn mul(self, o: Self) -> Self {
-            let (p, e) = two_product(self.0, o.0);
-            let (p, e) = fast_two_sum(p, e + (self.0 * o.1 + self.1 * o.0));
-            Dd(p, e)
-        }
-        pub(super) fn div(self, o: Self) -> Self {
-            let q1 = self.0 / o.0;
-            let r = self.add(o.mul(Dd::of(q1)).neg());
-            let q2 = r.0 / o.0;
-            let r = r.add(o.mul(Dd::of(q2)).neg());
-            let q3 = r.0 / o.0;
-            Dd::of(q1).add(Dd::of(q2)).add(Dd::of(q3))
-        }
-        pub(super) fn sqrt(self) -> Self {
-            let s = self.0.sqrt();
-            let r = self.add(Dd::of(s).mul(Dd::of(s)).neg());
-            Dd::of(s).add(Dd::of(r.0 / (2.0 * s)))
-        }
-    }
+    pub(super) use crate::linalg_tests::Dd;
 
     /// `atan(t)` for `0 ≤ t ≤ 1`: four half-angle steps, then the series.
     pub(super) fn atan(t: Dd) -> Dd {

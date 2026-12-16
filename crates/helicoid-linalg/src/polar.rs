@@ -4,9 +4,10 @@
 //! determinant resolves it, a reflection through `svd3`'s last right singular vector where the
 //! determinant is negative, and `svd3`'s `U V^T` between; generic over `S: Real`.
 
-use crate::eig3::{eig3_values, into_window};
+use crate::eig3::eig3_values;
 use crate::matrix::Mat3;
 use crate::real::{pow2, Mask, Precision, Real};
+use crate::scale::into_window;
 use crate::svd3::{svd3, WINDOW_F32, WINDOW_F64};
 use crate::vector::{Vec3, Vector};
 
