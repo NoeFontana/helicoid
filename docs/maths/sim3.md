@@ -1,10 +1,8 @@
 # Sim(3): Exp, Log, adjoints, Jacobians and the joint limit
 
-> Non-normative companion to [`NUMERICS.md`](../NUMERICS.md) §9 (Sim(3), **owed**), with §1, §2.3, §2.4, §4, §12 and
+> Non-normative companion to [`NUMERICS.md`](../NUMERICS.md) §9 (Sim(3), adopted by [`0070`](../decisions/0070-sim3-a-structured-jacobian-and-a-series-on-delta.md)), with §1, §2.3, §2.4, §4, §12, §14 and
 > [`PHASE5.md`](../PHASE5.md) §3. **`NUMERICS.md` wins on any conflict; a disagreement is an open item in the
-> [maths index](./index.md)**, which holds the notation and the `Checked:` convention. **Every result below that §9 does not
-> already state is Proposed for `NUMERICS.md` §9: to be adopted by a record (`PHASE5.md` §3 does not start before that).** "Proposed" in a heading means exactly this.
-> The composition of SM.2 and the $\mathrm{Ad}$ of SM.9 restate §9 and are only checked; the inverse and the action are proposed. General algebra:
+> [maths index](./index.md)**, which holds the notation and the `Checked:` convention. General algebra:
 > [`lie-groups.md`](./lie-groups.md); SO(3) and its coefficients: [`so3.md`](./so3.md), [`coefficients.md`](./coefficients.md);
 > the same derivation for $\mathrm{SE}_N(3)$: [`se3.md`](./se3.md). Nothing here is copied from Eade 2014 or Strasdat 2012.
 
@@ -26,17 +24,17 @@ so they may move by an ulp or two; the `sim3_*` strata re-measure them.
 
 | Label | Result | `NUMERICS.md` | Implemented by |
 |---|---|---|---|
-| SM.1–SM.2 | $\mathrm{Sim}(3)$ as $4\times4$ matrices; $XY$, $X^{-1} = (R^\top, -s^{-1}R^\top t, -\sigma)$, $Xp = sRp + t$ | §9 (composition stated, checked; inverse, action proposed) | `Sim3`, `Mul`, `inverse`, `act` |
-| SM.3–SM.4 | $M^k = \sigma^kI + \xi_kW + \zeta_kW^2$; $\mathrm{Exp}\,\tau = (\mathrm{Exp}\,\varphi,\ \mathsf V\rho,\ \sigma)$, $\mathsf V = g_1(\sigma I + W) = \int_0^1e^{t\sigma}e^{tW}\mathrm dt = v_0I + v_1W + v_2W^2$ | §9 (proposed) | `Sim3::exp` |
-| SM.5 | closed forms of $v_0, v_1, v_2$ (denominator $\Delta$); spectrum, $\det\mathsf V$, positivity; the limits $\sigma = 0$ ($J_l(\varphi)$) and $\theta = 0$ | §9, §4 (proposed) | `Sim3::exp`, a new coefficient group |
-| SM.6 | the series in $(\sigma, z)$: general terms, total-degree form, recurrences, tail bound, rays; the exact split into one-variable functions | §9 (proposed) | series arm, `xtask thresholds` |
-| SM.7 | rounding: $u/\Delta$ per coefficient, $O(u)$ for values, $u/r_\Delta$ for the Jacobian blocks; what removes it; crossing radii; large $\sigma$ (overflow onsets, the scaled arrangement); the evaluation in one table | §9, §4, §11 (proposed) | as SM.6 |
-| SM.8 | $\mathrm{Log}$ and $\mathsf V^{-1}$ by algebra in $\{I, W, W^2\}$; the two preimages at $\theta = \pi$ | §9 (proposed) | `Sim3::log` |
-| SM.9 | $\mathrm{Ad}$, $\mathrm{ad}$, $\mathrm{Ad}^{-1}$ rotation-first; why no dual structure | §9 ($\mathrm{Ad}$ stated), §5.2 analogue | `adjoint`, `ad` |
-| SM.10 | $J_l$, $J_r$: the $(3,3,1)$ block structure; $\mathsf Q$ and the $\Gamma_2$ column from $y = \mathsf V\rho$; $\det$; inverse by blocks | §9, §12 (proposed) | `jr`, `jl`, `jr_inv`, `jl_inv` |
-| SM.11 | the scalars of the blocks: $\Gamma_\ell(M)$, $w_0, w_1, w_2$, $\partial_zv_1, \partial_zv_2$; the joint-limit form of $e$ | §9, §4 (proposed) | a new coefficient group |
-| SM.12 | action Jacobians, both sides | §2.4 (proposed rows) | `act_jacobians` |
-| SM.13 | domains: $\theta$, $\sigma$, overflow, $\Delta = 0$ | §12 (proposed row) | — |
+| SM.1–SM.2 | $\mathrm{Sim}(3)$ as $4\times4$ matrices; $XY$, $X^{-1} = (R^\top, -s^{-1}R^\top t, -\sigma)$, $Xp = sRp + t$ | §9, §12 (`0070`) | `Sim3`, `Mul`, `inverse`, `act` |
+| SM.3–SM.4 | $M^k = \sigma^kI + \xi_kW + \zeta_kW^2$; $\mathrm{Exp}\,\tau = (\mathrm{Exp}\,\varphi,\ \mathsf V\rho,\ \sigma)$, $\mathsf V = g_1(\sigma I + W) = \int_0^1e^{t\sigma}e^{tW}\mathrm dt = v_0I + v_1W + v_2W^2$ | §9 (`0070`) | `Sim3::exp` |
+| SM.5 | closed forms of $v_0, v_1, v_2$ (denominator $\Delta$); spectrum, $\det\mathsf V$, positivity; the limits $\sigma = 0$ ($J_l(\varphi)$) and $\theta = 0$ | §9, §4 (`0070`) | `Sim3::exp`, `coeffs::{sim3_coeffs, sim3_v}` |
+| SM.6 | the series in $(\sigma, z)$: general terms, total-degree form, recurrences, tail bound, rays; the exact split into one-variable functions | §9 (`0070`) | series arm (`sim3_coeffs`), `xtask thresholds` |
+| SM.7 | rounding: $u/\Delta$ per coefficient, $O(u)$ for values, $u/r_\Delta$ for the Jacobian blocks; what removes it; crossing radii; large $\sigma$ (overflow onsets, the scaled arrangement); the evaluation in one table | §9, §4, §11 (`0070`) | as SM.6 |
+| SM.8 | $\mathrm{Log}$ and $\mathsf V^{-1}$ by algebra in $\{I, W, W^2\}$; the two preimages at $\theta = \pi$ | §9 (`0070`) | `Sim3::log` |
+| SM.9 | $\mathrm{Ad}$, $\mathrm{ad}$, $\mathrm{Ad}^{-1}$ rotation-first; why no dual structure | §9, §5.2 analogue (`0070`) | `adjoint`, `ad`, `Sim3Jac` |
+| SM.10 | $J_l$, $J_r$: the $(3,3,1)$ block structure; $\mathsf Q$ and the $\Gamma_2$ column from $y = \mathsf V\rho$; $\det$; inverse by blocks | §9, §12, §14 (`0070`) | `jr`, `jl`, `jr_inv`, `jl_inv`, `Sim3Jac` |
+| SM.11 | the scalars of the blocks: $\Gamma_\ell(M)$, $w_0, w_1, w_2$, $\partial_zv_1, \partial_zv_2$; the joint-limit form of $e$ | §9, §4 (`0070`) | `coeffs::sim3_coeffs` |
+| SM.12 | action Jacobians, both sides | §2.4 (`0070`) | `act_jacobians` |
+| SM.13 | domains: $\theta$, $\sigma$, overflow, $\Delta = 0$ | §12 (`0070`) | `Sim3` domain rules |
 
 ## 1. The group
 
