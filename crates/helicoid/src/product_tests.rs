@@ -571,7 +571,7 @@ mod so3_r3 {
     fn as_se3(a: &P<f64>, h: &P<f64>) -> P<f64> {
         let (ra, ta) = a.parts();
         let (rh, th) = h.parts();
-        Product::from_parts(*ra * *rh, Rn(ra.act(th.0) + ta.0))
+        Product::from_parts(*ra * *rh, Rn(*ra * th.0 + ta.0))
     }
 
     fn tangent(v: &[f64; 6]) -> <P<f64> as crate::Manifold>::Tangent {
@@ -725,8 +725,8 @@ mod so3_r3 {
         let e = r0.inverse() * *x1.parts().0;
         let es = SO3::geodesic(&SO3::identity(), &e, s);
         let th = Vector([1.0, 2.0, 3.0]);
-        let ms = (th.scale(1.0 - s) + e.act(th).scale(s)) - es.act(th);
-        let want = r0.act(ms);
+        let ms = (th.scale(1.0 - s) + (e * th).scale(s)) - (es * th);
+        let want = *r0 * ms;
         let predicted = want.0.into_iter().fold(0.0_f64, |m, x| m.max(x.abs()));
         assert!(
             (gap - predicted).abs() <= 8.0 * f64::EPSILON * predicted.max(1.0),

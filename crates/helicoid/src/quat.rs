@@ -187,7 +187,7 @@ impl<S: Real> Quat<S> {
     ///
     /// For a unit `q` it is the rotation `v ↦ q v q*`, orthogonal with determinant `+1`. For any
     /// other `q` it is `‖q‖² R(q / ‖q‖) − (‖q‖² − 1) I`: with `‖q‖² = 1 + η`, `(1 + η)R − ηI`,
-    /// which applied to `v` is [`SO3::act`](crate::SO3::act)'s `Rv + η(Rv − v)`. On a rounded unit
+    /// which applied to `v` is [`SO3`](crate::SO3)'s `R * v` (`Rv + η(Rv − v)`). On a rounded unit
     /// `q` it errs from `R(q/‖q‖)` by `η(R − I)`, nothing at the identity, where the homogeneous
     /// `(w² - ‖u‖²) I + …` errs by `ηR` at every angle.
     ///

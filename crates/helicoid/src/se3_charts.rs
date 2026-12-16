@@ -166,7 +166,7 @@ impl<S: Real> Blend<S> for WorldTranslation<S> {
 }
 
 /// `WorldTranslation`'s `φ` and `Rᵀ R_Y`: its translation is a plain difference, so it takes the
-/// rotation alone rather than `inv_mul`'s rotated difference.
+/// rotation alone rather than `between`'s rotated difference.
 #[inline]
 fn rotation_local<S: Real>(x: &SE3<S>, y: &SE3<S>) -> (SO3Tangent<S>, SO3<S>) {
     let rel = x.rotation().inverse() * y.rotation();
@@ -192,11 +192,11 @@ impl<S: Real> Chart for Decoupled<S> {
         let phi = SO3Tangent { phi: delta.phi };
         SE3::from_rt(r.rplus(&phi), self.0.translation() + r.act(delta.rho[0]))
     }
-    /// `X⁻¹ Y` by `SEn3::inv_mul`, one conjugate and the difference rotated once, read as
+    /// `X⁻¹ Y` by [`LieGroup::between`], one conjugate and the difference rotated once, read as
     /// `(Log R_rel, t_rel)`.
     #[inline]
     fn local(&self, other: &SE3<S>) -> Twist<S> {
-        let rel = other.inv_mul(&self.0);
+        let rel = SE3::between(&self.0, other);
         Twist {
             phi: rel.rotation().log().phi,
             rho: [rel.translation()],
@@ -218,7 +218,7 @@ impl<S: Real> Chart for Decoupled<S> {
     /// `local`'s relative element once: `Exp(φ_Y)` is `R_rel` itself, not `Exp` of its `Log`.
     #[inline]
     fn local_with_jacobian(&self, other: &SE3<S>) -> (Twist<S>, TwistBlockJac<S>) {
-        let rel = other.inv_mul(&self.0);
+        let rel = SE3::between(&self.0, other);
         let r = rel.rotation();
         let phi = r.log();
         let tangent = Twist {

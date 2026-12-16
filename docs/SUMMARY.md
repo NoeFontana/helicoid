@@ -163,3 +163,4 @@
 - [0124: A joint law's operations form their own Jacobians](decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)
 - [0127: `renormalize` forms η exactly and steps to second order](decisions/0127-renormalize-forms-eta-exactly-and-steps-to-second-order.md)
 - [0128: Associated trait types, `LieGroup: Manifold`, and `ProductChart`](decisions/0128-associated-trait-types-and-manifold-supertrait.md)
+- [0129: `LieGroup::between`, uniform `SO3` action, and fused side-aware spline Jacobians](decisions/0129-between-uniform-actions-and-fused-spline-jacobians.md)

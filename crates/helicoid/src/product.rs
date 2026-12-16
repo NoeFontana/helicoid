@@ -296,8 +296,8 @@ where
 }
 
 // Every method, the provided ones included, is the factors' method, so a factor that overrides a
-// provided method is what the product uses (`SEn3::inv_mul`, `0124`) and each row of `NUMERICS.md`
-// §2.3 is the factors' rows side by side.
+// provided method is what the product uses (`SEn3::between`, `0124`, `0129`) and each row of
+// `NUMERICS.md` §2.3 is the factors' rows side by side.
 impl<A: LieGroup, B: LieGroup<Scalar = A::Scalar>> LieGroup for Product<A, B> {
     type Jac = ProductJac<A::Jac, B::Jac>;
 
@@ -344,6 +344,11 @@ impl<A: LieGroup, B: LieGroup<Scalar = A::Scalar>> LieGroup for Product<A, B> {
     #[inline]
     fn jl_inv(tau: &Self::Tangent) -> Self::Jac {
         ProductJac(A::jl_inv(&tau.0), B::jl_inv(&tau.1))
+    }
+    #[inline]
+    fn jr_jl_inv(tau: &Self::Tangent) -> (Self::Jac, Self::Jac) {
+        let (a, b) = (A::jr_jl_inv(&tau.0), B::jr_jl_inv(&tau.1));
+        (ProductJac(a.0, b.0), ProductJac(a.1, b.1))
     }
     #[inline]
     fn rplus(&self, tau: &Self::Tangent) -> Self {
@@ -416,16 +421,20 @@ impl<A: LieGroup, B: LieGroup<Scalar = A::Scalar>> LieGroup for Product<A, B> {
         (ProductJac(a.0, b.0), ProductJac(a.1, b.1))
     }
     #[inline]
-    fn inv_mul(&self, base: &Self) -> Self {
-        Self(self.0.inv_mul(&base.0), self.1.inv_mul(&base.1))
+    fn between(a: &Self, b: &Self) -> Self {
+        Self(A::between(&a.0, &b.0), B::between(&a.1, &b.1))
     }
     #[inline]
-    fn inv_mul_jacobians<Sd: Side>(&self, base: &Self) -> (Self::Jac, Self::Jac) {
-        let (a, b) = (
-            self.0.inv_mul_jacobians::<Sd>(&base.0),
-            self.1.inv_mul_jacobians::<Sd>(&base.1),
+    fn mul_inv(&self, rhs: &Self) -> Self {
+        Self(self.0.mul_inv(&rhs.0), self.1.mul_inv(&rhs.1))
+    }
+    #[inline]
+    fn between_jacobians<Sd: Side>(a: &Self, b: &Self) -> (Self::Jac, Self::Jac) {
+        let (ja, jb) = (
+            A::between_jacobians::<Sd>(&a.0, &b.0),
+            B::between_jacobians::<Sd>(&a.1, &b.1),
         );
-        (ProductJac(a.0, b.0), ProductJac(a.1, b.1))
+        (ProductJac(ja.0, jb.0), ProductJac(ja.1, jb.1))
     }
     #[inline]
     fn compose_jacobians<Sd: Side>(&self, rhs: &Self) -> (Self::Jac, Self::Jac) {

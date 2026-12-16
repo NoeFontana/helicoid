@@ -76,7 +76,7 @@ impl So3 {
                 };
                 // §3.3 as written, so a non-unit `q` gives `to_matrix`'s `(1 + η)R − ηI` rather
                 // than its normalization; `SO3::act`'s *Domain* has the measured gap.
-                let rp = SO3::from_quat_unchecked(q).act(p);
+                let rp = SO3::from_quat_unchecked(q) * p;
                 Output::from([("Rp".to_string(), rp.0.map(Into::into).to_vec())])
             }
             So3::FromMatrix => from_matrix::<S>(record),

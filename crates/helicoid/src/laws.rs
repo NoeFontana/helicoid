@@ -654,56 +654,61 @@ pub(crate) fn jacobians_match_dual<S: Real, G: LieGroup<Scalar = Dual<S, D>>, co
     worst
 }
 
-/// [`LieGroup::inv_mul_jacobians`] at `(y, x)` against `NUMERICS.md` §14's `*_jacobians` row
-/// (`0124`): `∂/∂y` against `compose_jacobians(x⁻¹, y)`'s second, and `∂/∂x` against the dense
-/// chain of its first with `inverse_jacobian(x)`, each entry summed left to right from its first
-/// term at `S`. Both sides; the worst in `u` ([`e`]).
-pub(crate) fn inv_mul_jacobians_match_reference<G: LieGroup, const D: usize>(y: &G, x: &G) -> f64 {
-    fn side<G: LieGroup, Sd: Side, const D: usize>(y: &G, x: &G) -> f64 {
+/// [`LieGroup::between_jacobians`] at `(a, b)` against `NUMERICS.md` §14's `*_jacobians` row
+/// (`0124`, `0129`): `∂/∂b` against `compose_jacobians(a⁻¹, b)`'s second, and `∂/∂a` against the
+/// dense chain of its first with `inverse_jacobian(a)`, each entry summed left to right from its
+/// first term at `S`. Both sides; the worst in `u` ([`e`]).
+pub(crate) fn between_jacobians_match_reference<G: LieGroup, const D: usize>(a: &G, b: &G) -> f64 {
+    fn side<G: LieGroup, Sd: Side, const D: usize>(a: &G, b: &G) -> f64 {
         const { assert!(D == G::DOF && D == G::Tangent::DOF) };
         let rm = |j: &G::Jac| crate::reference::dense::<G::Jac, D>(j);
         let f = |m: [[G::Scalar; D]; D]| m.map(|r| r.map(G::Scalar::value_f64));
-        let (dy, dx) = y.inv_mul_jacobians::<Sd>(x);
-        let (cx, cy) = x.inverse().compose_jacobians::<Sd>(y);
-        let (a, b) = (rm(&cx), rm(&x.inverse_jacobian::<Sd>()));
+        let (da, db) = G::between_jacobians::<Sd>(a, b);
+        let (ca, cb) = a.inverse().compose_jacobians::<Sd>(b);
+        let (ca_m, ai_m) = (rm(&ca), rm(&a.inverse_jacobian::<Sd>()));
         let chain: [[G::Scalar; D]; D] = array::from_fn(|r| {
-            array::from_fn(|c| (1..D).fold(a[r][0] * b[0][c], |acc, k| acc + a[r][k] * b[k][c]))
+            array::from_fn(|c| {
+                (1..D).fold(ca_m[r][0] * ai_m[0][c], |acc, k| {
+                    acc + ca_m[r][k] * ai_m[k][c]
+                })
+            })
         });
         worst(
-            e::<G::Scalar>(f(rm(&dy)).as_flattened(), f(rm(&cy)).as_flattened()),
-            e::<G::Scalar>(f(rm(&dx)).as_flattened(), f(chain).as_flattened()),
+            e::<G::Scalar>(f(rm(&db)).as_flattened(), f(rm(&cb)).as_flattened()),
+            e::<G::Scalar>(f(rm(&da)).as_flattened(), f(chain).as_flattened()),
         )
     }
-    worst(side::<G, Right, D>(y, x), side::<G, Left, D>(y, x))
+    worst(side::<G, Right, D>(a, b), side::<G, Left, D>(a, b))
 }
 
-/// [`LieGroup::inv_mul_jacobians`] against `Dual<S, D>` differentiation of `x⁻¹ y`, the
-/// composition and not `inv_mul`, as [`jacobians_match_dual`] differentiates every other row:
-/// `y ⊕ δ` and `x ⊕ δ` on each side, read through `Log` of the correction on that side (`0124`).
-pub(crate) fn inv_mul_jacobians_match_dual<
+/// [`LieGroup::between_jacobians`] against `Dual<S, D>` differentiation of `a⁻¹ b`, the
+/// composition and not `between`, as [`jacobians_match_dual`] differentiates every other row:
+/// `a ⊕ δ` and `b ⊕ δ` on each side, read through `Log` of the correction on that side (`0124`,
+/// `0129`).
+pub(crate) fn between_jacobians_match_dual<
     S: Real,
     G: LieGroup<Scalar = Dual<S, D>>,
     const D: usize,
 >(
-    a: &[f64; D],
-    b: &[f64; D],
+    va: &[f64; D],
+    vb: &[f64; D],
 ) -> f64 {
-    let y = G::exp(&lift_dual::<S, G::Tangent, D>(a));
-    let x = G::exp(&lift_dual::<S, G::Tangent, D>(b));
+    let a = G::exp(&lift_dual::<S, G::Tangent, D>(va));
+    let b = G::exp(&lift_dual::<S, G::Tangent, D>(vb));
     let delta = seeded::<S, G::Tangent, D>();
-    let f = x.inverse() * y;
+    let f = a.inverse() * b;
     let check = |closed: &G::Jac, got: &G::Tangent| {
         let want = dense_value::<S, G::Jac, D>(closed);
         let got = lanes::<S, G::Tangent, D>(got);
         e::<Dual<S, D>>(want.as_flattened(), got.as_flattened())
     };
-    let (ry, rx) = y.inv_mul_jacobians::<Right>(&x);
-    let (ly, lx) = y.inv_mul_jacobians::<Left>(&x);
+    let (ra, rb) = G::between_jacobians::<Right>(&a, &b);
+    let (la, lb) = G::between_jacobians::<Left>(&a, &b);
     [
-        check(&ry, &(x.inverse() * y.rplus(&delta)).rminus(&f)),
-        check(&rx, &(x.rplus(&delta).inverse() * y).rminus(&f)),
-        check(&ly, &(x.inverse() * y.lplus(&delta)).lminus(&f)),
-        check(&lx, &(x.lplus(&delta).inverse() * y).lminus(&f)),
+        check(&ra, &(a.rplus(&delta).inverse() * b).rminus(&f)),
+        check(&rb, &(a.inverse() * b.rplus(&delta)).rminus(&f)),
+        check(&la, &(a.lplus(&delta).inverse() * b).lminus(&f)),
+        check(&lb, &(a.inverse() * b.lplus(&delta)).lminus(&f)),
     ]
     .into_iter()
     .fold(0.0, worst)
@@ -1353,7 +1358,7 @@ pub(crate) struct ChartBounds {
 /// where either mask is clear: a rounded rotation can move a pair onto or off exact parallelism.
 pub(crate) fn frame_equivariance<S: Real>(q: SO3<S>, x: Vec3<S>, z: Vec3<S>) -> f64 {
     let (r, sin, valid) = SO3::from_x_axis_z_hint(x, z);
-    let (rq, _, valid_q) = SO3::from_x_axis_z_hint(q.act(x), q.act(z));
+    let (rq, _, valid_q) = SO3::from_x_axis_z_hint(q * x, q * z);
     if !(valid.all() && valid_q.all()) {
         return 0.0;
     }

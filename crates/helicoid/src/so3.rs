@@ -42,7 +42,7 @@ use helicoid_linalg::{hat, Blend, Mask, Mat3, Matrix, Precision, Real, StridedMu
 /// use helicoid::{LieGroup, SO3, SO3Tangent};
 /// use helicoid_linalg::Vector;
 /// let r = SO3::<f64>::exp(&SO3Tangent { phi: Vector([0.0, 0.0, core::f64::consts::FRAC_PI_2]) });
-/// let p = r.act(Vector([1.0, 0.0, 0.0]));
+/// let p = r * Vector([1.0, 0.0, 0.0]);
 /// assert!((p.0[1] - 1.0).abs() < 1e-15);
 /// ```
 #[repr(transparent)]
@@ -372,7 +372,7 @@ impl<S: Real> SO3<S> {
     }
 
     /// `R v` by the quaternion sandwich (`NUMERICS.md` §3.3):
-    /// `v' = v + 2w (u × v) + 2 u × (u × v)`, in that order.
+    /// `v' = v + 2w (u × v) + 2 u × (u × v)`, in that order; public as `Mul<Vec3>` (`0129`).
     ///
     /// # Domain
     ///
@@ -384,7 +384,7 @@ impl<S: Real> SO3<S> {
     /// normalizes nothing: `0076` keeps it and excepts that stratum, the gap being `0058`'s
     /// first-order drift term `Rv + η(Rv − v)`.
     #[inline]
-    pub fn act(&self, v: Vec3<S>) -> Vec3<S> {
+    pub(crate) fn act(&self, v: Vec3<S>) -> Vec3<S> {
         let two = S::lit(2.0);
         let u = Vector([self.0.x, self.0.y, self.0.z]);
         let uv = u.cross(v);
@@ -393,10 +393,10 @@ impl<S: Real> SO3<S> {
 
     /// `R` applied to every point in place, forming `R(q)` once (`NUMERICS.md` §3.3).
     ///
-    /// Its reference twin is the per-point [`act`](SO3::act) (`NUMERICS.md` §14, tolerance `3 u`),
+    /// Its reference twin is the per-point `R * v` (`NUMERICS.md` §14, tolerance `3 u`),
     /// compared against it by `act_many_matches_reference` as D6 requires. The two are *not*
     /// bit-identical: `R(q)` rounds the nine matrix entries before any point is touched, where
-    /// `act` rounds the sandwich per point.
+    /// `R * v` rounds the sandwich per point.
     #[inline]
     pub fn act_many(&self, pts: &mut [Vec3<S>]) {
         let r = self.to_matrix();
@@ -425,12 +425,12 @@ impl<S: Real> SO3<S> {
         (left, r)
     }
 
-    /// `R⁻¹ v = Rᵀ v` (`NUMERICS.md` §3.3): [`act`](Self::act) of the conjugate, which is
-    /// `self.inverse().act(v)` to the bit, since the conjugate negates `u` exactly (`0103`).
+    /// `R⁻¹ v = Rᵀ v` (`NUMERICS.md` §3.3): `R⁻¹ * v`, bit-identical to `self.inverse() * v`
+    /// since the conjugate negates `u` exactly (`0103`).
     ///
     /// # Domain
     ///
-    /// [`act`](Self::act)'s: a unit `q`.
+    /// A unit `q`, as `R * v`'s domain.
     #[inline]
     pub fn inv_act(&self, v: Vec3<S>) -> Vec3<S> {
         self.inverse().act(v)
@@ -472,6 +472,15 @@ impl<S: Real> Mul for SO3<S> {
     #[inline]
     fn mul(self, o: Self) -> Self {
         Self(self.0 * o.0)
+    }
+}
+
+impl<S: Real> Mul<Vec3<S>> for SO3<S> {
+    type Output = Vec3<S>;
+    /// `R v`, the active rotation of a vector (`API.md` R1, `0129`).
+    #[inline]
+    fn mul(self, v: Vec3<S>) -> Vec3<S> {
+        self.act(v)
     }
 }
 
@@ -921,6 +930,13 @@ impl<S: Real> LieGroup for SO3<S> {
     fn jr_inv(tau: &SO3Tangent<S>) -> Mat3<S> {
         let w2 = HatSq::of(tau.phi);
         w2.poly(S::one(), S::lit(0.5), jr_inv_coeff(norm_sq(tau.phi)))
+    }
+    /// `(J_r⁻¹(φ), J_l⁻¹(φ))` from one `jr_inv` and a transpose, bit-identical to separate
+    /// `(jr_inv(φ), jl_inv(φ))` calls (`so3_tests::jl_is_jr_transposed_to_the_bit`, `0129`).
+    #[inline]
+    fn jr_jl_inv(tau: &SO3Tangent<S>) -> (Mat3<S>, Mat3<S>) {
+        let jri = Self::jr_inv(tau);
+        (jri, jri.transpose())
     }
     /// `(Ad_Exp(τ)⁻¹, J_r(τ))` (`NUMERICS.md` §2.3). `Ad` is a rotation here, so its inverse is
     /// the transpose, not `Jac::inverse`'s adjugate.

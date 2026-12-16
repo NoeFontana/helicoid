@@ -108,6 +108,11 @@ fn fused_rows_are_composed<S: Sample + core::fmt::Debug>(draws: usize) -> Result
             (Sim3::jl_inv(&l), Sim3::jr_inv(&l).neg()),
         )?;
         same(
+            "jr_jl_inv",
+            Sim3::jr_jl_inv(&tau),
+            (Sim3::jr_inv(&tau), Sim3::jl_inv(&tau)),
+        )?;
+        same(
             "rplus_jacobians",
             x.rplus_jacobians(&tau),
             (Sim3::exp(&tau.neg()).adjoint(), Sim3::jr(&tau)),

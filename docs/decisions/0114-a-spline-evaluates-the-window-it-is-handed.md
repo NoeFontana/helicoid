@@ -7,6 +7,8 @@
 > **Amended by [`0120`](./0120-the-spline-owes-a-third-derivative.md), 2026-11-30.** `D` is 0 to 3: `Weights` gains `dddot` and `Kinematics`
 > gains `jerk`. `kinematics_jacobians::<_, 3>` forms the jerk as a primal, and `ControlJacobians`
 > keeps no jerk row.
+>
+> **Amended by [`0129`](./0129-between-uniform-actions-and-fused-spline-jacobians.md), 2026-12-16.** `JacSegment::new` calls `LieGroup::jr_jl_inv`, and `JacSegment<G, K, Sd = Right>` carries `Sd: SplineSide` so `Right` skips computing and storing `ad_inv`; `kinematics_jacobians::<D>` reads `Sd` from the segment.
 
 ## Context
 

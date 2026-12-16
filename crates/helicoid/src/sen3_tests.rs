@@ -337,7 +337,7 @@ mod group {
     /// so a figure folding the two together would be reporting a zero.
     fn rel_vs_reference<S: Sample, const N: usize, const D: usize>(
         v: &[f64],
-        inv_mul: bool,
+        between: bool,
     ) -> f64 {
         let half = |o: usize| -> SEn3<S, N> {
             SEn3::exp(&law_tangent::<SEn3<S, N>, D>(&array::from_fn(|i| v[o + i])))
@@ -352,8 +352,8 @@ mod group {
                 SEn3::from_parts(r, c.map(|v| v.scale(k)))
             };
             let (x, y) = (lift(&a), lift(&b));
-            let (got, want) = if inv_mul {
-                (x.inv_mul(&y), y.inverse() * x)
+            let (got, want) = if between {
+                (SEn3::between(&y, &x), y.inverse() * x)
             } else {
                 (x.mul_inv(&y), x * y.inverse())
             };
@@ -372,7 +372,7 @@ mod group {
     proptest::proptest! {
         /// `18` is twice the worst of 10^6 `laws::shaped` draws at three scales each, rounded
         /// up (`rel_twin_measure`): `mul_inv` 8.119/8.119/8.415 u at `N = 1` for
-        /// `f64`/`Dual`/`f32` and 8.893/8.994 at `N = 2`; `inv_mul` 7.802/7.802/7.512 and
+        /// `f64`/`Dual`/`f32` and 8.893/8.994 at `N = 2`; `between` 7.802/7.802/7.512 and
         /// 8.088/7.951. One bound serves both rows and both widths: the spread is 18% and a
         /// tighter one per row would be recording the sampler, not the routines.
         #[test]
@@ -382,7 +382,7 @@ mod group {
             crate::laws::within(rel_vs_reference::<Dual<f64, 6>, 1, 6>(&v, false), 18.0)?;
         }
         #[test]
-        fn sen3_inv_mul_matches_reference_n1(v in crate::laws::sample::<12>()) {
+        fn sen3_between_matches_reference_n1(v in crate::laws::sample::<12>()) {
             crate::laws::within(rel_vs_reference::<f64, 1, 6>(&v, true), 18.0)?;
             crate::laws::within(rel_vs_reference::<f32, 1, 6>(&v, true), 18.0)?;
             crate::laws::within(rel_vs_reference::<Dual<f64, 6>, 1, 6>(&v, true), 18.0)?;
@@ -394,7 +394,7 @@ mod group {
             crate::laws::within(rel_vs_reference::<f32, 2, 9>(&v, false), 18.0)?;
         }
         #[test]
-        fn sen3_inv_mul_matches_reference_n2(v in crate::laws::sample::<18>()) {
+        fn sen3_between_matches_reference_n2(v in crate::laws::sample::<18>()) {
             crate::laws::within(rel_vs_reference::<f64, 2, 9>(&v, true), 18.0)?;
             crate::laws::within(rel_vs_reference::<f32, 2, 9>(&v, true), 18.0)?;
         }
@@ -538,12 +538,12 @@ mod group {
     #[ignore = "a measurement, not a law; its result is the bound above"]
     fn rel_twin_measure() {
         const DRAWS: usize = 1_000_000;
-        fn run<S: Sample, const N: usize, const D: usize>(name: &str, inv_mul: bool) {
+        fn run<S: Sample, const N: usize, const D: usize>(name: &str, between: bool) {
             let mut rng = crate::laws::Rng(0x7265_6C5F_7477_696E);
             let mut worst = 0.0;
             for _ in 0..DRAWS {
                 let v: [f64; 18] = rng.shaped();
-                worst = crate::laws::worst(worst, rel_vs_reference::<S, N, D>(&v, inv_mul));
+                worst = crate::laws::worst(worst, rel_vs_reference::<S, N, D>(&v, between));
             }
             std::println!("{name}: {worst} u of the input scale");
         }
@@ -552,11 +552,11 @@ mod group {
         run::<Dual<f64, 6>, 1, 6>("mul_inv n1 dual", false);
         run::<f64, 2, 9>("mul_inv n2 f64", false);
         run::<f32, 2, 9>("mul_inv n2 f32", false);
-        run::<f64, 1, 6>("inv_mul n1 f64", true);
-        run::<f32, 1, 6>("inv_mul n1 f32", true);
-        run::<Dual<f64, 6>, 1, 6>("inv_mul n1 dual", true);
-        run::<f64, 2, 9>("inv_mul n2 f64", true);
-        run::<f32, 2, 9>("inv_mul n2 f32", true);
+        run::<f64, 1, 6>("between n1 f64", true);
+        run::<f32, 1, 6>("between n1 f32", true);
+        run::<Dual<f64, 6>, 1, 6>("between n1 dual", true);
+        run::<f64, 2, 9>("between n2 f64", true);
+        run::<f32, 2, 9>("between n2 f32", true);
         // The two denominators on the same draws: `laws::e` divides by the result, `e_at` by the
         // inputs. The first is what a naive twin bound would have recorded.
         let mut rng = crate::laws::Rng(0x7265_6C5F_7477_696E);
@@ -606,7 +606,7 @@ mod group {
             let cols = |g: &SE23<f64>| g.parts().1.map(|c| c.0.map(f64::to_bits));
             for (got, want, n) in [
                 (x.mul_inv(&y), x * y.inverse(), &mut mul),
-                (x.inv_mul(&y), y.inverse() * x, &mut inv),
+                (SEn3::between(&y, &x), y.inverse() * x, &mut inv),
             ] {
                 assert_eq!(quat(&got), quat(&want), "the quaternion halves parted");
                 if cols(&got) != cols(&want) {
@@ -948,11 +948,11 @@ mod group {
         }
     }
 
-    /// The bit relations `0103` states: `inv_act` is `inv_mul`'s column arithmetic, the right
+    /// The bit relations `0103` states: `inv_act` is `between`'s column arithmetic, the right
     /// rotation block is the hat of `inv_act`'s own value, the left translation block is `−Rᵀ`,
     /// and `∂/∂p` is `SO3::inv_act_jacobians`' `Rᵀ`, on both sides.
     #[test]
-    fn inv_act_is_inv_mul_s_column_and_its_jacobians_reuse_it() {
+    fn inv_act_is_between_s_column_and_its_jacobians_reuse_it() {
         let mut st = 0x0103_1A7C_0000_0001_u64;
         let mut next = || {
             st ^= st << 13;
@@ -968,9 +968,7 @@ mod group {
             })));
             let p = Point(array::from_fn(|_| 1e3 * next()));
             let got = x.inv_act(p);
-            let want = SE3::from_rt(SO3::identity(), Vector(p.0))
-                .inv_mul(&x)
-                .translation();
+            let want = SE3::between(&x, &SE3::from_rt(SO3::identity(), Vector(p.0))).translation();
             assert_eq!(bits(&got.0), bits(&want.0));
             let rt = x.rotation().to_matrix().transpose();
             // `−I` with `+0` off its diagonal: the block is written, not negated.
