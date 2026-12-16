@@ -18,21 +18,15 @@
 #include <gnu/libc-version.h>
 
 #include <cstddef>
-#include <cstdint>
-#include <fstream>
-#include <functional>
 #include <iostream>
-#include <map>
 #include <sstream>
 #include <string>
-#include <utility>
 #include <vector>
 
-#include <nlohmann/json.hpp>
 #include <sophus/interpolate.hpp>
 
 #include "convert.hpp"
-#include "hexfloat.hpp"
+#include "protocol.hpp"
 
 #ifndef ORACLE_SOPHUS
 #error "ORACLE_SOPHUS (the pinned Sophus version and commit) is set by the Dockerfile"
@@ -41,21 +35,7 @@
 namespace oracle {
 namespace {
 
-using Fields = std::map<std::string, Vec>;
-
 // --- the ids -------------------------------------------------------------------------------------
-
-const Vec& take(const Fields& in, const std::string& key, std::size_t len) {
-  const auto it = in.find(key);
-  if (it == in.end()) throw std::invalid_argument("no input `" + key + "`");
-  if (it->second.size() != len) {
-    throw std::invalid_argument("`" + key + "` has " + std::to_string(it->second.size()) +
-                                " values, expected " + std::to_string(len));
-  }
-  return it->second;
-}
-
-double scalar(const Fields& in, const std::string& key) { return take(in, key, 1)[0]; }
 
 // Which Jacobian an id asks for. Sophus has the left one and its inverse; the right ones are
 // answered at the negated tangent, `J_r(τ) = J_l(−τ)` (docs/NUMERICS.md §1).
@@ -264,28 +244,6 @@ const Id* find(const std::string& name, bool f32) {
 
 // --- the files -----------------------------------------------------------------------------------
 
-// A record's `in` object: each entry a hex-float string or an array of them; a matrix's `shape`
-// is the corpus's and not an input.
-Fields inputs(const nlohmann::json& object) {
-  Fields fields;
-  for (const auto& [key, value] : object.items()) {
-    if (key == "shape") continue;
-    Vec values;
-    if (value.is_string()) {
-      values.push_back(parse_hex(value.get<std::string>()));
-    } else if (value.is_array()) {
-      for (const auto& v : value) {
-        if (!v.is_string()) throw std::invalid_argument("`" + key + "`: not a string");
-        values.push_back(parse_hex(v.get<std::string>()));
-      }
-    } else {
-      throw std::invalid_argument("`" + key + "`: neither a string nor an array");
-    }
-    fields.emplace(key, std::move(values));
-  }
-  return fields;
-}
-
 // The answer to one record at `float` or `double`: Sophus's, its shape checked, or `nan`
 // throughout if Sophus refuses.
 Fields answer(const Id& id, const Fields& in, bool f32, std::size_t& refused) {
@@ -294,59 +252,10 @@ Fields answer(const Id& id, const Fields& in, bool f32, std::size_t& refused) {
     out = f32 ? At<float>::evaluate(id.name, in) : At<double>::evaluate(id.name, in);
   } catch (const Refused&) {
     ++refused;
-    for (const auto& [field, len] : id.out) out[field] = Vec(len, std::nan(""));
+    out = nan_fields(id.out);
   }
-  if (out.size() != id.out.size()) throw std::logic_error(id.name + ": wrong output fields");
-  for (const auto& [field, len] : id.out) {
-    const auto it = out.find(field);
-    if (it == out.end() || it->second.size() != len) {
-      throw std::logic_error(id.name + ": output `" + field + "` has the wrong length");
-    }
-  }
+  check_shape(id.name, id.out, out);
   return out;
-}
-
-std::string line_of(std::uint64_t record, const Fields& out) {
-  std::ostringstream line;
-  line << "{\"id\":" << record << ",\"out\":{";
-  bool first_field = true;
-  for (const auto& [field, values] : out) {
-    line << (first_field ? "" : ",") << '"' << field << "\":[";
-    for (std::size_t i = 0; i < values.size(); ++i) line << (i ? "," : "") << '"' << format_hex(values[i]) << '"';
-    line << ']';
-    first_field = false;
-  }
-  line << "}}\n";
-  return line.str();
-}
-
-bool is_f32_stratum(const std::string& stratum) {
-  const std::string suffix = "@f32";
-  return stratum.size() >= suffix.size() && stratum.compare(stratum.size() - suffix.size(), suffix.size(), suffix) == 0;
-}
-
-// Answers every line of `path` at its precision (in binary32 the `@f32` lines alone) into
-// `target`; returns the number of refused records.
-std::size_t answer_file(const Id& id, const std::string& path, const std::string& target, bool f32) {
-  std::ifstream file(path);
-  if (!file) throw std::runtime_error(path + ": cannot read");
-  std::ofstream out(target);
-  if (!out) throw std::runtime_error(target + ": cannot write");
-  std::string text;
-  std::size_t number = 0, refused = 0;
-  while (std::getline(file, text)) {
-    ++number;
-    try {
-      const auto record = nlohmann::json::parse(text);
-      if (f32 && !is_f32_stratum(record.at("stratum").get<std::string>())) continue;
-      const std::uint64_t record_id = record.at("id").get<std::uint64_t>();
-      out << line_of(record_id, answer(id, inputs(record.at("in")), f32, refused));
-    } catch (const std::exception& e) {
-      throw std::runtime_error(path + ": line " + std::to_string(number) + ": " + e.what());
-    }
-  }
-  if (!out.flush()) throw std::runtime_error(target + ": write failed");
-  return refused;
 }
 
 std::string pin() {
@@ -357,48 +266,20 @@ std::string pin() {
   return text.str();
 }
 
-int run(std::vector<std::string> args) {
-  if (args.size() == 1 && args[0] == "--version") {
-    std::cout << pin() << '\n';
-    return std::cout.flush() ? 0 : 1;
-  }
-  const bool f32 = args.size() >= 2 && args[0] == "--precision" && args[1] == "f32";
-  if (f32) args.erase(args.begin(), args.begin() + 2);
-  if (args.size() < 3 || args[0] != "--out") {
-    std::cerr << "usage: sophus_runner --version | [--precision f32] --out DIR FILE.jsonl…\n";
-    return 2;
-  }
-  const std::string dir = args[1];
-  std::vector<std::string> answered;
-  std::size_t skipped = 0, refused = 0;
-  for (std::size_t i = 2; i < args.size(); ++i) {
-    const std::string& path = args[i];
-    const std::size_t slash = path.find_last_of('/');
-    std::string stem = path.substr(slash == std::string::npos ? 0 : slash + 1);
-    const std::size_t dot = stem.rfind(".jsonl");
-    if (dot == std::string::npos || dot + 6 != stem.size()) throw std::invalid_argument(path + ": not a .jsonl file");
-    stem.resize(dot);
-    const Id* id = find(stem, f32);
-    if (id == nullptr) {
-      ++skipped;
-      continue;
-    }
-    refused += answer_file(*id, path, dir + "/" + stem + ".jsonl", f32);
-    answered.push_back(stem);
-  }
-  std::cerr << "answered " << answered.size() << " ids in " << (f32 ? "binary32" : "binary64") << "; " << refused
-            << " records refused (nan); " << skipped << " files of other ids skipped\n";
-  return 0;
-}
-
 }  // namespace
 }  // namespace oracle
 
 int main(int argc, char** argv) {
-  try {
-    return oracle::run(std::vector<std::string>(argv + 1, argv + argc));
-  } catch (const std::exception& e) {
-    std::cerr << "sophus_runner: " << e.what() << '\n';
-    return 1;
-  }
+  std::size_t refused = 0;
+  return oracle::run_main(
+      argc, argv, "sophus_runner", true, oracle::pin(),
+      [&](const std::string& stem, bool f32) -> oracle::EvalFn {
+        const oracle::Id* id = oracle::find(stem, f32);
+        if (id == nullptr) return {};
+        return [id, f32, &refused](const oracle::Fields& in) { return oracle::answer(*id, in, f32, refused); };
+      },
+      [&](std::size_t answered, std::size_t skipped, bool f32) {
+        std::cerr << "answered " << answered << " ids in " << (f32 ? "binary32" : "binary64") << "; " << refused
+                  << " records refused (nan); " << skipped << " files of other ids skipped\n";
+      });
 }

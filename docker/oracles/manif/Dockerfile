@@ -28,7 +28,8 @@ RUN mkdir -p /opt/manif \
 
 # No contraction into fused multiply-adds and no Eigen SIMD, so the oracle is the same scalar
 # program on every host; no `NDEBUG`, so manif's unit-norm checks throw (`convert.hpp`).
-COPY convert.hpp hexfloat.hpp runner.cpp convert_test.cpp /src/
+COPY common/hexfloat.hpp common/protocol.hpp /src/
+COPY manif/convert.hpp manif/runner.cpp manif/convert_test.cpp /src/
 RUN set -eu; \
     flags="-std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -ffp-contract=off -DEIGEN_DONT_VECTORIZE \
       -isystem /usr/include/eigen3 -isystem /opt/manif/include -isystem /opt/manif/external/tl"; \
