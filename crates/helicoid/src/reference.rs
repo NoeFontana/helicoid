@@ -640,9 +640,9 @@ pub fn productjac_sandwich<JA, JB, const D: usize>(
     sandwich_dense(&dense::<ProductJac<JA, JB>, D>(j), cov, out);
 }
 
-/// The twin of [`Gaussian::between`] (`NUMERICS.md` §14, `0124`): `J Σ Jᵀ` with the dense
-/// `D x 2D` `J = [J_a J_b]`, `(J_b, J_a)` being `b.inv_mul_jacobians::<Sd>(&a)` written by
-/// `write_dense`. Writes the covariance to the `D x D` view `out`; the mean is `b.inv_mul(&a)`.
+/// The twin of [`Gaussian::between`] (`NUMERICS.md` §14, `0124`, `0129`): `J Σ Jᵀ` with the dense
+/// `D x 2D` `J = [J_a J_b]`, `(J_a, J_b)` being `G::between_jacobians::<Sd>(a, b)` written by
+/// `write_dense`. Writes the covariance to the `D x D` view `out`; the mean is `G::between(a, b)`.
 ///
 /// Entry `(i, k)` is `Σ_p Σ_q J_ip Σ_pq J_kq`, the inner sum over `q` left to right from its first
 /// term, then those `2D` sums over `p` the same way: every one of the `4D²` products per entry is
@@ -661,7 +661,7 @@ pub fn gaussian_between<G, Sd, const D: usize, const D2: usize>(
     Sd: Side,
 {
     let (a, b) = joint.mean.parts();
-    let (jb, ja) = b.inv_mul_jacobians::<Sd>(a);
+    let (ja, jb) = G::between_jacobians::<Sd>(a, b);
     joint_sandwich::<G, D, D2>(&ja, &jb, joint.cov(), out);
 }
 

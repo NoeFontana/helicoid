@@ -90,15 +90,17 @@ $X \oplus_R \delta$. Left: perturb as $X \oplus_L \delta$.
 | $\mathrm{Exp}(\tau)$ | $J_r(\tau)$ | — | $J_l(\tau)$ | — |
 | $\mathrm{Log}(X)$ | $J_r^{-1}(\mathrm{Log}\,X)$ | — | $J_l^{-1}(\mathrm{Log}\,X)$ | — |
 
-The $X^{-1}Y$ row is `LieGroup::inv_mul_jacobians`, in `rminus_jacobians`' argument roles ($Y$ =
-self, $X$ = base; [`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md),
-GG.15(a)). It is the $\ominus$ row before $\mathrm{Log}$: $J_r^{-1}(\tau)$ times it is
-$(J_r^{-1}, -J_l^{-1})$, through $J_l = \mathrm{Ad}_{\mathrm{Exp}\,\tau}J_r$. Each adjoint is of a
-computed group element, $\mathrm{Ad}_{X^{-1}Y}^{-1}$ that of `base.inv_mul(self)` $= Y^{-1}X$ and
-$\mathrm{Ad}_X^{-1}$ that of `base.inverse()`, never `Jac::inverse`; the negation is `Jac::neg`,
-exact. `LieGroup::inv_mul` is $X^{-1}Y$ itself: the composition by default, `SEn3::inv_mul` and
-`Sim3::inv_mul` (the subtraction before the rotation, [`0048`](./decisions/0048-the-relative-transform-pair-earns-the-surface-dot-and-norm-do-not.md))
-where they exist.
+The $X^{-1}Y$ row is `LieGroup::between_jacobians` ($a = X$, $b = Y$;
+[`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md),
+[`0129`](./decisions/0129-between-uniform-actions-and-fused-spline-jacobians.md), GG.15(a)). It is
+the $\ominus$ row before $\mathrm{Log}$: $J_r^{-1}(\tau)$ times $(\partial/\partial Y,\ \partial/\partial X)$
+is $(J_r^{-1}, -J_l^{-1})$, through $J_l = \mathrm{Ad}_{\mathrm{Exp}\,\tau}J_r$. Each adjoint is
+of a computed group element, $\mathrm{Ad}_{X^{-1}Y}^{-1}$ that of `LieGroup::between(b, a)`
+$= Y^{-1}X$ and $\mathrm{Ad}_X^{-1}$ that of `a.inverse()`, never `Jac::inverse`; the negation is
+`Jac::neg`, exact. `LieGroup::between(a, b)` is $a^{-1}b$ itself: the composition by default,
+`SEn3` and `Sim3` (the subtraction before the rotation,
+[`0048`](./decisions/0048-the-relative-transform-pair-earns-the-surface-dot-and-norm-do-not.md))
+where overridden; `LieGroup::mul_inv` is $a\,b^{-1}$.
 
 **A joint law through a group operation** (`Gaussian::{between, compose}`,
 [`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md), GG.15). The joint
@@ -110,7 +112,7 @@ four cases and no dense Jacobian is formed:
 
 | | $[J_a\ J_b]$ | kernel |
 |---|---|---|
-| right `between` ($a^{-1}b$) | $[-A,\ I]$, $A = \mathrm{Ad}_{F^{-1}}$ = `a.inv_mul(&b).adjoint()`, $F = a^{-1}b$ | K1, $p = a$, $q = b$, $s = -1$ |
+| right `between` ($a^{-1}b$) | $[-A,\ I]$, $A = \mathrm{Ad}_{F^{-1}}$ = `G::between(b, a).adjoint()`, $F = a^{-1}b$ | K1, $p = a$, $q = b$, $s = -1$ |
 | right `compose` ($ab$) | $[A,\ I]$, $A$ = `b.inverse().adjoint()` | K1, $p = a$, $q = b$, $s = +1$ |
 | left `compose` | $[I,\ A]$, $A$ = `a.adjoint()` | K1, $p = b$, $q = a$, $s = +1$ |
 | left `between` | $A[-I,\ I]$, $A$ = `a.inverse().adjoint()` | K2 |
@@ -122,7 +124,7 @@ four cases and no dense Jacobian is formed:
 - **K2** $= A\,T\,A^\top$, $T_{rc} = (((\Sigma_{aa})_{rc} - (\Sigma_{ba})_{rc}) - (\Sigma_{ba})_{cr}) + (\Sigma_{bb})_{rc}$
   on the lower triangle, mirrored, then `Jac::sandwich::<D>`.
 - `Gaussian::new` mirrors the lower triangle, so the output is exactly symmetric. The means are
-  `b.inv_mul(&a)` and `a * b`. First order: the covariance is right to relative $O(\Sigma)$, the mean
+  `G::between(a, b)` and `a * b`. First order: the covariance is right to relative $O(\Sigma)$, the mean
   to $O(\Sigma)$, and with correlated factors the second-order mean $\tfrac12\mathbb E[u, v]$
   (GG.15(c)) is not applied. Rounding: componentwise within $\gamma_{24}\lvert J\rvert\lvert\Sigma\rvert\lvert J\rvert^\top$
   of the dense twin (§14); where the factors are strongly correlated the four terms cancel, and the
@@ -751,14 +753,14 @@ row spells the composition and the proptest writes it inline
 | `SEn3::jr_inv` (dual-matrix inverse) | dense Gauss–Jordan inverse of `jr` | 3 |
 | `LieGroup::jl` (`jr(-τ)`) | $\mathrm{Ad}_{\mathrm{Exp}(\tau)}\,J_r(\tau)$, dense | 3 |
 | `*_jacobians` (§2.3 closed forms) | chains of primitive Jacobians, dense | 3 |
-| `LieGroup::inv_mul_jacobians` (§2.3's $X^{-1}Y$ row) | the dense chain `compose_jacobians(base⁻¹, self)` with `inverse_jacobian(base)` on the base's block, each entry summed left to right, both sides (`inv_mul_jacobians_match_reference`), and `Dual` through `rplus`/`lplus` of both arguments of the composition (`inv_mul_jacobians_match_dual`), on SO(3), SE(3), SE₂(3), Sim(3), ℝ³ and SE(3)×SO(3) ([`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)) | 5 |
-| `LieGroup::inv_mul` | `SEn3::inv_mul` and `Sim3::inv_mul` **to the bit** where it overrides (`inv_mul_is_the_inherent_body`, `Product`'s against its factors' as well); elsewhere it is the composition `base.inverse() * self`, its provided body; the `SEn3::inv_mul` row below stands ([`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)) | 5 |
-| `SO3::act_many` | per-point `act` | 3 |
+| `LieGroup::between_jacobians` (§2.3's $X^{-1}Y$ row) | the dense chain `compose_jacobians(a⁻¹, b)` with `inverse_jacobian(a)` on the first block, each entry summed left to right, both sides (`between_jacobians_match_reference`), and `Dual` through `rplus`/`lplus` of both arguments of the composition (`between_jacobians_match_dual`), on SO(3), SE(3), SE₂(3), Sim(3), ℝ³ and SE(3)×SO(3) ([`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md), [`0129`](./decisions/0129-between-uniform-actions-and-fused-spline-jacobians.md)) | 5 |
+| `LieGroup::between`, `LieGroup::mul_inv` | `Product` delegates to its factors **to the bit** (`product_and_default_between_delegate_to_the_bit`); `SO3::between` is the composition `a.inverse() * b`; `SEn3` and `Sim3` override with the single-rotation rows below ([`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md), [`0129`](./decisions/0129-between-uniform-actions-and-fused-spline-jacobians.md)) | 5 |
+| `SO3::act_many` | per-point `R * v` | 3 |
 | `SO3::inv_act`, `SE3::inv_act` ($R^\top(p - t)$, subtracting before the rotation) and their `inv_act_jacobians` | the composition `X.inverse() * p` and the dense `act_jacobians(X⁻¹, p) · inverse_jacobian(X)`; SO(3)'s value is the composition to the bit, SE(3)'s is not (`so3_inv_act_matches_reference`, `se3_inv_act_matches_reference`, [`0103`](./decisions/0103-the-inverse-action-has-its-own-jacobians.md)) | 5 |
 | `SEn3Jac::mul`, `inverse` | dense product / Gauss–Jordan | 3 |
 | `SEn3Jac::add`, `scale` | dense entrywise sum / $x\,k$: `reference::sen3jac_{add, scale}`, bit for bit on every stored entry, a structural zero compared as a zero (`sen3jac_add_matches_reference`, `sen3jac_scale_matches_reference`, [`0112`](./decisions/0112-a-jacobian-sums-by-name.md)) | 7 |
-| `SEn3::mul_inv` ($a\,b^{-1}$, one rotation per column) | the composition `a * b.inverse()`, which it is **not** bit-identical to; it is `lminus`'s body ([`0048`](./decisions/0048-the-relative-transform-pair-earns-the-surface-dot-and-norm-do-not.md)) | 4 |
-| `SEn3::inv_mul` ($b^{-1}a$, subtracting before the rotation) | the composition `b.inverse() * a`; it is `rminus`'s body ([`0048`](./decisions/0048-the-relative-transform-pair-earns-the-surface-dot-and-norm-do-not.md)) | 4 |
+| `SEn3` `mul_inv` ($a\,b^{-1}$, one rotation per column) | the composition `a * b.inverse()`, which it is **not** bit-identical to (`sen3_mul_inv_matches_reference_n1`); it is `lminus`'s body ([`0048`](./decisions/0048-the-relative-transform-pair-earns-the-surface-dot-and-norm-do-not.md), [`0129`](./decisions/0129-between-uniform-actions-and-fused-spline-jacobians.md)) | 4 |
+| `SEn3` `between` ($a^{-1}b$, subtracting before the rotation) | the composition `a.inverse() * b` (`sen3_between_matches_reference_n1`); it is `rminus`'s body ([`0048`](./decisions/0048-the-relative-transform-pair-earns-the-surface-dot-and-norm-do-not.md), [`0129`](./decisions/0129-between-uniform-actions-and-fused-spline-jacobians.md)) | 4 |
 | `SEn3Jac::apply`, `apply_transpose` | dense $J x$ and $J^\top x$ | 3 |
 | `SEn3Jac::sandwich` | dense $J\,\Sigma\,J^\top$; also the twin the `Gaussian` row below asks for | 3 |
 | `ProductJac::sandwich` | dense $J\,\Sigma\,J^\top$ of the block-diagonal $J$ | 3 |
@@ -766,7 +768,7 @@ row spells the composition and the proptest writes it inline
 | `SE3::geodesic` (screw power, §10) | $X_0\,\mathrm{Exp}(t\,\mathrm{Log}(X_0^{-1}X_1))$ — `reference::geodesic`; `se3_geodesic_matches_reference` ($10^5$ pairs per precision, three regimes, extrapolation its own row), `the_screw_twin_differentiates_like_the_reference` and the `twin` leg of `laws::geodesic`, 8.051 `u` at binary64 and 8.579 at binary32 ([`0054`](./decisions/0054-the-screw-twin-takes-two-arms-in-the-world-frame.md)) | 4 |
 | `geodesic_jacobians` | `Dual` through the reference geodesic | 4 |
 | `Gaussian::to_left` / `to_right` | dense $\mathrm{Ad}\,\Sigma\,\mathrm{Ad}^\top$: `reference::sen3jac_sandwich` with $J = \mathrm{Ad}$, componentwise within $2\gamma_{2D}\lvert A\rvert\lvert\Sigma\rvert\lvert A\rvert^\top$ (`to_left_and_to_right_match_reference_*`, [`0065`](./decisions/0065-a-gaussian-names-its-side-and-is-stored-symmetric.md)) | 5 |
-| `Gaussian::between`, `Gaussian::compose` (K1, K2 of §2.3) | the dense $J\Sigma J^\top$, $J = [J_a\ J_b]$ written by `write_dense` into a $D\times 2D$ matrix from `inv_mul_jacobians` / `compose_jacobians`, sums left to right: `reference::gaussian_between`, `reference::gaussian_compose`; componentwise within $\gamma_{24}\lvert J\rvert\lvert\Sigma\rvert\lvert J\rvert^\top$, both sides, binary64 and binary32, SO(3), SE(3), SE₂(3), Sim(3), ℝ³ (`gaussian_between_matches_reference`, `gaussian_compose_matches_reference`); the laws `the_side_diagram_commutes`, `between_is_compose_after_inverse`, `independence_recovers_gg9c`, and the negative controls `between_rejects_*` ([`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)) | 5 |
+| `Gaussian::between`, `Gaussian::compose` (K1, K2 of §2.3) | the dense $J\Sigma J^\top$, $J = [J_a\ J_b]$ written by `write_dense` into a $D\times 2D$ matrix from `between_jacobians` / `compose_jacobians`, sums left to right: `reference::gaussian_between`, `reference::gaussian_compose`; componentwise within $\gamma_{24}\lvert J\rvert\lvert\Sigma\rvert\lvert J\rvert^\top$, both sides, binary64 and binary32, SO(3), SE(3), SE₂(3), Sim(3), ℝ³ (`gaussian_between_matches_reference`, `gaussian_compose_matches_reference`); the laws `the_side_diagram_commutes`, `between_is_compose_after_inverse`, `independence_recovers_gg9c`, and the negative controls `between_rejects_*` ([`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md), [`0129`](./decisions/0129-between-uniform-actions-and-fused-spline-jacobians.md)) | 5 |
 | `Gaussian::inverse` | none: the covariance and `mean.inverse()` bit for bit (`gaussian_inverse_is_exact`, [`0124`](./decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)) | 5 |
 | `gamma_apply_jacobians` | `Dual` through `reference::gamma_apply`: the first 40 terms of $\sum W^n v/(n+m)!$, left to right, for $\theta \le \pi$ and $m!$ exact at `S`; tolerance per $\theta$ band (`gamma_apply_jacobians_matches_reference_*`, [`0064`](./decisions/0064-the-integrated-exponentials-reuse-the-swept-switches.md), [`0066`](./decisions/0066-gamma-shares-its-coefficients-and-a-gaussian-factors-once.md)) | 5 |
 | `so3::exp_gamma_apply`, `exp_gamma_apply_jacobians` | the separate calls `SO3::exp`, `gamma1(φ) * v`, `gamma2(φ) * v` and `gamma_apply_jacobians::<1 \| 2>`, **to the bit** on every lane, `Dual` included (`exp_gamma_apply_matches_reference_*`; on the corpus, `exp_gamma_apply_is_the_separate_calls_on_the_corpus`, [`0119`](./decisions/0119-exp-and-gamma-share-one-evaluation.md)) | 5 |

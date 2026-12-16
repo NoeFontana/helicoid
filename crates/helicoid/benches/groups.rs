@@ -277,7 +277,7 @@ fn so3<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>, name: &str, theta: f64)
         b.iter(|| *black_box(&x) * *black_box(&y));
     });
     g.bench_function(format!("so3/act/{name}"), |b| {
-        b.iter(|| black_box(&x).act(black_box(v)));
+        b.iter(|| *black_box(&x) * black_box(v));
     });
     g.bench_function(format!("so3/act_many/{name}"), |b| {
         b.iter_batched_ref(

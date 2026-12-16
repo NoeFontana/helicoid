@@ -6,7 +6,7 @@
 //! scaled to unit size as its id states, `ω / h⁻¹` and `ω̇ / (h⁻¹ h⁻¹)`. The record readers here
 //! are shared with `seeded:spline`, so the two subjects read the same window.
 
-use helicoid::{Jac, LieGroup, Quat, Right, Rn, SEn3, Tangent, SE3, SO3};
+use helicoid::{Jac, LieGroup, Quat, Rn, SEn3, Tangent, SE3, SO3};
 use helicoid_linalg::{Real, StridedMut, Vector};
 use helicoid_spline::{derivative_gram, JacSegment, Order, Segment, ValidOrder, Weights};
 
@@ -183,7 +183,8 @@ where
 {
     let w = Weights::<S, K, D>::at(u, inv_h);
     if jac {
-        let (_, j) = JacSegment::new(x).kinematics_jacobians::<Right, D>(&w);
+        let seg: JacSegment<G, K> = JacSegment::new(x);
+        let (_, j) = seg.kinematics_jacobians::<D>(&w);
         let flat = [&j.value, &j.vel, &j.acc][D]
             .iter()
             .flat_map(G::jac_entries)

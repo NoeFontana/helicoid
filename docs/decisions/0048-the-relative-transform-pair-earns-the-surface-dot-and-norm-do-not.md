@@ -8,6 +8,8 @@ two rows, `NUMERICS.md` §14's two rows. Supersedes [`0044`](./0044-four-primiti
 decisions 1 and 3; its decision 2 (`SEn3::renormalize`) and item 5 (the `quat_*` corpus debt,
 now two routines lighter) stand
 
+> **Amended by [`0129`](./0129-between-uniform-actions-and-fused-spline-jacobians.md), 2026-12-16.** Decision 3's inherent `inv_mul`/`mul_inv` pair moves onto [`LieGroup`]: `SEn3` implements `LieGroup::between` ($a^{-1}b$) and `LieGroup::mul_inv` ($a\,b^{-1}$) with the same subtraction-before-rotation arithmetic, and the shadowed inherent methods are removed.
+
 ## Context
 
 [`0044`](./0044-four-primitives-the-first-consumer-names-and-no-spec-does.md) added four public

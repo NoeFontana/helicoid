@@ -563,8 +563,8 @@ proptest! {
 // ---- control Jacobians ---------------------------------------------------------------------------
 
 use crate::reference::spline_jacobians;
-use crate::{ControlJacobians, JacSegment};
-use helicoid::{Jac, Left, Right, Side};
+use crate::{ControlJacobians, JacSegment, SplineSide};
+use helicoid::{Jac, Left, Right};
 use helicoid_linalg::StridedMut;
 
 fn dense_jac<J: Jac<Scalar = f64>>(j: &J) -> Vec<f64> {
@@ -586,7 +586,7 @@ fn jac_err(a: &[f64], b: &[f64]) -> f64 {
     diff / scale.max(1.0) / f64::EPSILON
 }
 
-fn jac_twins<G: LieGroup<Scalar = f64>, Sd: Side, const K: usize>(
+fn jac_twins<G: LieGroup<Scalar = f64>, Sd: SplineSide, const K: usize>(
     raw: &[f64],
     u: f64,
     inv_h: f64,
@@ -596,8 +596,8 @@ fn jac_twins<G: LieGroup<Scalar = f64>, Sd: Side, const K: usize>(
 {
     let w = Weights::<f64, K, 2>::at(u, inv_h);
     let ctrl = window::<G, K>(&taus(raw, G::Tangent::DOF, K, step));
-    let seg = JacSegment::new(&ctrl);
-    let (kin, fast) = seg.kinematics_jacobians::<Sd, 2>(&w);
+    let seg = JacSegment::<G, K, Sd>::new(&ctrl);
+    let (kin, fast) = seg.kinematics_jacobians::<2>(&w);
     let slow: ControlJacobians<G, K> = spline_jacobians::<G, Sd, K, 2>(&ctrl, &w);
     let plain = seg.segment().kinematics(&w);
     let bits = |t: &G::Tangent| dense(t).into_iter().map(f64::to_bits).collect::<Vec<_>>();
@@ -639,15 +639,17 @@ proptest! {
 }
 
 /// Below `D = 2`, the formed rows are the `D = 2` rows to the bit and the rest are zero.
-fn jacobian_rows_follow_d<G: LieGroup<Scalar = f64>, Sd: Side, const K: usize>(raw: &[f64], u: f64)
-where
+fn jacobian_rows_follow_d<G: LieGroup<Scalar = f64>, Sd: SplineSide, const K: usize>(
+    raw: &[f64],
+    u: f64,
+) where
     Order<K>: ValidOrder,
 {
     let ctrl = window::<G, K>(&taus(raw, G::Tangent::DOF, K, 0.7));
-    let seg = JacSegment::new(&ctrl);
-    let full = seg.kinematics_jacobians::<Sd, 2>(&Weights::at(u, 2.0)).1;
-    let d1 = seg.kinematics_jacobians::<Sd, 1>(&Weights::at(u, 2.0)).1;
-    let d0 = seg.kinematics_jacobians::<Sd, 0>(&Weights::at(u, 2.0)).1;
+    let seg = JacSegment::<G, K, Sd>::new(&ctrl);
+    let full = seg.kinematics_jacobians::<2>(&Weights::at(u, 2.0)).1;
+    let d1 = seg.kinematics_jacobians::<1>(&Weights::at(u, 2.0)).1;
+    let d0 = seg.kinematics_jacobians::<0>(&Weights::at(u, 2.0)).1;
     let bits = |j: &G::Jac| {
         dense_jac(j)
             .into_iter()
@@ -677,7 +679,7 @@ proptest! {
 
 /// At `D = 3` a Jacobian evaluation forms `Segment::kinematics::<3>` to the bit and the `D = 2`
 /// Jacobians to the bit (`0120` decision 4); at `D = 2` its kinematics are the segment's too.
-fn jacobians_at_d3<G: LieGroup<Scalar = f64>, Sd: Side, const K: usize>(
+fn jacobians_at_d3<G: LieGroup<Scalar = f64>, Sd: SplineSide, const K: usize>(
     raw: &[f64],
     u: f64,
     inv_h: f64,
@@ -685,13 +687,13 @@ fn jacobians_at_d3<G: LieGroup<Scalar = f64>, Sd: Side, const K: usize>(
     Order<K>: ValidOrder,
 {
     let ctrl = window::<G, K>(&taus(raw, G::Tangent::DOF, K, 0.7));
-    let seg = JacSegment::new(&ctrl);
+    let seg = JacSegment::<G, K, Sd>::new(&ctrl);
     let (w2, w3) = (
         Weights::<f64, K, 2>::at(u, inv_h),
         Weights::<f64, K, 3>::at(u, inv_h),
     );
-    let (k3, j3) = seg.kinematics_jacobians::<Sd, 3>(&w3);
-    let (k2, j2) = seg.kinematics_jacobians::<Sd, 2>(&w2);
+    let (k3, j3) = seg.kinematics_jacobians::<3>(&w3);
+    let (k2, j2) = seg.kinematics_jacobians::<2>(&w2);
     let tb = |t: &G::Tangent| dense(t).into_iter().map(f64::to_bits).collect::<Vec<_>>();
     let gb = |g: &G| tb(&g.log());
     let jb = |j: &G::Jac| {
@@ -733,7 +735,7 @@ proptest! {
 }
 
 /// `Dual` along `X_m Exp(ε)` (right) or `Exp(ε) X_m` (left), `N` = the group's DOF lanes.
-fn jacobians_by_dual<G, GD, Sd: Side, const K: usize, const N: usize>(
+fn jacobians_by_dual<G, GD, Sd: SplineSide, const K: usize, const N: usize>(
     raw: &[f64],
     u: f64,
     inv_h: f64,
@@ -746,7 +748,8 @@ fn jacobians_by_dual<G, GD, Sd: Side, const K: usize, const N: usize>(
     let t = taus(raw, N, K, 0.7);
     let ctrl = window::<G, K>(&t);
     let (kin, jac) =
-        JacSegment::new(&ctrl).kinematics_jacobians::<Sd, 2>(&Weights::<f64, K, 2>::at(u, inv_h));
+        JacSegment::<G, K, Sd>::new(&ctrl)
+            .kinematics_jacobians::<2>(&Weights::<f64, K, 2>::at(u, inv_h));
     let lifted: Vec<Vec<DN<N>>> = t
         .iter()
         .map(|v| v.iter().map(|&x| DN::<N>::constant(x)).collect())
@@ -811,4 +814,12 @@ proptest! {
         jacobians_by_dual::<SE3<f64>, SE3<Dual<f64, 6>>, Left, 4, 6>(&raw, u, inv_h);
         jacobians_by_dual::<R3<f64>, Rn<Dual<f64, 3>, 3>, Right, 5, 3>(&raw, u, inv_h);
     }
+}
+
+#[test]
+fn right_jac_segment_omits_left_ad_inv_storage() {
+    assert!(
+        core::mem::size_of::<JacSegment<SE3<f64>, 4, Right>>()
+            < core::mem::size_of::<JacSegment<SE3<f64>, 4, Left>>()
+    );
 }

@@ -4,6 +4,8 @@
 **Owner:** @NoeFontana
 **Implementation:** (filled in as work lands)
 
+> **Amended by [`0129`](./0129-between-uniform-actions-and-fused-spline-jacobians.md), 2026-12-16.** Decision 1's `LieGroup::{inv_mul, inv_mul_jacobians}` are replaced by `LieGroup::{between, between_jacobians, mul_inv}` ($a^{-1}b$ and $a\,b^{-1}$), and `Gaussian::between` calls `G::between(a, b)` and `G::between(b, a)`.
+
 ## Context
 
 A sensor-model consumer and a calibration consumer hold two poses under one parent and their

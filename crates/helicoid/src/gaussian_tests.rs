@@ -634,8 +634,7 @@ fn rows<G: LieGroup, Sd: Side, const D: usize, const D2: usize>(
     let (ja, jb) = if compose {
         a.compose_jacobians::<Sd>(b)
     } else {
-        let (jb, ja) = b.inv_mul_jacobians::<Sd>(a);
-        (ja, jb)
+        G::between_jacobians::<Sd>(a, b)
     };
     jdense::<G, D, D2>(&ja, &jb)
 }
@@ -686,7 +685,7 @@ where
     let p = r.between::<D>().to_left();
     let q = r.to_left().between::<D>();
     let jr = rows::<G, Right, D, D2>(a, b, false);
-    let adf = ad::<G, D>(&b.inv_mul(a)).map(|r| r.map(f64::abs));
+    let adf = ad::<G, D>(&G::between(a, b)).map(|r| r.map(f64::abs));
     let mr: [[f64; D2]; D] =
         array::from_fn(|i| array::from_fn(|j| (0..D).map(|k| adf[i][k] * jr[k][j].abs()).sum()));
     let (aai, aa, ab) = (ad::<G, D>(&a.inverse()), ad::<G, D>(a), ad::<G, D>(b));
@@ -885,7 +884,10 @@ fn misreadings_k<G: LieGroup<Scalar = f64>, const D: usize, const D2: usize>(
     let jr = rows::<G, Right, D, D2>(a, b, false);
     let bound = scaled(&rect_sandwich(&jr, &s, true), laws::unit::<f64>());
     let left = rows::<G, Left, D, D2>(a, b, false);
-    let adf = jdense::<G, D, D2>(&b.inv_mul(a).adjoint().neg(), &<G::Jac as Jac>::identity());
+    let adf = jdense::<G, D, D2>(
+        &G::between(a, b).adjoint().neg(),
+        &<G::Jac as Jac>::identity(),
+    );
     let transposed: [[f64; D2]; D2] = array::from_fn(|i| {
         array::from_fn(|j| match (i < D, j < D) {
             (true, false) => s[j - D][i + D],

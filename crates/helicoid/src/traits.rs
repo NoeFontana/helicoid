@@ -187,6 +187,15 @@ pub trait LieGroup: Manifold + Mul<Output = Self> {
     fn jl_inv(tau: &Self::Tangent) -> Self::Jac {
         Self::jr_inv(&tau.neg())
     }
+    /// `(J_r⁻¹(τ), J_l⁻¹(τ))`, `(jr_inv(τ), jl_inv(τ))` by default and overridden where the two
+    /// share coefficient or symmetric-part work, bit-identical to the separate calls (`0129`).
+    ///
+    /// # Domain
+    ///
+    /// As [`jr_inv`](LieGroup::jr_inv).
+    fn jr_jl_inv(tau: &Self::Tangent) -> (Self::Jac, Self::Jac) {
+        (Self::jr_inv(tau), Self::jl_inv(tau))
+    }
     /// `self ⊕_R τ = self · Exp(τ)`.
     fn rplus(&self, tau: &Self::Tangent) -> Self {
         *self * Self::exp(tau)
@@ -197,11 +206,11 @@ pub trait LieGroup: Manifold + Mul<Output = Self> {
     }
     /// `self ⊖_R base = Log(base⁻¹ · self)`.
     fn rminus(&self, base: &Self) -> Self::Tangent {
-        (base.inverse() * *self).log()
+        Self::between(base, self).log()
     }
     /// `self ⊖_L base = Log(self · base⁻¹)`.
     fn lminus(&self, base: &Self) -> Self::Tangent {
-        (*self * base.inverse()).log()
+        self.mul_inv(base).log()
     }
     /// The group geodesic `γ(x0, x1, t) = x0 · Exp(t · (x1 ⊖_R x0))` (`NUMERICS.md` §10).
     ///
@@ -244,27 +253,33 @@ pub trait LieGroup: Manifold + Mul<Output = Self> {
     fn rminus_jacobians(&self, base: &Self) -> (Self::Jac, Self::Jac);
     /// `(∂(self ⊖_L base)/∂self, ∂(self ⊖_L base)/∂base)`, left convention.
     fn lminus_jacobians(&self, base: &Self) -> (Self::Jac, Self::Jac);
-    /// `base⁻¹ · self`, the relative transform `rminus` takes the `Log` of.
+    /// `a⁻¹ · b`, the relative transform `b.rminus(&a)` takes the `Log` of (`0129`).
     ///
-    /// The provided body is the composition. `SEn3` and `Sim3` override it with their inherent
-    /// `inv_mul`, which subtracts before the rotation (`0048`), and `Product` with its factors'
-    /// (`0124`).
-    fn inv_mul(&self, base: &Self) -> Self {
-        base.inverse() * *self
+    /// The provided body is `a.inverse() * *b`. `SEn3` and `Sim3` override it with their
+    /// subtraction-before-rotation form (`0048`), and `Product` with its factors' (`0124`).
+    fn between(a: &Self, b: &Self) -> Self {
+        a.inverse() * *b
     }
-    /// `(∂(base⁻¹ self)/∂self, ∂(base⁻¹ self)/∂base)` in the convention of `Sd`, the
-    /// [`inv_mul`](LieGroup::inv_mul) row of `NUMERICS.md` §2.3 (`0124`): with
-    /// `F = base⁻¹ self`, right `(I, −Ad_{F⁻¹})`, left `(Ad_{base⁻¹}, −Ad_{base⁻¹})`.
+    /// `self · rhs⁻¹`, the relative transform `self.lminus(&rhs)` takes the `Log` of (`0129`).
     ///
-    /// Each adjoint is of a computed group element — `F⁻¹` is `base.inv_mul(self)`, `base⁻¹` is
-    /// `base.inverse()` — never [`Jac::inverse`] of one, and the negation is [`Jac::neg`], exact.
-    /// It is the `⊖` row before `Log`: `J_r⁻¹(τ)` times it is `(J_r⁻¹, −J_l⁻¹)`.
-    fn inv_mul_jacobians<Sd: Side>(&self, base: &Self) -> (Self::Jac, Self::Jac) {
+    /// The provided body is `*self * rhs.inverse()`. `SEn3` and `Sim3` override it with their
+    /// single-rotation form (`0048`), and `Product` with its factors'.
+    fn mul_inv(&self, rhs: &Self) -> Self {
+        *self * rhs.inverse()
+    }
+    /// `(∂(a⁻¹ b)/∂a, ∂(a⁻¹ b)/∂b)` in the convention of `Sd`, the
+    /// [`between`](LieGroup::between) row of `NUMERICS.md` §2.3 (`0124`, `0129`): with
+    /// `F = a⁻¹ b`, right `(−Ad_{F⁻¹}, I)`, left `(−Ad_{a⁻¹}, Ad_{a⁻¹})`.
+    ///
+    /// Each adjoint is of a computed group element — `F⁻¹` is `Self::between(b, a)`, `a⁻¹` is
+    /// `a.inverse()` — never [`Jac::inverse`] of one, and the negation is [`Jac::neg`], exact.
+    /// It is the `⊖` row before `Log`: `J_r⁻¹(τ)` times `(∂/∂b, ∂/∂a)` is `(J_r⁻¹, −J_l⁻¹)`.
+    fn between_jacobians<Sd: Side>(a: &Self, b: &Self) -> (Self::Jac, Self::Jac) {
         match Sd::IS_RIGHT {
-            true => (Self::Jac::identity(), base.inv_mul(self).adjoint().neg()),
+            true => (Self::between(b, a).adjoint().neg(), Self::Jac::identity()),
             false => {
-                let a = base.inverse().adjoint();
-                (a, a.neg())
+                let ad = a.inverse().adjoint();
+                (ad.neg(), ad)
             }
         }
     }

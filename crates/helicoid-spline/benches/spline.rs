@@ -20,7 +20,7 @@ use core::time::Duration;
 
 use criterion::measurement::WallTime;
 use criterion::{criterion_group, criterion_main, BenchmarkGroup, Criterion};
-use helicoid::{LieGroup, Product, Right, Rn, Tangent, SE3, SO3};
+use helicoid::{LieGroup, Product, Rn, Tangent, SE3, SO3};
 use helicoid_spline::{JacSegment, Order, Segment, ValidOrder, Weights};
 
 const U: f64 = 0.37;
@@ -67,7 +67,7 @@ where
     Order<K>: ValidOrder,
 {
     let w = Weights::<f64, K, D>::at(u, INV_H);
-    let (k, j) = seg.kinematics_jacobians::<Right, D>(&w);
+    let (k, j) = seg.kinematics_jacobians::<D>(&w);
     (if D == 3 { k.jerk } else { k.vel }, j.value[K / 2])
 }
 

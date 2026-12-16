@@ -30,7 +30,7 @@ fn answer<S: Real + Into<f64>>(id: InvActId, record: &Record) -> Output {
             let ri = r.inverse();
             let jr = written::<S, 3>(|o| reference::so3_inv_act_jacobian::<S, Right>(&r, p, o));
             let jl = written::<S, 3>(|o| reference::so3_inv_act_jacobian::<S, Left>(&r, p, o));
-            inv_act_out(id, ri.act(p), &jr, &jl, &ri.act_jacobians::<Right>(p).1)
+            inv_act_out(id, ri * p, &jr, &jl, &ri.act_jacobians::<Right>(p).1)
         }
         InvActId::Se3 => {
             let (x, pt) = (SE3::from_rt(r, t), Point(p.0));

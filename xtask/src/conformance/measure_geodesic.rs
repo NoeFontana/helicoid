@@ -445,12 +445,12 @@ pub(super) mod se3 {
         (wxyz(&q), xt)
     }
 
-    /// GE.12 verbatim: `(q_rᵗ, x₀ + R₀ x_Δᵗ)`, `Δ` through `inv_mul` as every route forms it.
+    /// GE.12 verbatim: `(q_rᵗ, x₀ + R₀ x_Δᵗ)`, `Δ` through `between` as every route forms it.
     ///
     /// The `0/0` at `‖v‖ = 0` is `screw_pow`'s degenerate arm, the provided body; no corpus
     /// record reaches it, so it is there for the arithmetic's sake and not measured.
     fn power(x0: &SE3<f64>, x1: &SE3<f64>, t: f64) -> ([f64; 4], [f64; 3]) {
-        let delta = x1.inv_mul(x0);
+        let delta = SE3::between(x0, x1);
         let dq = wxyz(&delta.rotation().quat());
         let flip = 1.0_f64.copysign(dq[0]);
         let [w, x, y, z] = dq.map(|c| flip * c);
@@ -483,7 +483,7 @@ pub(super) mod se3 {
         ];
         let tv = mul(qdt, [qrt[0], -qrt[1], -qrt[2], -qrt[3]]);
         let xt = helicoid_linalg::Vector([2.0 * tv[1], 2.0 * tv[2], 2.0 * tv[3]]);
-        let out = x0.translation() + x0.rotation().act(xt);
+        let out = x0.translation() + x0.rotation() * xt;
         (qrt, out.0)
     }
 

@@ -285,6 +285,10 @@ impl<S: Real, const N: usize> LieGroup for Rn<S, N> {
     fn jr_inv(_tau: &RnTangent<S, N>) -> RnJac<S, N> {
         RnJac::scalar(S::one())
     }
+    #[inline]
+    fn jr_jl_inv(_tau: &RnTangent<S, N>) -> (RnJac<S, N>, RnJac<S, N>) {
+        (RnJac::scalar(S::one()), RnJac::scalar(S::one()))
+    }
     // `(Ad_Exp(τ)⁻¹, J_r(τ))`.
     #[inline]
     fn rplus_jacobians(&self, _tau: &RnTangent<S, N>) -> (RnJac<S, N>, RnJac<S, N>) {

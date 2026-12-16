@@ -209,11 +209,11 @@ fn exact_rotations_stay_on_the_sphere<S: Real>(tol: f64) {
         let q = SO3::<S>::from_matrix(&r).quat();
         let e = (q.norm_sq() - S::one()).abs();
         assert!(e.le(S::lit(tol)).all(), "{m:?}: |n2 - 1| above {tol:e}");
-        // The rotation is the matrix: `act` on each axis returns its column, to rounding.
+        // The rotation is the matrix: `Mul<Vec3>` on each axis returns its column, to rounding.
         for c in 0..3 {
             let mut v = [S::zero(); 3];
             v[c] = S::one();
-            let got = SO3::from_quat_unchecked(q).act(Vector(v));
+            let got = SO3::from_quat_unchecked(q) * Vector(v);
             for i in 0..3 {
                 let d = (got.0[i] - S::lit(f64::from(m[i][c]))).abs();
                 assert!(
@@ -451,7 +451,7 @@ fn act_agrees_with_the_matrix_and_act_many() {
     let mut many = pts;
     r.act_many(&mut many);
     for (i, p) in pts.into_iter().enumerate() {
-        close(&r.act(p).0, &(m * p).0, 8e-16);
+        close(&(r * p).0, &(m * p).0, 8e-16);
         close(&many[i].0, &(m * p).0, 0.0);
     }
 }
@@ -550,7 +550,7 @@ fn act_jacobians_differentiate_the_action() {
                 true => xd.rplus(&delta),
                 false => xd.lplus(&delta),
             };
-            let got = moved.act(pd);
+            let got = moved * pd;
             let (j, dp) = match right {
                 true => x.act_jacobians::<Right>(Vector(p)),
                 false => x.act_jacobians::<Left>(Vector(p)),
@@ -566,7 +566,7 @@ fn act_jacobians_differentiate_the_action() {
             );
             // `∂(R p)/∂p = R`, by differentiating in `p` instead.
             let pv = Vector(core::array::from_fn(|i| D3::variable(p[i], i)));
-            let moved = xd.act(pv);
+            let moved = xd * pv;
             let lanes: [[f64; 3]; 3] =
                 core::array::from_fn(|c| core::array::from_fn(|r| moved.0[r].d[c]));
             let want: [[f64; 3]; 3] =
@@ -645,7 +645,7 @@ fn inv_act_is_the_inverse_s_action_and_the_right_block_its_hat() {
         let got = r.inv_act(v);
         assert_eq!(
             got.0.map(f64::to_bits),
-            r.inverse().act(v).0.map(f64::to_bits)
+            (r.inverse() * v).0.map(f64::to_bits)
         );
         let rt = r.to_matrix().transpose();
         let (j, dp) = r.inv_act_jacobians::<Right>(v);
@@ -996,8 +996,8 @@ mod act_twin {
             let mut many = pts;
             r.act_many(&mut many);
             for (i, q) in pts.into_iter().enumerate() {
-                let err = crate::laws::e::<f64>(&many[i].0, &r.act(q).0);
-                prop_assert!(err <= 10.0, "act_many vs act: {err} u at point {i}");
+                let err = crate::laws::e::<f64>(&many[i].0, &(r * q).0);
+                prop_assert!(err <= 10.0, "act_many vs Mul<Vec3>: {err} u at point {i}");
             }
         }
 
@@ -1341,9 +1341,9 @@ mod carried {
                 // §3.3's sandwich at `λq` is `Rv + η(Rv − v)`, and so is §1's matrix, `(1 + η)R − ηI`
                 // (`0092`, draft).
                 let v = rng.arr::<3>();
-                let r = qa.act(Vector(v)).0;
+                let r = (qa * Vector(v)).0;
                 let sandwich = [0, 1, 2].map(|i| r[i] + ea * (r[i] - v[i]));
-                worst[1] = worst[1].max(norm(sub(da.act(Vector(v)).0, sandwich)) / norm(v) / u);
+                worst[1] = worst[1].max(norm(sub((da * Vector(v)).0, sandwich)) / norm(v) / u);
                 let m = (da.to_matrix() * Vector(v)).0;
                 worst[2] = worst[2].max(norm(sub(m, sandwich)) / norm(v) / u);
 
@@ -1419,11 +1419,7 @@ mod carried {
         });
         let one = SO3::exp(&tan([0.3, -0.2, 0.1]));
         assert!(nan.log().phi.0.iter().all(|c| c.is_nan()));
-        assert!(nan
-            .act(Vector([1.0, 2.0, 3.0]))
-            .0
-            .iter()
-            .any(|c| c.is_nan()));
+        assert!((nan * Vector([1.0, 2.0, 3.0])).0.iter().any(|c| c.is_nan()));
         assert!((nan * one).quat().w.is_nan());
         assert!(SO3::geodesic(&one, &nan, 0.5).quat().w.is_nan());
         assert!(SO3::geodesic(&nan, &one, 0.5).quat().w.is_nan());

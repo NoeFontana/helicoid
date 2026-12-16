@@ -202,33 +202,6 @@ impl<S: Real> Sim3<S> {
         self.q.renormalize();
     }
 
-    /// `self · other⁻¹ = (R R_o⁻¹, t - e^{σ - σ_o} R R_o⁻¹ t_o, σ - σ_o)`, the relative rotation
-    /// formed once and the scales subtracted before the exponential.
-    #[inline]
-    pub fn mul_inv(&self, other: &Self) -> Self {
-        let q = self.q * other.q.conjugate();
-        let ds = self.sigma - other.sigma;
-        let rt = SO3::from_quat_unchecked(q).act(other.t);
-        Self {
-            q,
-            t: self.t - rt.scale(ds.exp()),
-            sigma: ds,
-        }
-    }
-
-    /// `other⁻¹ · self = (R_o⁻¹ R, e^{-σ_o} R_o⁻¹ (t - t_o), σ - σ_o)`, subtracting before the
-    /// rotation, where it is exact for nearby elements.
-    #[inline]
-    pub fn inv_mul(&self, other: &Self) -> Self {
-        let oc = other.q.conjugate();
-        let d = SO3::from_quat_unchecked(oc).act(self.t - other.t);
-        Self {
-            q: oc * self.q,
-            t: d.scale((-other.sigma).exp()),
-            sigma: self.sigma - other.sigma,
-        }
-    }
-
     /// `X p = s R p + t`; public as `Mul<Point3>`, the one spelling (`API.md` R1, R3).
     #[inline]
     pub(crate) fn act(&self, p: Point3<S>) -> Point3<S> {
@@ -532,20 +505,40 @@ impl<S: Real> LieGroup for Sim3<S> {
         }
     }
 
-    /// `Log(other⁻¹ · self)` through [`inv_mul`](Sim3::inv_mul), `SEn3::rminus`'s reasons.
+    /// `Log(base⁻¹ · self)` through [`between`](LieGroup::between), `SEn3::rminus`'s reasons.
     #[inline]
     fn rminus(&self, base: &Self) -> Sim3Tangent<S> {
-        self.inv_mul(base).log()
+        Self::between(base, self).log()
     }
 
-    /// The inherent [`inv_mul`](Sim3::inv_mul), to the bit: the subtraction before the rotation
-    /// (`0124`).
+    /// `a⁻¹ · b = (R_a⁻¹ R_b, e^{-σ_a} R_a⁻¹ (t_b - t_a), σ_b - σ_a)`, subtracting before the
+    /// rotation, where it is exact for nearby elements (`0124`, `0129`).
     #[inline]
-    fn inv_mul(&self, base: &Self) -> Self {
-        Sim3::inv_mul(self, base)
+    fn between(a: &Self, b: &Self) -> Self {
+        let ac = a.q.conjugate();
+        let d = SO3::from_quat_unchecked(ac).act(b.t - a.t);
+        Self {
+            q: ac * b.q,
+            t: d.scale((-a.sigma).exp()),
+            sigma: b.sigma - a.sigma,
+        }
     }
 
-    /// `Log(self · other⁻¹)` through [`mul_inv`](Sim3::mul_inv).
+    /// `self · rhs⁻¹ = (R R_o⁻¹, t - e^{σ - σ_o} R R_o⁻¹ t_o, σ - σ_o)`, the relative rotation
+    /// formed once and the scales subtracted before the exponential (`0129`).
+    #[inline]
+    fn mul_inv(&self, rhs: &Self) -> Self {
+        let q = self.q * rhs.q.conjugate();
+        let ds = self.sigma - rhs.sigma;
+        let rt = SO3::from_quat_unchecked(q).act(rhs.t);
+        Self {
+            q,
+            t: self.t - rt.scale(ds.exp()),
+            sigma: ds,
+        }
+    }
+
+    /// `Log(self · base⁻¹)` through [`mul_inv`](Self::mul_inv).
     #[inline]
     fn lminus(&self, base: &Self) -> Sim3Tangent<S> {
         self.mul_inv(base).log()
@@ -597,6 +590,25 @@ impl<S: Real> LieGroup for Sim3<S> {
         jl_and_inverse(n.phi, n.rho, n.sigma).1
     }
 
+    /// `(J_r⁻¹(τ), J_l⁻¹(τ))` from one `sim3_coeffs_scaled_pair` and one `so3_jl_pair` (`0129`).
+    #[inline]
+    fn jr_jl_inv(tau: &Sim3Tangent<S>) -> (Sim3Jac<S>, Sim3Jac<S>) {
+        let z = norm_sq(tau.phi);
+        let [pos, neg] = sim3_coeffs_scaled_pair(tau.sigma, z);
+        let (jl, jl_inv) = so3_jl_pair(tau.phi);
+        let right = jl_and_inverse_from(
+            -tau.phi,
+            -tau.rho,
+            -tau.sigma,
+            z,
+            neg,
+            (jl.transpose(), jl_inv.transpose()),
+        )
+        .1;
+        let left = jl_and_inverse_from(tau.phi, tau.rho, tau.sigma, z, pos, (jl, jl_inv)).1;
+        (right, left)
+    }
+
     /// `(Ad_Exp(τ)⁻¹, J_r(τ))`, `Ad⁻¹` as `Ad_Exp(−τ)` (`NUMERICS.md` §2.3), from one
     /// coefficient evaluation: `Exp`'s `V` is the group's `v`, the same bits (`0073`).
     #[inline]
@@ -617,7 +629,7 @@ impl<S: Real> LieGroup for Sim3<S> {
     /// (`0073`).
     #[inline]
     fn rminus_jacobians(&self, base: &Self) -> (Sim3Jac<S>, Sim3Jac<S>) {
-        let (jl_inv, jr_inv) = log_inverses(&self.inv_mul(base));
+        let (jl_inv, jr_inv) = log_inverses(&Self::between(base, self));
         (jr_inv, jl_inv.neg())
     }
 

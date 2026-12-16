@@ -26,7 +26,7 @@ mod weights;
 mod tests;
 
 pub use gram::derivative_gram;
-pub use jacobian::{ControlJacobians, JacSegment};
+pub use jacobian::{ControlJacobians, JacSegment, SplineSide};
 pub use order::{Order, ValidOrder};
 pub use segment::{Kinematics, Segment};
 pub use weights::Weights;

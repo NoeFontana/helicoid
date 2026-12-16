@@ -284,7 +284,7 @@ impl<G: LieGroup, const D: usize> Gaussian<G, Left, D> {
 /// ```
 impl<G: LieGroup, Sd: Side, const D2: usize> Gaussian<Product<G, G>, Sd, D2> {
     /// The law of `first⁻¹ · second`, first order (GG.15), on the joint's side; the mean is
-    /// `second.inv_mul(&first)` ([`LieGroup::inv_mul`]).
+    /// [`LieGroup::between`]`(first, second)`.
     ///
     /// Right: `[J_a J_b] = [−Ad_{F⁻¹}, I]`, `F = a⁻¹ b`; left: `Ad_{a⁻¹} [−I, I]` (`NUMERICS.md`
     /// §2.3). No Jacobian is taken from the caller: the side is the law's, so the left pair cannot
@@ -294,10 +294,10 @@ impl<G: LieGroup, Sd: Side, const D2: usize> Gaussian<Product<G, G>, Sd, D2> {
         const { assert!(D2 == 2 * D, "a joint law has twice its factor's dimension") };
         let (a, b) = self.mean.parts();
         let cov = match Sd::IS_RIGHT {
-            true => k1::<G, D, D2, true>(&a.inv_mul(b).adjoint(), &self.cov, 0),
+            true => k1::<G, D, D2, true>(&G::between(b, a).adjoint(), &self.cov, 0),
             false => k2::<G, D, D2>(&a.inverse().adjoint(), &self.cov),
         };
-        Gaussian::new(b.inv_mul(a), cov)
+        Gaussian::new(G::between(a, b), cov)
     }
 
     /// The law of `first · second`, first order (GG.15, GG.9(c) with the cross terms), on the
