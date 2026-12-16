@@ -25,10 +25,8 @@ and three retractions:
 `helicoid` replaces all of them, and is the only place a small-angle series is allowed to exist.
 
 **Non-goals.** No sensor models, no solver, no IMU
-preintegration, no storage formats, no splines until a consumer opens the gate
-([`0009`](./decisions/0009-what-helicoid-does-not-own.md),
-[`0011`](./decisions/0011-continuous-time-waits-for-a-consumer.md)). `helicoid` computes;
-consumers store, estimate and decide.
+preintegration, no storage formats ([`0009`](./decisions/0009-what-helicoid-does-not-own.md)).
+`helicoid` computes; consumers store, estimate and decide.
 
 ## 2. The problems being solved
 
@@ -48,10 +46,13 @@ consumers store, estimate and decide.
 ## 3. Architecture in one page
 
 **Crates.** `helicoid-linalg` is the leaf: `Real`/`Mask`/`Blend`/`Dual`, fixed-size
-`Vector`/`Matrix`/`Point`, strided views, `eig3`/`svd3`/`solve_cubic`, fixed-size Cholesky.
-`helicoid` holds the coefficient kernel (`coeffs`, the only home of cancelling expressions), the
-groups, sides, structured Jacobians, charts, geodesics, `Gaussian`, and the `reference` twins. Both
-are `no_std`, no `alloc`, `forbid(unsafe_code)`, and depend on `libm` alone (plus optional `mint`).
+`Vector`/`Matrix`/`Point`, strided views, `eig3`/`eig_sym`/`svd3`/`rq3`/`lq3`/`solve_cubic`,
+fixed-size Cholesky. `helicoid` holds the coefficient kernel (`coeffs`, the only home of
+cancelling expressions), the groups, sides, structured Jacobians, charts, geodesics, `Gaussian`,
+and the `reference` twins. `helicoid-spline` provides uniform cumulative B-splines on any
+`LieGroup` (`Segment`, `JacSegment`, `Weights`, `derivative_gram`). All three are `no_std`, no
+`alloc`, `forbid(unsafe_code)`, and stay within `0007`'s budget (`libm` in `helicoid-linalg`, plus
+optional `mint`).
 
 **The verification spine** is built before any group (Phase 1) and never leaves:
 
@@ -61,8 +62,8 @@ are `no_std`, no `alloc`, `forbid(unsafe_code)`, and depend on `libm` alone (plu
    byte-identically.
 2. `xtask conformance` — runs in-process subjects (helicoid, seeded defects) over the corpus;
    per-stratum max and p99 error in units of `u`.
-3. `runners/` and `docker/oracles/` — sophus-rs, nalgebra, Sophus, manif, GTSAM through one
-   file protocol.
+3. `runners/` and `docker/oracles/` — sophus-rs, nalgebra, Sophus, manif, GTSAM, basalt through
+   one file protocol.
 4. `xtask envelope` — domination over the best oracle and no-regress against the committed
    baseline, per function, per stratum, per precision.
 5. `Dual` — every Jacobian is compared with forward-mode differentiation *of the shipped code*,
@@ -108,30 +109,25 @@ Status per phase: the §0.0 table heading each spec is authoritative.
 ## 5. Decision log
 
 - **D1 — One Lie layer for the stack.** `helicoid` replaces disparate SE(3) implementations and
-  ad-hoc retractions across the stack. *Do not* add a second implementation of `Exp`, `Log` or a
-  Jacobian anywhere in the stack; a consumer needing a variant gets a chart here (D12), not a local fork.
+  ad-hoc retractions across the stack; a consumer needing a variant gets a chart here (D12), not a local fork.
 - **D2 — Values, not storage.** Every type is a `Copy` value. `#[repr(C)]` makes layout predictable
   but **layout is not a semver contract**: consumers own their storage formats (`tf_tree`'s arena
-  records stay `tf_tree`'s, its D4). *Do not* add `Pod`, `Zeroable` or `serde` to a `helicoid`
-  type.
+  records stay `tf_tree`'s, its D4).
 - **D3 — One convention record.** Hamilton, `w` first, active, `a * b = T_a_x · T_x_b`,
   rotation-first tangents, right perturbation by default, sides always spelled
-  ([`0002`](./decisions/0002-one-convention-for-a-stack-that-already-disagrees.md)). *Do not* add
-  an `Add`/`Sub` impl for ⊕/⊖, a `From<[S; 6]>`, or an unlabeled dense order.
+  ([`0002`](./decisions/0002-one-convention-for-a-stack-that-already-disagrees.md)).
 - **D4 — Generic scalar; comparisons return masks**
   ([`0003`](./decisions/0003-the-scalar-that-cannot-say-less-than.md)). `Real` has no
-  `PartialOrd`. *Do not* add `PartialOrd`, `PartialEq` or a `bool`-returning comparison to `Real`.
+  `PartialOrd`.
 - **D5 — Numerics are measured, not assumed** (inherits `tf_tree` D12). `Log` goes through the
   quaternion `atan2` form; cancellation-free rewrites are used where they exist (`NUMERICS.md` §4);
   switch points and series lengths are generated per coefficient and per precision
-  ([`0004`](./decisions/0004-switch-points-are-generated-not-typed.md)). *Do not* hand-edit
-  `coeffs/generated.rs`; *do not* "simplify" a switch to `1e-8`.
+  ([`0004`](./decisions/0004-switch-points-are-generated-not-typed.md)).
 - **D6 — Reference plus fast, forever** (inherits `tf_tree` D13). Every row of `NUMERICS.md` §14
   keeps an obvious, slow twin in `helicoid::reference` and a `*_matches_reference` proptest.
   Primitives (`Exp`, `Log`, coefficients) are checked against the corpus instead.
 - **D7 — Instrument before algorithm** ([`0006`](./decisions/0006-the-instrument-comes-first.md)).
   A public numeric routine without a corpus stratum is unverified and may not ship in a release.
-  *Do not* delete or narrow a stratum because it fails.
 - **D8 — Domination and no-regress, never means.** Per function, stratum and precision: max error
   ≤ the best oracle's max error, and ≤ the committed baseline. Performance is reported; only
   self-regression and consumer never-regress gates are enforced.
@@ -147,14 +143,15 @@ Status per phase: the §0.0 table heading each spec is authoritative.
   but never a panic and never UB. The one documented panic class is out-of-bounds strided access (`get`, `set`, `block`).
 - **D12 — A retraction is a chart** ([`0012`](./decisions/0012-a-retraction-is-a-chart.md)).
   SE(3) has three named charts (`Screw`, `Decoupled`, `WorldTranslation`); S² charts are frozen
-  per linearization. *Do not* write a retraction inline in a consumer.
+  per linearization.
 - **D13 — What `helicoid` does not own**
   ([`0009`](./decisions/0009-what-helicoid-does-not-own.md)). Ownership test: a feature belongs
   here iff it needs no knowledge of a sensor, a solver, or a consumer's state or storage layout.
-- **D14 — Continuous time is gated**
-  ([`0011`](./decisions/0011-continuous-time-waits-for-a-consumer.md)). `helicoid-spline` opens on
-  a consumer's record, not on schedule. What splines will consume (`Ad`, `ad`, `Jr`, `Jr⁻¹`) ships
-  in Phase 3 regardless. Opened by [`0113`](./decisions/0113-phase-7-opens-for-a-calibration-consumer.md).
+- **D14 — Continuous time waited for a consumer**
+  ([`0011`](./decisions/0011-continuous-time-waits-for-a-consumer.md)). `helicoid-spline` opened on
+  a consumer's record, not on schedule, once [`0113`](./decisions/0113-phase-7-opens-for-a-calibration-consumer.md)
+  opened the gate for a calibration consumer. What splines consume (`Ad`, `ad`, `Jr`, `Jr⁻¹`) shipped
+  in Phase 3 regardless.
 - **D15 — Seeded from `tf_tree_math`**
   ([`0010`](./decisions/0010-seeded-from-tf-tree-math.md)). It was oracle #1 until
   [`0107`](./decisions/0107-the-consumer-is-not-an-oracle.md): `tf_tree` is migrating onto
@@ -195,15 +192,16 @@ scheduled; adding a row is not a decision, removing one is.
 
 - Writing `if` on a float, adding `PartialOrd` to `Real`, or returning `bool` from a numeric
   comparison (D4)
-- Typing a series coefficient or a switch point; evaluating `(θ − sin θ)/θ³`, `c`, `d` or `e`
-  outside `coeffs`; `acos` near a rotation (D5)
+- Typing a series coefficient or a switch point; hand-editing generated tables or "simplifying" a
+  switch to `1e-8`; evaluating `(θ − sin θ)/θ³`, `c`, `d` or `e` outside `coeffs`; `acos` near a
+  rotation (D5)
 - Returning `[[S; 6]; 6]` from a group method; forming a dense Jacobian to multiply two structured
   ones (D9)
 - Adding a dependency, `unsafe`, `std`, `alloc` or a feature to a library crate (D10); `mul_add` or
   a `target-cpu` flag (D16)
-- A camera, IMU or LiDAR model; a solver; preintegration; a spline (D13, D14)
+- A camera, IMU or LiDAR model; a solver; preintegration (D13)
 - A retraction written inline in a consumer (D12); a covariance without its side
-- `+`/`-` for ⊕/⊖; an unlabeled `[S; 6]` crossing an API (D3)
+- `+`/`-` for ⊕/⊖; `From<[S; N]>` or an unlabeled `[S; 6]` crossing an API (D3)
 - Quoting a mean error, or one number aggregated over strata (D8)
 - A fast routine without a reference twin (D6); deleting a stratum because it fails (D7)
 - `Pod`, `serde`, or a layout test that a consumer's storage format depends on (D2)
@@ -233,5 +231,5 @@ scheduled; adding a row is not a decision, removing one is.
 [`0011`](./decisions/0011-continuous-time-waits-for-a-consumer.md) until [`0113`](./decisions/0113-phase-7-opens-for-a-calibration-consumer.md). `NUMERICS.md` is not a phase:
 it is the formula contract every phase implements, read before touching a formula. `API.md` is not
 a phase: the six rules (§1), the surfaces (§2–§4), stability (§5), the new-surface check (§6), read
-before adding public API. `decisions/` holds the records; `CLAUDE.md` at the root is the agent
+before adding public API. `decisions/` holds the records; `AGENTS.md` at the root is the agent
 entry point.

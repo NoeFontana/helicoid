@@ -79,15 +79,13 @@ msrv:
     cargo "+$want" build --workspace --lib --bins --locked
     cargo "+$want" build -p helicoid-linalg --features mint --lib --locked
 
-# No `std`, no `alloc`: the library crates on a bare-metal target. `--features __sweep` builds the
-# coefficient kernel, which only it and the tests build until SO(3) uses it.
+# No `std`, no `alloc`: build the library crates (plus `__sweep` and `mint`) on a bare-metal target.
 no-std:
     cargo build --target thumbv7em-none-eabihf -p helicoid-linalg -p helicoid -p helicoid-spline --locked
     cargo build --target thumbv7em-none-eabihf -p helicoid --features __sweep --locked
     cargo build --target thumbv7em-none-eabihf -p helicoid-linalg --features mint --locked
 
-# Library crates on wasm32, the coefficient kernel included as under `no-std`. Build only: the
-# in-process conformance subject exists, its run under wasmtime is owed (PHASE1 §3, Phase 6).
+# Build the library crates on `wasm32-wasip1` (execution is tested via `just determinism`).
 wasm:
     cargo build --target wasm32-wasip1 -p helicoid-linalg -p helicoid -p helicoid-spline --locked
     cargo build --target wasm32-wasip1 -p helicoid --features __sweep --locked
@@ -101,21 +99,9 @@ wasm:
 conformance *args:
     cargo xtask conformance {{args}}
 
-# The threshold sweep at `f64` and `f32` (`docs/PHASE1.md` §6), of two targets: the seeded kernels
-# (conformance/sweeps/thresholds-seeded.csv, xtask/src/seeded/generated.rs) and the arms `helicoid`
-# ships, through its hidden `__sweep` feature (conformance/sweeps/thresholds.csv,
-# crates/helicoid/src/coeffs/generated.rs); `cargo xtask thresholds [--check] [seeded|helicoid]`
-# names one. Each generated file is compiled into xtask: a hand edit that no longer compiles stops
-# this recipe too, and `git restore` of that file is the way back. When the corpus's series change,
-# the first run writes the new series beside placeholder switches and fails: run it again.
-# The sophus-rs oracle (`docs/PHASE1.md` §7): the runner's own checks, since it is
-# workspace-excluded and `lint`, `test`, `doc` and `audit` never reach it, then the corpus through
-# it, scored with the harness's exact metric. A runner that fails, or stops answering an id it
-# owes, fails the recipe; a wrong or non-finite answer is recorded in its row, not a failure
-# (oracles may be wrong: §7). `subject_version` is the pinned `sophus_lie`. Audited with the
-# runner's own `deny.toml`, whose one advisory exception is the crate's, not the workspace's:
-# cargo-deny finds it beside the manifest, so no `--config`, which cargo-deny 0.20 moved out of
-# `check`. Rows in conformance/results/sophus_rs.csv.
+# Oracle runners (`docs/PHASE1.md` §7, `.claude/rules/oracles.md`). Workspace-excluded crates are
+# checked/audited with their own `deny.toml` before scoring; container oracles need Docker.
+# Run the `sophus-rs` oracle checks and corpus rows into `conformance/results/sophus_rs.csv`.
 oracle-sophus-rs:
     cargo fmt --manifest-path runners/sophus_rs/Cargo.toml -- --check
     cargo clippy --manifest-path runners/sophus_rs/Cargo.toml --locked --all-targets -- -D warnings
@@ -124,12 +110,7 @@ oracle-sophus-rs:
     cargo nextest run --manifest-path runners/sophus_rs/Cargo.toml --locked
     cargo xtask conformance --oracle sophus_rs
 
-# The nalgebra oracle (`docs/decisions/0056` decision 4): as `oracle-sophus-rs`, for
-# `runners/nalgebra` (`subject_version` is the pinned `nalgebra`), audited with the runner's own
-# `deny.toml`, which cargo-deny finds beside the manifest: the root's bans `nalgebra`. It answers
-# `eig3`, `chol_*`, `chol_solve_*`, `solve_cubic`, `quat_renormalize`, `mat2_inverse_adj`, `svd3`,
-# `nearest_rotation`, `rq3` and `so3_chordal_mean` (`docs/decisions/0101`, `0102`, `0117`, `0122`), in binary64 and, on their `@f32`
-# strata, in binary32 (`docs/decisions/0077`). Rows in conformance/results/nalgebra.csv and nalgebra--f32.csv.
+# Run the `nalgebra` oracle checks and corpus rows (f64 and f32; `.claude/rules/oracles.md`).
 oracle-nalgebra:
     cargo fmt --manifest-path runners/nalgebra/Cargo.toml -- --check
     cargo clippy --manifest-path runners/nalgebra/Cargo.toml --locked --all-targets -- -D warnings
@@ -139,50 +120,25 @@ oracle-nalgebra:
     cargo xtask conformance --oracle nalgebra
     cargo xtask conformance --oracle nalgebra --precision f32
 
-# The Sophus C++ oracle (`docs/decisions/0072`): the image of docker/oracles/sophus, pinned by base
-# digest, Ubuntu snapshot and Sophus commit. Its build compiles the runner with warnings denied and
-# runs the conversions' hand-computed tests; the image then runs offline over the corpus, as the
-# owner of the answers' directory. Needs docker. `subject_version` names Sophus, Eigen, gcc and
-# glibc; it answers in binary64, and `sim3_*`'s `@f32` strata with `Sophus::Sim3<float>`
-# (`docs/decisions/0077`), `so3_from_matrix`'s with `Sophus::SO3<float>` (`0085`). `eig3` is the
-# image's Eigen, `SelfAdjointEigenSolver<Matrix3<T>>`, at both precisions (`docs/decisions/0083`),
-# `svd3` its `JacobiSVD<Matrix3<T>>` (`docs/decisions/0101`), `nearest_rotation`
-# `Sophus::SO3<T>::fitToSO3` (`docs/decisions/0102`) and `rq3` its `HouseholderQR<Matrix3<T>>`,
-# reversed (`docs/decisions/0117`). Rows in conformance/results/sophus.csv
-# and sophus--f32.csv.
+# Run the Sophus C++ container oracle at f64 and f32 (needs Docker; `.claude/rules/oracles.md`).
 oracle-sophus:
     cargo xtask conformance --oracle sophus
     cargo xtask conformance --oracle sophus --precision f32
 
-# The GTSAM C++ oracle (`docs/decisions/0074`): the image of docker/oracles/gtsam, pinned by base
-# digest, Ubuntu snapshot and GTSAM commit, the library compiled in the image under the runner's
-# flags (the first build takes minutes). Its build runs the conversions' hand-computed tests; the
-# image then runs offline over the corpus, as the owner of the answers' directory. Needs docker.
-# `subject_version` names GTSAM, Eigen, gcc and glibc; it answers in binary64. Rows in
-# conformance/results/gtsam.csv.
+# Run the GTSAM C++ container oracle at f64 (needs Docker; `.claude/rules/oracles.md`).
 oracle-gtsam:
     cargo xtask conformance --oracle gtsam
 
-# The manif oracle (`docs/decisions/0075`): as `oracle-sophus`, for docker/oracles/manif, pinned by
-# base digest, Ubuntu snapshot and manif commit; its build runs the conversions' hand-computed
-# tests. `subject_version` names manif, Eigen, gcc and glibc; it answers in binary64, and in
-# binary32 the one id with `@f32` strata it answers, `se3_inv_act` (`0103`). Rows in
-# conformance/results/manif.csv and manif--f32.csv.
+# Run the manif container oracle at f64 and f32 (needs Docker; `.claude/rules/oracles.md`).
 oracle-manif:
     cargo xtask conformance --oracle manif
     cargo xtask conformance --oracle manif --precision f32
 
-# The basalt-headers oracle (`docs/decisions/0116` decision 4): as `oracle-sophus`, for
-# docker/oracles/basalt, pinned by base digest, Ubuntu snapshot, Sophus and basalt-headers commits;
-# its build runs the conversions' tests and checks the Jacobians' side by central differences. It
-# answers the spline ids in binary64, the Jacobians and the Gram matrix on the integer-nanosecond
-# records alone. Rows in conformance/results/basalt.csv.
+# Run the basalt-headers container oracle at f64 (needs Docker; `.claude/rules/oracles.md`).
 oracle-basalt:
     cargo xtask conformance --oracle basalt
 
-# Every oracle runner (`docs/PHASE1.md` §3, §7): the two crates' checks and rows, then the four
-# containers', each image built from its pins. Local only: it needs docker, and the first GTSAM
-# build takes minutes.
+# Run every oracle runner in order (local only, needs Docker; `docs/PHASE1.md` §7).
 oracles: oracle-sophus-rs oracle-nalgebra oracle-sophus oracle-gtsam oracle-manif oracle-basalt
 
 # The deep tier (`docs/decisions/0088`): every stratum whose sample count is below 64 and whose draw
@@ -240,21 +196,10 @@ conformance-twin:
 compare *args:
     cargo xtask compare {{args}}
 
-# The bars of `docs/PHASE1.md` §8 over conformance/results: domination over the best oracle and exact
-# no-regress against conformance/baseline, per (fn, stratum, precision) on the max, then coverage of
-# the corpus. Domination fails a maximum above the best oracle's only where the paired swap test on
-# the records resolves it at p <= 0.001, and lists the others with their p; a stratum under 10
-# records is unresolvable, and `--deep` judges it on `just conformance-deep`'s rows
-# (`docs/decisions/0088`). It first reruns the in-process subjects at both precisions, so the candidate's rows are
-# current (`docs/decisions/0077`: an oracle's `f32` rows pair with the candidate's `@f32` ones); the
-# oracles' rows are what `oracle-sophus-rs`, `oracle-nalgebra`, `oracle-sophus`, `oracle-gtsam`, `oracle-manif`, `oracle-basalt` last wrote. `--check` also fails on
-# a baseline or docs/evidence/ENVELOPE.md (its oracle columns aside) that `--bless` would write
-# differently (an improved max is blessed in its own PR); `--bless` writes both, and nothing while
-# domination, coverage or a dropped stratum fails (`--dry-run`: says what it would write). While the
-# `helicoid` subject is not registered (Phase 3) it has no rows to judge: the run says so and checks
-# coverage only; once it is, no rows fails. `--candidate seeded:correct` reads the seeded kernel as
-# a stand-in, read-only in practice. It also reruns `conformance-twin`, so the attribution of a
-# domination failure is never read from a stale twin.
+# `--check` fails if `--bless` would change the baseline or `docs/evidence/ENVELOPE.md`; `--bless`
+# writes both when bars pass (`--dry-run` previews). `--candidate seeded:correct` inspects the
+# seeded stand-in; missing candidate rows fail.
+# Run `conformance`, `conformance-twin`, and envelope domination/no-regress/coverage bars (`docs/PHASE1.md` §8, `.claude/rules/oracles.md`).
 envelope *args: conformance conformance-twin
     cargo xtask conformance --precision f32
     cargo xtask envelope {{args}}
@@ -298,10 +243,9 @@ determinism-wasm out:
     wasmtime run --dir '{{justfile_directory()}}' target/wasm32-wasip1/release/xtask.wasm \
         determinism --write '{{justfile_directory()}}/{{out}}'
 
-# The threshold sweep of the seeded kernels over the corpus (`docs/PHASE1.md` §6): writes
-# conformance/sweeps/thresholds.csv and xtask/src/seeded/generated.rs. `coeffs/generated.rs`
-# joins them with Phase 3. The second is compiled into xtask: a hand edit that no longer compiles
-# stops this recipe too, and `git restore xtask/src/seeded/generated.rs` is the way back.
+# Writes `conformance/sweeps/thresholds*.csv`, `xtask/src/seeded/generated.rs`, and
+# `crates/helicoid/src/coeffs/generated{,_sim3}.rs`; `git restore` recovers a broken hand edit.
+# Sweep and emit thresholds for `seeded`, `helicoid`, and `sim3` (`docs/PHASE1.md` §6).
 thresholds:
     cargo xtask thresholds
 

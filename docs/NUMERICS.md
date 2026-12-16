@@ -19,7 +19,11 @@ computes from definitions (`PHASE1.md` §4.3), so a wrong line in this file fail
 | Section | Status |
 |---|---|
 | §1–§12, §14, §15, §17, §20 | **Ready** (§9 Sim(3) by [`0070`](./decisions/0070-sim3-a-structured-jacobian-and-a-series-on-delta.md)) |
-| §21 | **Ready** ([`0114`](./decisions/0114-a-spline-evaluates-the-window-it-is-handed.md), [`0115`](./decisions/0115-the-spline-tables-are-exact-integers.md)); not implemented |
+| §13 | **Informative** (literature references; non-normative) |
+| §16 | **Ready** ([`0031`](./decisions/0031-what-the-cubic-port-inherits.md)) |
+| §18 | **Ready** ([`0101`](./decisions/0101-svd3-is-one-sided-jacobi-on-eig3-s-rotation.md)) |
+| §19 | **Ready** ([`0102`](./decisions/0102-the-nearest-rotation-takes-newton-where-it-is-well-posed.md), [`0122`](./decisions/0122-the-chordal-mean-returns-the-polar-eigenvalues.md)) |
+| §21 | **Ready** ([`0114`](./decisions/0114-a-spline-evaluates-the-window-it-is-handed.md), [`0115`](./decisions/0115-the-spline-tables-are-exact-integers.md), [`0120`](./decisions/0120-the-spline-owes-a-third-derivative.md)); implemented in `helicoid-spline` |
 | §22 | **Ready** ([`0117`](./decisions/0117-rq-and-lq-are-gram-schmidt-twice-on-scaled-rows.md)) |
 | §23 | **Ready** ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)) |
 

@@ -1,16 +1,11 @@
-//! Lie groups, Jacobians, charts and geodesics.
+//! Lie groups, structured Jacobians, charts and geodesics — `no_std`, no `alloc`,
+//! `#![forbid(unsafe_code)]`.
 //!
-//! Implemented so far (`docs/PHASE3.md` §0.0): the traits [`Tangent`], [`Jac`] and [`LieGroup`],
-//! [`Side`] with [`Left`] and [`Right`], the translation group [`Rn`], which proves the traits
-//! compile generically, the quaternion [`Quat`], the SE_N(3) tangent [`SEn3Tangent`] with its
-//! [`Twist`] converters, and the dual-matrix Jacobian [`SEn3Jac`] with its dense twins in
-//! [`mod@reference`], the rotation group [`SO3`] with its tangent [`SO3Tangent`] and `Mat3`
-//! Jacobian, the products [`Product`] with the block-diagonal [`ProductJac`], the side-typed
-//! [`Gaussian`], [`sinc`], the one coefficient of the kernel that is public
-//! (`docs/decisions/0062`), the integrated exponentials of [`so3`] (`docs/decisions/0064`), and the
-//! sphere [`S2`] with its frozen chart [`S2Chart`] (`docs/decisions/0063`, `0067`), and Sim(3),
-//! [`Sim3`] with the structured [`Sim3Jac`] (`docs/decisions/0070`). Every group is
-//! written against the traits and generic over the scalar `S: Real` of `helicoid-linalg`.
+//! Every group and chart is written against [`LieGroup`], [`Manifold`] and [`Chart`], generic
+//! over any scalar `S: Real` from `helicoid-linalg` (`f64`, `f32`, or forward-mode
+//! [`Dual`](helicoid_linalg::Dual) numbers). Slow dense twins live in [`mod@reference`]; the
+//! canonical surface and implementation status live in `docs/API.md` and each phase spec's §0.0
+//! status table.
 //!
 //! # Conventions
 //!
@@ -33,9 +28,6 @@
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
-// SO(3) is the kernel's first consumer (`exp_coeffs`, `jr_coeffs`, `jr_inv_coeff`, `log_ratio`),
-// so the `cfg` the module carried until this point is gone: a default build reaches every grouped
-// entry point through `SO3`. `q_coeffs` is SE_N(3)'s and stays gated inside until §5 lands.
 mod chart;
 mod coeffs;
 mod dualmat;

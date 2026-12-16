@@ -37,10 +37,12 @@ to.
 
 ## What ships today
 
-`Real` and `Mask`; `Dual<S, D>` forward-mode duals; `Vector<S, N>`, `Point<S, N>`, `Matrix<S, R, C>`
-and the `Vec3`/`Mat3` aliases; strided views; `chol`, `solve_cubic`, `eig3`, `eig_sym`, `svd3`, `nearest_rotation`, `rq3`/`lq3` with
-`UpperTri3`/`LowerTri3`; optional [`mint`]
-interop behind the `mint` feature.
+`Real`, `Mask`, `Blend`, and `Precision`; portable `math::{atan2, atan2f}`; `Dual<S, D>`
+forward-mode duals; `Vector<S, N>`, `Point<S, N>`, `Matrix<S, R, C>` and the `Vec2`/`Vec3`/`Mat2`/
+`Mat3`/`Point2`/`Point3` aliases; strided views; `chol`, `solve_lower`, `solve_upper`,
+`chol_solve`, `solve_cubic`, `eig3`, `eig3_values`, `eig_sym` (`4 <= N <= 64`), `svd3`,
+`nearest_rotation`, `rq3`/`lq3` with `UpperTri3`/`LowerTri3`; optional [`mint`] interop behind
+the `mint` feature.
 
 Each spec's §0.0 table in
 [`docs/`](https://github.com/NoeFontana/helicoid/tree/main/docs) is the source of truth over any

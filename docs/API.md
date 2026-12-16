@@ -1,8 +1,8 @@
 # helicoid — the API contract
 
 > **Companions:** [`PROJECT.md`](./PROJECT.md) (decision log D1–D18),
-> [`NUMERICS.md`](./NUMERICS.md) (formulas), [`PHASE1.md`](./PHASE1.md)–[`PHASE6.md`](./PHASE6.md)
-> (per-phase specs), [`PHASE7.md`](./PHASE7.md) (gated).
+> [`NUMERICS.md`](./NUMERICS.md) (formulas), [`PHASE1.md`](./PHASE1.md)–[`PHASE7.md`](./PHASE7.md)
+> (per-phase specs).
 
 The rules that generate every public item. Sections marked **NORMATIVE** are requirements; item
 lists are the target surface, delivered by the phase named in each row. **Status:** ready; this
@@ -86,7 +86,7 @@ constructors normalize.
 | `chol<S, N>`, `solve_lower`, `solve_upper`, `chol_solve` | fns | Fixed-size Cholesky; `(L, S::Mask)`. Triangular solves reading one triangle each; `chol_solve(&L, b)` solves `A x = b` from the factor without a transpose ([`0019`](./decisions/0019-a-cholesky-solve-without-the-transpose.md)); `NUMERICS.md` §15. |
 | `rq3`, `lq3`, `UpperTri3`, `LowerTri3` | fns, structs | `(triangle, rotation, mask)`: $M = UR$ and $M = LQ$ with a rotation, the triangle's two free diagonal entries nonnegative and the third of the sign of $\det M$; `lq3` is `rq3` reversed, bit for bit; a positive triangle returns itself and $I$ bit for bit (`NUMERICS.md` §22, [`0117`](./decisions/0117-rq-and-lq-are-gram-schmidt-twice-on-scaled-rows.md)). The triangles hold six entries in a named row-major order (R3). |
 | `Strided<'a, S>`, `StridedMut<'a, S>` | structs | `col_major`, `row_major`, `block`; bounds-checked (`# Panics`). |
-| `eig3`, `eig3_values`, `eig_sym`, `svd3`, `nearest_rotation`, `solve_cubic` | fns | `NUMERICS.md` §13 references; signatures in `PHASE2.md` §6. `eig3_values` is `eig3(a).0` bit for bit, without the frame; that composition is its §14 twin ([`0104`](./decisions/0104-the-eigenvalues-come-without-the-frame.md)). `eig_sym` is `eig3`'s Jacobi at $4 \le N \le 16$, accurate relative to each eigenvalue on a positive definite input (`NUMERICS.md` §20, [`0111`](./decisions/0111-eig-sym-is-eig3-s-jacobi-at-general-n.md)). |
+| `eig3`, `eig3_values`, `eig_sym`, `svd3`, `nearest_rotation`, `solve_cubic` | fns | `NUMERICS.md` §13 references; signatures in `PHASE2.md` §6. `eig3_values` is `eig3(a).0` bit for bit, without the frame; that composition is its §14 twin ([`0104`](./decisions/0104-the-eigenvalues-come-without-the-frame.md)). `eig_sym` is `eig3`'s Jacobi at $4 \le N \le 64$, accurate relative to each eigenvalue on a positive definite input (`NUMERICS.md` §20, [`0111`](./decisions/0111-eig-sym-is-eig3-s-jacobi-at-general-n.md), [`0118`](./decisions/0118-eig-sym-reaches-n-64.md)). |
 | `mint` | feature | `From`/`Into` for `Vector`, `Matrix` at sizes 2–4 and `Point` at 2–3 (`mint` has no 4-D point). |
 
 ## 3. `helicoid` — groups and geometry

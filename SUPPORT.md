@@ -18,15 +18,16 @@ A **single-maintainer, pre-1.0 project**; the expectations below are the ceiling
 ## What is supported
 
 - **x86_64 and aarch64 Linux, and wasm32**, for the library crates (bit-identical outputs, D16).
-- **The current release**, and only it: no backports.
-- `0.0.15` is the current release; the workspace is `0.0.x`, where every release may break every other
-  ([`CHANGELOG.md`](./CHANGELOG.md)). Each spec's §0.0 status table says what is implemented.
+- **The current release** (`[workspace.package].version` in [`Cargo.toml`](./Cargo.toml),
+  [`CHANGELOG.md`](./CHANGELOG.md)), and only it: no backports.
+- The workspace is `0.0.x`, where every release may break every other. Each spec's §0.0 status
+  table says what is implemented.
 
 ## What is not supported
 
 - **Anything a `docs/` status table marks not implemented.**
 - **Feature requests that widen the scope** ([`0009`](./docs/decisions/0009-what-helicoid-does-not-own.md)):
-  sensor models, solvers, preintegration, splines, SIMD lanes. Refute the recorded argument
+  sensor models, solvers, preintegration, SIMD lanes. Refute the recorded argument
   first, through [`docs/decisions/`](./docs/decisions/).
 
 ## MSRV policy
