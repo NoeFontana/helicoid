@@ -40,6 +40,7 @@ mod dual;
 mod eig3;
 mod eig_sym;
 mod float;
+mod jacobi;
 pub mod math;
 mod matrix;
 #[cfg(feature = "mint")]
@@ -48,6 +49,7 @@ mod point;
 mod polar;
 mod real;
 mod rq3;
+mod scale;
 mod skew;
 mod strided;
 mod svd3;

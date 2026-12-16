@@ -12,8 +12,8 @@
 //! `POLAR_REPORT=1` prints each new largest), three runs with different seeds: 3.2 on the weighted
 //! error (the `non-unique` family), 7.0 on the frame.
 
-use crate::linalg_tests::{cfg, unit, Lane};
-use crate::svd3_tests::{frame_of, fro, lcg, planted, reference, rotation, round, Svd, M, V3};
+use crate::linalg_tests::{cfg, fro, mat, rotation, round, unit, Lane, M, V3};
+use crate::svd3_tests::{frame_of, lcg, planted, reference, Svd};
 use crate::tests::L2;
 use crate::{nearest_rotation, Dual, Mat3, Real, Vector};
 use core::array;
@@ -24,10 +24,6 @@ use std::vec::Vec;
 const K: f64 = 8.0;
 /// The frame's bound, in `u`.
 const FRAME: f64 = 14.0;
-
-fn mat<S: Lane>(a: &M) -> Mat3<S> {
-    Mat3::from_rows(a.map(|r| Vector(r.map(|x| S::make(x, [0.0; 2])))))
-}
 
 fn run<S: Lane>(a: &M) -> M {
     let r = nearest_rotation(&mat::<S>(a));

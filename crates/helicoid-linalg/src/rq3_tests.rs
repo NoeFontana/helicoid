@@ -11,36 +11,17 @@
 //! `frame` 7.9 (`f64`), 6.6 and 7.5 (`f32`). The metric itself rounds in `f64`, which costs a few
 //! `u` at `f64` and nothing at `f32`.
 
-use crate::linalg_tests::{unit, Lane};
+use crate::linalg_tests::{cross, diag, dot, fro, mat, norm, round, splitmix64, unit, Lane, M, V3};
 use crate::tests::L2;
 use crate::{lq3, rq3, Dual, LowerTri3, Mat3, Real, UpperTri3, Vector};
 use core::array;
 use proptest::prelude::*;
 use std::vec::Vec;
 
-type M = [[f64; 3]; 3];
-type V3 = [f64; 3];
-
 /// The recorded bound on `back`, in `u`.
 const K: f64 = 16.0;
 /// The recorded bound on `frame`, in `u`.
 const FRAME: f64 = 16.0;
-
-fn dot(x: V3, y: V3) -> f64 {
-    x[0] * y[0] + x[1] * y[1] + x[2] * y[2]
-}
-
-fn cross(x: V3, y: V3) -> V3 {
-    [
-        x[1] * y[2] - x[2] * y[1],
-        x[2] * y[0] - x[0] * y[2],
-        x[0] * y[1] - x[1] * y[0],
-    ]
-}
-
-fn norm(x: V3) -> f64 {
-    dot(x, x).sqrt()
-}
 
 fn mm(a: &M, b: &M) -> M {
     array::from_fn(|i| array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
@@ -50,24 +31,7 @@ fn tr(a: &M) -> M {
     array::from_fn(|i| array::from_fn(|j| a[j][i]))
 }
 
-fn fro(m: &M) -> f64 {
-    m.iter().flatten().map(|x| x * x).sum::<f64>().sqrt()
-}
-
-fn diag(d: V3) -> M {
-    array::from_fn(|i| array::from_fn(|j| if i == j { d[i] } else { 0.0 }))
-}
-
 const I3: M = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
-
-/// `a` with every entry rounded to `S`.
-fn round<S: Lane>(a: &M) -> M {
-    a.map(|r| r.map(|x| S::make(x, [0.0; 2]).lane(0)))
-}
-
-fn mat<S: Lane>(a: &M) -> Mat3<S> {
-    Mat3::from_rows(a.map(|r| Vector(r.map(|x| S::make(x, [0.0; 2])))))
-}
 
 fn get<S: Real>(m: &Mat3<S>) -> M {
     array::from_fn(|i| array::from_fn(|j| m.get(i, j).value_f64()))
@@ -156,12 +120,7 @@ fn contract<S: Lane + Real<Mask = bool>>(
 
 fn lcg(seed: u64) -> impl FnMut() -> f64 {
     let mut state = seed;
-    move || {
-        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let z = (state ^ (state >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        (z ^ (z >> 31)) as f64 / u64::MAX as f64 * 2.0 - 1.0
-    }
+    move || splitmix64(&mut state) as f64 / u64::MAX as f64 * 2.0 - 1.0
 }
 
 fn gauss(next: &mut impl FnMut() -> f64) -> f64 {

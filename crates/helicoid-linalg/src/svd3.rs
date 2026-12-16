@@ -5,9 +5,10 @@
 //! every decision is a mask, every square root and division has a safe argument, and the only
 //! operations are `+ - * /`, `sqrt`, `abs` and `copysign`.
 
-use crate::eig3::{angle, into_window, largest, smallest_normal, unit, Window};
+use crate::jacobi::angle;
 use crate::matrix::Mat3;
 use crate::real::{pow2, Blend, Mask, Precision, Real};
+use crate::scale::{into_window, largest, smallest_normal, unit, Window};
 use crate::vector::{Vec3, Vector};
 
 /// At most twelve rotations, `eig3`'s bound: a scratch study of the exit below reached at most

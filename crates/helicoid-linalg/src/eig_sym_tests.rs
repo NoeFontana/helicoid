@@ -22,9 +22,8 @@
 // Index loops read as the formulas do, as in `svd3_tests`.
 #![allow(clippy::needless_range_loop)]
 
-use crate::eig3_tests::Dd;
 use crate::eig_sym::jacobi;
-use crate::linalg_tests::{unit, Lane};
+use crate::linalg_tests::{splitmix64, unit, Dd, Lane};
 use crate::tests::L2;
 use crate::{eig_sym, Dual, Matrix, Precision, Real, Vector};
 use core::array;
@@ -55,10 +54,7 @@ struct Rng(u64);
 
 impl Rng {
     fn next(&mut self) -> f64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let z = (self.0 ^ (self.0 >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        (z ^ (z >> 31)) as f64 / u64::MAX as f64 * 2.0 - 1.0
+        splitmix64(&mut self.0) as f64 / u64::MAX as f64 * 2.0 - 1.0
     }
     fn gauss(&mut self) -> f64 {
         let u = 0.5 * (self.next() + 1.0);

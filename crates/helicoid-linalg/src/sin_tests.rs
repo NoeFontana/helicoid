@@ -29,16 +29,8 @@
 //!
 //! [`0052`]: ../../../docs/decisions/0052-real-owes-sin-and-the-corpus-does-not-move.md
 
+use crate::linalg_tests::splitmix64 as splitmix;
 use crate::Real;
-
-/// The seeded stream, as `sqrt_tests` uses: fixed, so the sweep is the same on every target.
-fn splitmix(state: &mut u64) -> u64 {
-    *state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
-    let mut z = *state;
-    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-    z ^ (z >> 31)
-}
 
 /// `sin` against `sin_cos().0`, by bits, with NaN compared by `is_nan` — its payload is the
 /// target's (`0018`).

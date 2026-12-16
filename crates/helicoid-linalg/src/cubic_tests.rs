@@ -15,7 +15,7 @@
 //! ```
 
 use crate::cubic::pi;
-use crate::linalg_tests::{cfg, unit, Lane, D};
+use crate::linalg_tests::{cfg, splitmix64, unit, Lane, D};
 use crate::tests::L2;
 use crate::{solve_cubic, Dual, Mask, Precision, Real};
 use core::f64::consts::{PI, SQRT_2};
@@ -497,12 +497,7 @@ fn pool() -> Vec<[f64; 4]> {
         [1.0, -1e13, 1e26, -1e39],
     ]);
     let mut state = 1_u64;
-    let mut next = move || {
-        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let z = (state ^ (state >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        (z ^ (z >> 31)) as f64 / u64::MAX as f64 * 2.0 - 1.0
-    };
+    let mut next = move || splitmix64(&mut state) as f64 / u64::MAX as f64 * 2.0 - 1.0;
     rows.extend((0..200).map(|_| [(); 4].map(|()| next() * 2f64.powi((next() * 20.0) as i32))));
     rows
 }
