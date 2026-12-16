@@ -1,7 +1,9 @@
 //! Check 5: no crate other than `xtask` enables the private `__sweep` feature (`0004`,
 //! `docs/PHASE1.md` §3, §6), so the sweep's evaluators can never reach a consumer's build. A
 //! workspace member breaks the rule by requesting it on a dependency, by naming `dep/__sweep` in
-//! its own `[features]`, or by reaching its own `__sweep` from `default`.
+//! its own `[features]`, by reaching its own `__sweep` from `default`, or by setting
+//! `all-features = true` (or enabling `__sweep`) in `[package.metadata.docs.rs]` while defining
+//! `__sweep`.
 
 use super::metadata::Metadata;
 use super::Violation;
@@ -40,6 +42,33 @@ pub(crate) fn check_metadata(m: &Metadata) -> Vec<Violation> {
                 lib,
                 format!("[sweep] `{}` enables `{SWEEP}` by default", lib.name),
             ));
+        }
+        if lib.features.contains_key(SWEEP) {
+            if let Some(docs_rs) = lib.docs_rs() {
+                if docs_rs.all_features == Some(true) {
+                    out.push(m.violation(
+                        lib,
+                        format!(
+                            "[sweep] `{}` sets `all-features = true` in `[package.metadata.docs.rs]` while defining `{SWEEP}`",
+                            lib.name
+                        ),
+                    ));
+                }
+                if docs_rs
+                    .features
+                    .iter()
+                    .flatten()
+                    .any(|f| f == SWEEP || f.ends_with(&format!("/{SWEEP}")))
+                {
+                    out.push(m.violation(
+                        lib,
+                        format!(
+                            "[sweep] `{}` enables `{SWEEP}` in `[package.metadata.docs.rs]`",
+                            lib.name
+                        ),
+                    ));
+                }
+            }
         }
     }
     out
@@ -122,6 +151,41 @@ mod tests {
     fn a_feature_cycle_terminates() {
         let m = Metadata::fixture(&[
             Fx::member("helicoid").features(&[("default", &["a"]), ("a", &["default"])])
+        ]);
+        assert_eq!(report(&m), Vec::<String>::new());
+    }
+
+    #[test]
+    fn docs_rs_all_features_is_rejected_when_defining_sweep() {
+        let m = Metadata::fixture(&[Fx::member("helicoid")
+            .features(&[("__sweep", &[])])
+            .docs_rs(Some(true), None)]);
+        let out = report(&m);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(
+            out[0].contains(
+                "[sweep] `helicoid` sets `all-features = true` in `[package.metadata.docs.rs]`"
+            ),
+            "{out:?}"
+        );
+
+        let m = Metadata::fixture(&[Fx::member("helicoid")
+            .features(&[("__sweep", &[])])
+            .docs_rs(None, Some(&["__sweep"]))]);
+        let out = report(&m);
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(
+            out[0].contains("[sweep] `helicoid` enables `__sweep` in `[package.metadata.docs.rs]`"),
+            "{out:?}"
+        );
+
+        let m = Metadata::fixture(&[
+            Fx::member("helicoid")
+                .features(&[("__sweep", &[])])
+                .docs_rs(None, Some(&[])),
+            Fx::member("helicoid-linalg")
+                .features(&[("mint", &["dep:mint"])])
+                .docs_rs(Some(true), None),
         ]);
         assert_eq!(report(&m), Vec::<String>::new());
     }

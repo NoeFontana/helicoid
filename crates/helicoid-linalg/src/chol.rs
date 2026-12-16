@@ -181,7 +181,7 @@ pub fn solve_lower<S: Real, const N: usize>(l: &Matrix<S, N, N>, b: Vector<S, N>
     let mut x = [S::zero(); N];
     for i in 0..N {
         let lii = l.get(i, i);
-        debug_assert!(lii.abs().value_f64() > 0.0, "solve_lower: zero diagonal");
+        debug_assert!(S::zero().lt(lii.abs()).all(), "solve_lower: zero diagonal");
         x[i] = (b.0[i] - sum((0..i).map(|k| l.get(i, k) * x[k]))) / lii;
     }
     Vector(x)
@@ -201,7 +201,7 @@ pub fn solve_upper<S: Real, const N: usize>(u: &Matrix<S, N, N>, b: Vector<S, N>
     let mut x = [S::zero(); N];
     for i in (0..N).rev() {
         let uii = u.get(i, i);
-        debug_assert!(uii.abs().value_f64() > 0.0, "solve_upper: zero diagonal");
+        debug_assert!(S::zero().lt(uii.abs()).all(), "solve_upper: zero diagonal");
         x[i] = (b.0[i] - sum((i + 1..N).map(|k| u.get(i, k) * x[k]))) / uii;
     }
     Vector(x)
@@ -223,7 +223,7 @@ pub(crate) fn solve_lower_transposed<S: Real, const N: usize>(
     for i in (0..N).rev() {
         let lii = l.get(i, i);
         debug_assert!(
-            lii.abs().value_f64() > 0.0,
+            S::zero().lt(lii.abs()).all(),
             "solve_lower_transposed: zero diagonal"
         );
         x[i] = (b.0[i] - sum((i + 1..N).map(|k| l.get(k, i) * x[k]))) / lii;

@@ -688,7 +688,7 @@ impl Real for Counted {
         Self(self.0.sqrt())
     }
     fn cbrt(self) -> Self {
-        Self(libm::cbrt(self.0))
+        Self(<f64 as Real>::cbrt(self.0))
     }
     fn sin_cos(self) -> (Self, Self) {
         let (s, c) = self.0.sin_cos();

@@ -68,11 +68,6 @@ pub fn q_coeffs<S: Real>(z: S) -> (S, S, S) {
     super::q_coeffs(z)
 }
 
-/// `(b, d)` as the kernel evaluates them at `θ² = z`.
-pub fn gamma2_coeffs<S: Real>(z: S) -> (S, S) {
-    super::gamma2_coeffs(z)
-}
-
 /// `r` as the kernel evaluates it at `n² = n2` and `w`.
 pub fn log_ratio<S: Real>(n2: S, w: S) -> S {
     super::log_ratio(n2, w)
@@ -126,11 +121,6 @@ pub fn sim3_series<S: Real>(sigma: S, z: S, k: usize) -> [S; 8] {
 pub fn sim3_closed<S: Real<Mask = bool>>(sigma: S, z: S, form_b: bool, w0_terms: usize) -> [S; 8] {
     let c = super::sim3::closed::<S, true>(sigma, z, form_b, w0_terms > 0, w0_terms);
     flat(super::sim3::unscale(c, sigma, S::zero().lt(sigma)))
-}
-
-/// The group at its generated parameters.
-pub fn sim3_coeffs<S: Real>(sigma: S, z: S) -> [S; 8] {
-    flat(super::sim3::sim3_coeffs(sigma, z))
 }
 
 /// `1/n!` as the kernel holds it, at binary64 and binary32, for the tool to check against

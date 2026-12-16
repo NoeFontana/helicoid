@@ -32,6 +32,32 @@ pub(crate) struct Package {
     /// The `[features]` table: feature name to its members (`"feat"`, `"dep:x"`, `"x/feat"`).
     pub(crate) features: BTreeMap<String, Vec<String>>,
     pub(crate) dependencies: Vec<Dependency>,
+    #[serde(default)]
+    pub(crate) metadata: Option<PackageMetadata>,
+}
+
+/// `[package.metadata]`.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct PackageMetadata {
+    #[serde(default)]
+    pub(crate) docs: Option<DocsMetadata>,
+}
+
+/// `[package.metadata.docs]`.
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct DocsMetadata {
+    #[serde(default)]
+    pub(crate) rs: Option<DocsRsMetadata>,
+}
+
+/// `[package.metadata.docs.rs]`.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) struct DocsRsMetadata {
+    #[serde(default)]
+    pub(crate) all_features: Option<bool>,
+    #[serde(default)]
+    pub(crate) features: Option<Vec<String>>,
 }
 
 /// A declared dependency; `kind` is `None` for a normal one, else `"dev"` or `"build"`.
@@ -76,6 +102,10 @@ impl Dependency {
 }
 
 impl Package {
+    pub(crate) fn docs_rs(&self) -> Option<&DocsRsMetadata> {
+        self.metadata.as_ref()?.docs.as_ref()?.rs.as_ref()
+    }
+
     /// Whether `default` reaches, through `[features]`, a feature name or member (`"feat"`,
     /// `"dep:x"`, `"x/feat"`) for which `hit` holds.
     pub(crate) fn default_reaches(&self, hit: impl Fn(&str) -> bool) -> bool {
@@ -164,6 +194,7 @@ pub(super) mod fixture {
         pub(crate) member: bool,
         pub(crate) deps: &'a [D<'a>],
         pub(crate) features: &'a [(&'a str, &'a [&'a str])],
+        pub(crate) docs_rs: Option<(Option<bool>, Option<&'a [&'a str]>)>,
     }
 
     impl<'a> Fx<'a> {
@@ -173,6 +204,7 @@ pub(super) mod fixture {
                 member: true,
                 deps: &[],
                 features: &[],
+                docs_rs: None,
             }
         }
         pub(crate) fn dep(name: &'a str) -> Self {
@@ -186,6 +218,16 @@ pub(super) mod fixture {
         }
         pub(crate) fn features(self, features: &'a [(&'a str, &'a [&'a str])]) -> Self {
             Self { features, ..self }
+        }
+        pub(crate) fn docs_rs(
+            self,
+            all_features: Option<bool>,
+            features: Option<&'a [&'a str]>,
+        ) -> Self {
+            Self {
+                docs_rs: Some((all_features, features)),
+                ..self
+            }
         }
     }
 
@@ -223,6 +265,15 @@ pub(super) mod fixture {
                                 features: feats.iter().map(|s| owned(s)).collect(),
                             })
                             .collect(),
+                        metadata: p.docs_rs.map(|(all_features, features)| PackageMetadata {
+                            docs: Some(DocsMetadata {
+                                rs: Some(DocsRsMetadata {
+                                    all_features,
+                                    features: features
+                                        .map(|fs| fs.iter().map(|s| owned(s)).collect()),
+                                }),
+                            }),
+                        }),
                     })
                     .collect(),
                 resolve: Resolve {
@@ -453,6 +504,26 @@ pub(super) mod tests {
         remove(&manifest);
         written?;
         assert!(loaded.is_err(), "a stale Cargo.lock must not be refreshed");
+        Ok(())
+    }
+
+    #[test]
+    fn docs_rs_all_features_on_sweep_member_is_parsed_and_rejected() -> Result<(), String> {
+        let helicoid = format!(
+            "[package.metadata.docs.rs]\nall-features = true\n[features]\n__sweep = []\n{OK}"
+        );
+        let out = lint("docsrs-bad", LEAF, &helicoid, &[])?;
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert!(
+            out[0].contains(
+                "[sweep] `helicoid` sets `all-features = true` in `[package.metadata.docs.rs]`"
+            ),
+            "{out:?}"
+        );
+        let helicoid =
+            format!("[package.metadata.docs.rs]\nfeatures = []\n[features]\n__sweep = []\n{OK}");
+        let out = lint("docsrs-ok", LEAF, &helicoid, &[])?;
+        assert_eq!(out, Vec::<String>::new());
         Ok(())
     }
 }

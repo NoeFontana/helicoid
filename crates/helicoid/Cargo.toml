@@ -15,7 +15,7 @@ categories.workspace = true
 workspace = true
 
 [package.metadata.docs.rs]
-all-features = true
+features = []
 rustdoc-args = ["--cfg", "docsrs"]
 
 [features]
@@ -25,7 +25,6 @@ __sweep = []
 
 [dependencies]
 helicoid-linalg.workspace = true
-libm.workspace = true
 
 # `cargo bench` would otherwise run the lib's own test harness, which does not understand
 # criterion's arguments; the proptests are `just test`'s.
