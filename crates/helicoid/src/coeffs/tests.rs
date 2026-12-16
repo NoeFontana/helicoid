@@ -913,45 +913,45 @@ impl<const F32: bool, M: Mask + From<bool> + 'static> Real for Lane<F32, M> {
     }
     fn sqrt(self) -> Self {
         tally(|c| c.sqrt += 1);
-        Self::note(libm::sqrt(self.0))
+        Self::note(<f64 as Real>::sqrt(self.0))
     }
     fn cbrt(self) -> Self {
         tally(|c| c.cbrt += 1);
-        Self::note(libm::cbrt(self.0))
+        Self::note(<f64 as Real>::cbrt(self.0))
     }
     fn sin_cos(self) -> (Self, Self) {
         tally(|c| c.sin_cos += 1);
-        let (s, c) = libm::sincos(self.0);
+        let (s, c) = <f64 as Real>::sin_cos(self.0);
         (Self::note(s), Self::note(c))
     }
     fn sin(self) -> Self {
         tally(|c| c.sin += 1);
-        Self::note(libm::sin(self.0))
+        Self::note(<f64 as Real>::sin(self.0))
     }
     fn cos(self) -> Self {
         tally(|c| c.cos += 1);
-        Self::note(libm::cos(self.0))
+        Self::note(<f64 as Real>::cos(self.0))
     }
     fn acos(self) -> Self {
         tally(|c| c.acos += 1);
-        Self::note(libm::acos(self.0))
+        Self::note(<f64 as Real>::acos(self.0))
     }
     // Untallied: no coefficient group calls `exp` or `exp_m1` (`0068`).
     fn exp(self) -> Self {
-        Self::note(libm::exp(self.0))
+        Self::note(<f64 as Real>::exp(self.0))
     }
     fn exp_m1(self) -> Self {
-        Self::note(libm::expm1(self.0))
+        Self::note(<f64 as Real>::exp_m1(self.0))
     }
     fn atan2(self, x: Self) -> Self {
         tally(|c| c.atan2 += 1);
         Self::note(helicoid_linalg::math::atan2(self.0, x.0))
     }
     fn abs(self) -> Self {
-        Self::new(libm::fabs(self.0))
+        Self::new(<f64 as Real>::abs(self.0))
     }
     fn copysign(self, s: Self) -> Self {
-        Self::new(libm::copysign(self.0, s.0))
+        Self::new(<f64 as Real>::copysign(self.0, s.0))
     }
     fn value_f64(self) -> f64 {
         self.0
