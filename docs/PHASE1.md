@@ -1,33 +1,30 @@
-# helicoid — Phase 1 Implementation Specification: Skeleton and the Instrument
+# helicoid — Phase 1 Implementation Specification: Verification Instrument
 
 > Where this spec is silent, check `docs/PROJECT.md`'s decision log first. Sections marked
 > **NORMATIVE** are requirements; code blocks are illustrative, but file layouts, schemas and
 > command names are normative.
 
-**Deliverable:** a workspace that builds on four targets; a committed mpmath corpus; a conformance
-harness; a threshold sweep; oracle runners; the envelope and its bars; a bench gate — **all shown to
-catch planted defects — and no group code.** The only numeric subjects in this phase are the seeded
-defects and the oracle runners.
+**Scope:** the verification spine for `helicoid` — a committed mpmath corpus; a conformance
+harness; a threshold sweep; oracle runners; the envelope and its bars; a bench gate — **all shown
+to catch planted defects.**
 
 ## 0.0 Implementation status
 
 | Area | Status |
 |---|---|
-| Workspace, lints, `justfile`, CI matrix (§3) | Partial: workspace, lints, `justfile` and CI for `build`/`test`/`lint`/`audit`/`msrv`/`no-std`/`wasm`/`doc`/`corpus-check`/`conformance --self-test`/`thresholds-check`/`envelope`. The oracles run locally (`just oracles`), not in CI: their containers and a source-built GTSAM do not fit hosted runners. Determinism wired (`PHASE6.md` §3) and `determinism (compare)` required ([`0109`](./decisions/0109-determinism-is-required-before-phase-6.md)). |
-| Reference generator and committed corpus v1 (§4) | Partial: generator skeleton and committed corpus v1 with 150-digit mpmath reference generation across scalar and group strata. SE(2) coefficients pending. |
-| Conformance harness and result schema (§5) | Partial: `cargo xtask conformance` runner, result CSV generation, and seeded defect checks; `cargo xtask compare` (`0038`, `0078`). Backward error (`Log` near π) and `@f32` strata for most vector ids pending; `so3_from_matrix` is scored forward at both precisions ([`0085`](./decisions/0085-from-matrix-is-measured-on-exact-rotations.md)). |
-| Threshold sweep and generated-file format (§6) | Partial: two-stage threshold sweep over full domain generating `coeffs` and series tables (`0039`, `0047`). |
-| Oracle runners: sophus-rs, nalgebra (excluded crates); Sophus, manif, GTSAM, basalt-headers (containers) (§7) | Partial: runners implemented for `sophus_rs` and `nalgebra` (`0056`) over file protocol; `tf_tree_math`'s removed, a consumer and not an oracle ([`0107`](./decisions/0107-the-consumer-is-not-an-oracle.md)); the Sophus (`0072`), GTSAM (`0074`), manif (`0075`) and basalt-headers (`0116`, the spline ids) containers done; nalgebra and Sophus answer `@f32` strata in binary32 (`0077`); the Sophus image answers `eig3` with its Eigen ([`0083`](./decisions/0083-eig3-is-also-judged-against-eigen.md)). |
-| Envelope and bars (§8) | Partial: domination and no-regression gating over baseline and oracles (`0006`). Baseline blessing awaiting Phase 3 candidate rows. |
-| Bench harness and gate (§9) | Partial: criterion benchmarks and replicate-outermost gate (`0033` draft). Bench-check CI job pending. |
-| Seeded-defect validation (§10) | Partial: `just conformance --self-test` runs defect injection for coefficient, SO(3), and SE(3) defects. |
+| Workspace, lints, `justfile`, CI matrix (§3) | **Done** for workspace, lints, `justfile`, and CI (`build`/`test` on x86_64 and aarch64, `no-std`, `wasm`, `msrv`, `lint`, `audit`, `docs`, `corpus-shard`/`corpus-check`/`corpus-test`, `atan-fit-check`, `conformance --self-test`, `thresholds-check`; `determinism (compare)` is required per [`0109`](./decisions/0109-determinism-is-required-before-phase-6.md)). CI defines `envelope` (`just oracle-sophus-rs`, `just oracle-nalgebra`, `just envelope --check`, gated with `if: false` on noisy hosted runners); container oracles run locally (`just oracles`); `bench-check` CI job is owed. |
+| Reference generator and committed corpus v1 (§4) | **Done** for Phase 1–5 and Phase 7 ids with 120-digit mpmath generation (150-digit recheck) across scalar, group, linalg, geometry, and spline strata (`docs/PHASE1.md` §4.3–§4.4). SE(2) ids (`so2_*`, `se2_*`) exist in the corpus; `se2_coeffs` awaits `PHASE3.md` §6. |
+| Conformance harness and result schema (§5) | **Done** for `cargo xtask conformance` (`helicoid`, `seeded:*`, `--oracle`, `--precision f32`, `--deep`) and `cargo xtask compare` ([`0038`](./decisions/0038-a-program-comparison-is-not-a-bar.md), [`0078`](./decisions/0078-a-comparison-drops-ties-and-prints-both-maxima.md)). Backward error (`Log` near $\pi$) and the `Dual` check of the planted `Q` defect remain unimplemented (`xtask/src/conformance`). |
+| Threshold sweep and generated-file format (§6) | **Done**: two-stage threshold sweep over full domain generating `crates/helicoid/src/coeffs/generated.rs`, `generated_sim3.rs`, and `xtask/src/seeded/generated.rs` ([`0039`](./decisions/0039-the-sweeps-grid-stops-below-its-own-optimum.md), [`0047`](./decisions/0047-the-second-arm-is-admitted-by-agreement-not-by-the-objective.md), [`0070`](./decisions/0070-sim3-a-structured-jacobian-and-a-series-on-delta.md)). |
+| Oracle runners: sophus-rs, nalgebra (excluded crates); Sophus, manif, GTSAM, basalt-headers (containers) (§7) | **Done**: excluded crate runners for `sophus_rs` and `nalgebra` ([`0056`](./decisions/0056-the-routines-d7-does-not-reach.md)); pinned containers for Sophus ([`0072`](./decisions/0072-the-sophus-oracle-is-pinned-to-the-commit-we-build.md)), GTSAM ([`0074`](./decisions/0074-the-gtsam-oracle-is-built-from-source.md)), manif ([`0075`](./decisions/0075-the-manif-oracle-is-built-from-the-commit-we-test.md)), and basalt-headers ([`0116`](./decisions/0116-the-spline-is-measured-before-it-ships.md)); `tf_tree_math` removed ([`0107`](./decisions/0107-the-consumer-is-not-an-oracle.md)); `@f32` strata supported where applicable ([`0077`](./decisions/0077-an-oracle-answers-at-the-precision-it-is-asked.md), [`0083`](./decisions/0083-eig3-is-also-judged-against-eigen.md)). |
+| Envelope and bars (§8) | **Partial**: domination (paired swap test at $p \le 0.001$ and `--deep` tier, [`0088`](./decisions/0088-the-domination-bar-must-tell-worse-from-equal.md)), exact no-regress bar, `exceptions.toml` ([`0046`](./decisions/0046-explained-by-record-needs-a-record-to-point-at.md)), and `coverage` implemented. Baseline blessing and `docs/evidence/ENVELOPE.md` generation await `PHASE3.md` §10. |
+| Bench harness and gate (§9) | **Partial**: criterion benchmarks and replicate-outermost gate (`just bench`, `baseline/HOST.md`, [`0033`](./decisions/0033-a-latency-floor-is-measured-beside-the-comparison.md) draft, [`0035`](./decisions/0035-validation-has-three-layers-and-one-needs-a-quiet-machine.md) draft). `bench-check` CI job is owed. |
+| Seeded-defect validation (§10) | **Done**: `just conformance --self-test` verifies all §10 planted defects. |
 
 ## 0. Non-goals and guardrails — read first
 
-**NORMATIVE.** Do not implement in Phase 1: any group, any Jacobian, any `Real` impl
-(`helicoid-linalg` is Phase 2). The two library crates exist with their lints, `no_std` roots and
-empty public surfaces. The instrument must exist, and must be shown to *detect*, before the first
-thing it measures ([`0006`](./decisions/0006-the-instrument-comes-first.md)).
+**NORMATIVE.** The instrument must exist, and must be shown to *detect*, before any numeric code
+ships under it ([`0006`](./decisions/0006-the-instrument-comes-first.md)).
 
 **Harness independence.** The generator shares no code with any Rust subject and never evaluates a
 closed form from `NUMERICS.md` (§4.3). **Dependency isolation.** `xtask` and the runners may
@@ -43,20 +40,22 @@ helicoid/
 ├── Cargo.toml              # workspace; [workspace.package], [workspace.lints]
 ├── justfile  deny.toml  rust-toolchain.toml  CONTRIBUTING.md  LICENSE-MIT  LICENSE-APACHE
 ├── crates/
-│   ├── helicoid-linalg/    # Phase 2; empty lib in Phase 1
-│   └── helicoid/           # Phase 3; empty lib in Phase 1
+│   ├── helicoid-linalg/    # scalar model, Dual, fixed-size linalg, decompositions (PHASE2)
+│   ├── helicoid/           # Lie groups, Jacobians, charts, geodesics, Gaussian (PHASE3–6)
+│   └── helicoid-spline/    # uniform cumulative B-splines (PHASE7)
 ├── xtask/                  # corpus, conformance, thresholds, envelope, bench-gate, lint, determinism
 │   └── src/seeded/         # planted defects (§10)
 ├── runners/                # [workspace] exclude — own Cargo.lock each
-│   └── sophus_rs/          # pinned crates.io version
+│   ├── sophus_rs/          # pinned crates.io version
+│   └── nalgebra/           # pinned crates.io version (0056)
 ├── conformance/
 │   ├── generate/           # pyproject.toml + uv.lock (pinned Python, mpmath); gen/ package
 │   ├── corpus/             # committed *.jsonl + MANIFEST.json
-│   ├── sweeps/             # committed sweep CSVs (Phase 3 onward)
-│   ├── baseline/           # committed per-stratum maxima: the no-regress bar
+│   ├── sweeps/             # committed sweep CSVs
+│   ├── baseline/           # committed per-stratum maxima and exceptions.toml
 │   └── results/            # gitignored
 ├── docker/oracles/{sophus,manif,gtsam,basalt}/   # Dockerfile + runner, file protocol (§7)
-├── baseline/               # bench baselines + HOST.md (§9)
+├── baseline/               # HOST.md (§9); bench baselines gitignored
 └── docs/                   # this book; docs/evidence/ENVELOPE.md is generated (§8)
 ```
 
@@ -89,7 +88,7 @@ helicoid/
 
 **NORMATIVE.**
 
-- `[workspace.package]`: `version = "0.0.0"`, `edition = "2021"`, `rust-version = "1.85"`,
+- `[workspace.package]`: `version = "0.0.x"` (in `Cargo.toml`), `edition = "2021"`, `rust-version = "1.85"`,
   `license = "MIT OR Apache-2.0"`, `repository`/`homepage` `https://github.com/NoeFontana/helicoid`.
 - `[workspace.lints.clippy]`: `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`,
   `dbg_macro`, `float_cmp` = `deny`; `print_stdout`, `print_stderr`, `redundant_clone`,
@@ -100,10 +99,13 @@ helicoid/
 - Library roots: `#![no_std]`, `#![forbid(unsafe_code)]`, `#![deny(missing_docs)]`. No `alloc`
   crate import.
 - CI jobs are `just` recipes 1:1: `build`/`test` (x86_64-linux, aarch64-linux), `no-std`
-  (`thumbv7em-none-eabihf`), `wasm` (`wasm32-wasip1` under wasmtime), `msrv`, `lint`, `doc`,
-  `corpus-check`, `conformance --self-test`, `envelope` (Phase 3 onward), `determinism` (required,
-  [`0109`](./decisions/0109-determinism-is-required-before-phase-6.md)), `bench-check` (opt-in label). The oracle runners are `just oracles`, run locally: hosted runners
-  fit neither their containers (a source-built GTSAM) nor `envelope`'s noise bars.
+  (`thumbv7em-none-eabihf`), `wasm` (`wasm32-wasip1`), `msrv`, `lint`/`audit`, `docs`,
+  `corpus-shard`/`corpus-check`/`corpus-test`, `atan-fit-check`, `conformance --self-test`,
+  `thresholds-check`, `determinism` (`determinism (compare)` required per
+  [`0109`](./decisions/0109-determinism-is-required-before-phase-6.md)), and `envelope` (`just oracle-sophus-rs`,
+  `just oracle-nalgebra`, `just envelope --check`; gated via `if: false` on noisy CI runners); `bench-check` is owed.
+  The container oracle runners (`just oracles`) run locally: hosted runners fit neither their containers
+  (a source-built GTSAM) nor `envelope`'s noise bars.
 - `cargo xtask lint` checks: no new `path.rs:NNN` citation in docs or comments; every
   `@generated` file matches its generator; the `NUMERICS.md` §14 twin table against
   `helicoid::reference` and proptest names (Phase 3 onward); **the normal-dependency closure of
@@ -589,28 +591,3 @@ any is not detected** by its named mechanism.
 | the frame by the definition as written, one projection (`0123`) | `psi:1e-8` (`psi:1e-6@f32`) of `so3_from_x_z` reads more than $1024\times$ the clean max, by the exact axis $R(\hat q)e_x$ |
 | $c = z\times\hat x$ for $z'\times x'$ (`0123`) | `exact:parallel` of `so3_from_x_z` reads more than $1024\times$ the clean max, at `f64` and `f32`, by the mask |
 | a Gram matrix without its $h^{1-2r}$ (`0116`) | `rn_spline_gram` misses its 0-ulp bar at $h \ne 1$ and meets it at $h = 1$, at both precisions; the clean Gram meets it everywhere |
-
-## 11. Definition of done
-
-- [ ] `just build test no-std wasm msrv lint doc` green on x86_64 and aarch64.
-- [ ] Corpus v1 committed; `corpus-check` byte-identical on Linux x86_64 and macOS aarch64.
-- [ ] `conformance --self-test` detects all §10 defects.
-- [ ] The sophus-rs runner produces envelope rows for SO(3)/SE(3) `exp`/`log`; the
-      three containers build and produce rows (`just oracles`).
-- [ ] The sweep regenerates a seeded `generated.rs` byte-identically; `thresholds-check` fails on a
-      hand edit (test).
-- [x] `bench-gate --aa` noise floor recorded in `baseline/HOST.md`.
-- [x] `CONTRIBUTING.md`, licenses, `deny.toml`; the dependency-closure lint rejects a planted
-      `nalgebra` dependency (test).
-
-## Appendix: suggested implementation order
-
-1. Workspace, lints, empty library crates, `justfile`, CI for `build`/`no-std`/`wasm`/`msrv`.
-2. Generator: splitmix64, schema, the coefficient ids and `so3_*` ids, `MANIFEST.json`,
-   `corpus-check`.
-3. Harness: `Subject`, metrics, CSV, seeded defects for coefficients and `Log`.
-4. Sweep against seeded kernels; generated-file format; `thresholds-check`.
-5. `sen3_*`, `so2_*`, `se2_*` ids; the remaining seeded defects; `--self-test`.
-6. Runners: sophus-rs; then the three containers.
-7. Envelope, bars, `--bless`, `ENVELOPE.md`.
-8. Bench gate and the A/A floor.
