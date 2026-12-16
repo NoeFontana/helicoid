@@ -1,9 +1,7 @@
 //! One segment of a uniform cumulative B-spline: value and kinematics (`NUMERICS.md` §21).
 
-use core::marker::PhantomData;
-
 use helicoid::{Jac, LieGroup, Tangent};
-use helicoid_linalg::Real;
+use helicoid_linalg::{Blend, Real};
 
 use crate::order::{Order, ValidOrder};
 use crate::weights::Weights;
@@ -14,7 +12,7 @@ use crate::weights::Weights;
 /// angular acceleration and its derivative on SO(3), world-frame `ṗ`, `p̈` and `p⃛` on Rⁿ, each
 /// component on a product. A derivative above the weights' `D` is zero.
 #[derive(Clone, Copy, Debug)]
-pub struct Kinematics<S: Real, G: LieGroup<S>> {
+pub struct Kinematics<G: LieGroup> {
     /// `X(u)`.
     pub value: G,
     /// `ω`, right-trivialized velocity.
@@ -25,17 +23,38 @@ pub struct Kinematics<S: Real, G: LieGroup<S>> {
     pub jerk: G::Tangent,
 }
 
+impl<G: LieGroup> Blend<G::Scalar> for Kinematics<G> {
+    #[inline]
+    fn blend(m: <G::Scalar as Real>::Mask, t: Self, f: Self) -> Self {
+        Self {
+            value: G::blend(m, t.value, f.value),
+            vel: G::Tangent::blend(m, t.vel, f.vel),
+            acc: G::Tangent::blend(m, t.acc, f.acc),
+            jerk: G::Tangent::blend(m, t.jerk, f.jerk),
+        }
+    }
+}
+
 /// A segment's `x0` and increments `d_j = Log(X_{j-1}⁻¹ X_j)`, formed once and shared by every
 /// sample on it (`0114` decision 5).
 #[derive(Clone, Copy, Debug)]
-pub struct Segment<S: Real, G: LieGroup<S>, const K: usize> {
+pub struct Segment<G: LieGroup, const K: usize> {
     pub(crate) x0: G,
     /// Slot 0 is unused: `K - 1` as an array length needs `generic_const_exprs`.
     pub(crate) d: [G::Tangent; K],
-    _s: PhantomData<S>,
 }
 
-impl<S: Real, G: LieGroup<S>, const K: usize> Segment<S, G, K>
+impl<G: LieGroup, const K: usize> Blend<G::Scalar> for Segment<G, K> {
+    #[inline]
+    fn blend(m: <G::Scalar as Real>::Mask, t: Self, f: Self) -> Self {
+        Self {
+            x0: G::blend(m, t.x0, f.x0),
+            d: <[G::Tangent; K]>::blend(m, t.d, f.d),
+        }
+    }
+}
+
+impl<G: LieGroup, const K: usize> Segment<G, K>
 where
     Order<K>: ValidOrder,
 {
@@ -51,16 +70,12 @@ where
         for j in 1..K {
             d[j] = window[j].rminus(&window[j - 1]);
         }
-        Self {
-            x0: window[0],
-            d,
-            _s: PhantomData,
-        }
+        Self { x0: window[0], d }
     }
 
     /// `X(u) = X_0 Exp(λ_1 d_1) ⋯ Exp(λ_{K-1} d_{K-1})`, left to right.
     #[inline]
-    pub fn value<const D: usize>(&self, w: &Weights<S, K, D>) -> G {
+    pub fn value<const D: usize>(&self, w: &Weights<G::Scalar, K, D>) -> G {
         let mut x = self.x0;
         for j in 1..K {
             x = x * G::exp(&self.d[j].scale(w.lambda[j]));
@@ -71,7 +86,7 @@ where
     /// The value and its derivatives up to the weights' `D`, by the forward recursion of
     /// `NUMERICS.md` §21. `D = 0` is [`value`](Self::value) with zero derivatives.
     #[inline]
-    pub fn kinematics<const D: usize>(&self, w: &Weights<S, K, D>) -> Kinematics<S, G> {
+    pub fn kinematics<const D: usize>(&self, w: &Weights<G::Scalar, K, D>) -> Kinematics<G> {
         let zero = G::Tangent::zero();
         let mut x = self.x0;
         let (mut vel, mut acc, mut jerk) = (zero, zero, zero);
@@ -94,9 +109,8 @@ where
                         .add(&coriolis);
                     if D >= 3 {
                         let r_jerk = carried(&jerk);
-                        jerk = jerk_step::<S, G, K, D>(
-                            &r_jerk, &self.d[j], &beta, &coriolis, &acc, w, j,
-                        );
+                        jerk =
+                            jerk_step::<G, K, D>(&r_jerk, &self.d[j], &beta, &coriolis, &acc, w, j);
                     }
                 }
             }
@@ -114,16 +128,16 @@ where
 /// left to right, with `β = ad(ω^(j)) d`, `λ̇ β` and `ω̇ = ω̇^(j)` as the `D = 2` step formed them
 /// (`0120` decision 2). Taking `λ̇ β` formed saves a scale per increment, at the same bits.
 #[inline]
-pub(crate) fn jerk_step<S: Real, G: LieGroup<S>, const K: usize, const D: usize>(
+pub(crate) fn jerk_step<G: LieGroup, const K: usize, const D: usize>(
     carried: &G::Tangent,
     d: &G::Tangent,
     beta: &G::Tangent,
     coriolis: &G::Tangent,
     acc: &G::Tangent,
-    w: &Weights<S, K, D>,
+    w: &Weights<G::Scalar, K, D>,
     j: usize,
 ) -> G::Tangent {
-    let arg = coriolis.sub(&acc.scale(S::lit(2.0)));
+    let arg = coriolis.sub(&acc.scale(G::Scalar::lit(2.0)));
     carried
         .add(&d.scale(w.dddot[j]))
         .add(&beta.scale(w.ddot[j]))

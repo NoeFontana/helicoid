@@ -80,7 +80,7 @@ impl SplineId {
 }
 
 /// The fields a group's outputs are written under, and its Jacobian's entries.
-trait Answered<S: Real + Into<f64>>: LieGroup<S> {
+trait Answered<S: Real + Into<f64>>: LieGroup<Scalar = S> {
     /// `ω`'s, `ω̇`'s and `ω̈`'s fields.
     const TANGENT: [&'static str; 3];
     /// The Jacobian's field.
@@ -91,10 +91,10 @@ trait Answered<S: Real + Into<f64>>: LieGroup<S> {
 }
 
 /// `j`, column-major.
-fn dense_jac<S: Real, G: LieGroup<S>>(j: &G::Jac) -> Vec<S> {
+fn dense_jac<G: LieGroup>(j: &G::Jac) -> Vec<G::Scalar> {
     let n = G::DOF;
-    let mut buf = vec![S::zero(); n * n];
-    Jac::<S, G::Tangent>::write_dense(j, &mut StridedMut::col_major(&mut buf, n, n));
+    let mut buf = vec![G::Scalar::zero(); n * n];
+    j.write_dense(&mut StridedMut::col_major(&mut buf, n, n));
     buf
 }
 
@@ -105,7 +105,7 @@ impl<S: Real + Into<f64>> Answered<S> for SO3<S> {
         vec![("q", quat_of(self))]
     }
     fn jac_entries(j: &Self::Jac) -> Vec<S> {
-        dense_jac::<S, Self>(j)
+        dense_jac::<Self>(j)
     }
 }
 
@@ -117,7 +117,7 @@ impl<S: Real + Into<f64>> Answered<S> for Rn<S, 3> {
     }
     /// `k` of `k I`.
     fn jac_entries(j: &Self::Jac) -> Vec<S> {
-        vec![dense_jac::<S, Self>(j)[0]]
+        vec![dense_jac::<Self>(j)[0]]
     }
 }
 
@@ -129,7 +129,7 @@ impl<S: Real + Into<f64>> Answered<S> for SE3<S> {
         vec![("q", quat_of(&r)), ("x", t[0].0.map(Into::into).to_vec())]
     }
     fn jac_entries(j: &Self::Jac) -> Vec<S> {
-        dense_jac::<S, Self>(j)
+        dense_jac::<Self>(j)
     }
 }
 
@@ -259,8 +259,8 @@ pub(crate) fn points<S: Real>(record: &Record) -> Option<Vec<Rn<S, 3>>> {
     })
 }
 
-pub(crate) fn dense<S: Real, T: Tangent<S>>(t: &T, n: usize) -> Vec<S> {
-    let mut out = vec![S::zero(); n];
+pub(crate) fn dense<T: Tangent>(t: &T, n: usize) -> Vec<T::Scalar> {
+    let mut out = vec![T::Scalar::zero(); n];
     t.write_dense(&mut out);
     out
 }

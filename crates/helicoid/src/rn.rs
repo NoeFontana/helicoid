@@ -97,7 +97,8 @@ impl<S: Real, const N: usize> Blend<S> for RnJac<S, N> {
     }
 }
 
-impl<S: Real, const N: usize> Tangent<S> for RnTangent<S, N> {
+impl<S: Real, const N: usize> Tangent for RnTangent<S, N> {
+    type Scalar = S;
     const DOF: usize = N;
     #[inline]
     fn zero() -> Self {
@@ -175,7 +176,9 @@ impl<S: Real, const N: usize> RnJac<S, N> {
     }
 }
 
-impl<S: Real, const N: usize> Jac<S, RnTangent<S, N>> for RnJac<S, N> {
+impl<S: Real, const N: usize> Jac for RnJac<S, N> {
+    type Scalar = S;
+    type Tangent = RnTangent<S, N>;
     #[inline]
     fn identity() -> Self {
         Self::scalar(S::one())
@@ -228,7 +231,7 @@ impl<S: Real, const N: usize> Jac<S, RnTangent<S, N>> for RnJac<S, N> {
     }
     #[inline]
     fn sandwich<const D: usize>(&self, cov: &Matrix<S, D, D>) -> Matrix<S, D, D> {
-        const { assert!(D == <RnTangent<S, N> as Tangent<S>>::DOF) };
+        const { assert!(D == RnTangent::<S, N>::DOF) };
         // `(k I) Σ (k I)ᵀ = (Σ k) k` entry by entry, the order `laws::sandwich_matches_dense`
         // forms its dense reference in, which is why the recorded `f64` bound is `0`.
         //
@@ -244,14 +247,12 @@ impl<S: Real, const N: usize> Jac<S, RnTangent<S, N>> for RnJac<S, N> {
 
 // Every row of `NUMERICS.md` §2.3 is `±I` here: `Ad = J = J⁻¹ = I` and `-J⁻¹ = -I`, the same for
 // both sides, so `Sd` selects nothing in `compose_jacobians` and `inverse_jacobian`.
-impl<S: Real, const N: usize> LieGroup<S> for Rn<S, N> {
-    type Tangent = RnTangent<S, N>;
+impl<S: Real, const N: usize> LieGroup for Rn<S, N> {
     type Jac = RnJac<S, N>;
-    const DOF: usize = N;
 
     #[inline]
     fn identity() -> Self {
-        const { tie_dof::<S, Self>() };
+        const { tie_dof::<Self>() };
         Self(Vector([S::zero(); N]))
     }
     #[inline]

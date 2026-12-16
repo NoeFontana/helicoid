@@ -162,3 +162,4 @@
 - [0123: A rotation from an axis and a hint reports its sine, not a verdict](decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)
 - [0124: A joint law's operations form their own Jacobians](decisions/0124-a-joint-law-s-operations-form-their-own-jacobians.md)
 - [0127: `renormalize` forms η exactly and steps to second order](decisions/0127-renormalize-forms-eta-exactly-and-steps-to-second-order.md)
+- [0128: Associated trait types, `LieGroup: Manifold`, and `ProductChart`](decisions/0128-associated-trait-types-and-manifold-supertrait.md)

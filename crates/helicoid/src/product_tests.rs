@@ -106,26 +106,24 @@ const TWIN32: f64 = 11.0;
 /// The `Dual` derivative lanes of `sandwich` are not compared here: `dual_value_is_plain_value`
 /// pins the value path bit for bit, and the lanes are what `jacobians_match_dual_*` owes
 /// (`PHASE3.md` §8), which is not started.
-fn twin_err<S, TA, TB, JA, JB, const D: usize>(j: &ProductJac<JA, JB>, c: &Matrix<S, D, D>) -> f64
+fn twin_err<JA, JB, const D: usize>(j: &ProductJac<JA, JB>, c: &Matrix<JA::Scalar, D, D>) -> f64
 where
-    S: Real,
-    TA: Tangent<S>,
-    TB: Tangent<S>,
-    JA: Jac<S, TA>,
-    JB: Jac<S, TB>,
+    JA: Jac,
+    JB: Jac<Scalar = JA::Scalar>,
 {
+    type S<JA> = <JA as Jac>::Scalar;
     // NaN-poisoned, as the harness's own readers are: an entry the twin leaves unwritten fails
     // the comparison instead of passing as a structural zero.
-    let mut twin = [[S::zero() / S::zero(); D]; D];
-    productjac_sandwich::<S, TA, TB, JA, JB, D>(
+    let mut twin = [[JA::Scalar::zero() / JA::Scalar::zero(); D]; D];
+    productjac_sandwich::<JA, JB, D>(
         j,
         c,
         &mut StridedMut::row_major(twin.as_flattened_mut(), D, D),
     );
     let got = j.sandwich(c);
     let fast: [[f64; D]; D] = array::from_fn(|r| array::from_fn(|k| got.get(r, k).value_f64()));
-    let want = twin.map(|row| row.map(S::value_f64));
-    e::<S>(fast.as_flattened(), want.as_flattened())
+    let want = twin.map(|row| row.map(<S<JA>>::value_f64));
+    e::<S<JA>>(fast.as_flattened(), want.as_flattened())
 }
 
 /// `productjac_sandwich_matches_reference` for the groups of one dimension, over `f64`, `f32` and
@@ -149,7 +147,7 @@ macro_rules! twins_for {
                 ) {
                     let sigma = cov::<$S, $D>(&a, &b, &c);
                     let mut w = 0.0;
-                    $( w = worst(w, twin_err::<$S, _, _, _, _, $D>(&$jac::<$S>(&a), &sigma)); )+
+                    $( w = worst(w, twin_err::<_, _, $D>(&$jac::<$S>(&a), &sigma)); )+
                     within(w, $B)?;
                 }
             }
@@ -223,22 +221,18 @@ fn the_group_law_is_componentwise() {
 
 #[test]
 fn dof_is_the_sum() {
+    use crate::Manifold;
     assert_eq!(P1::<f64>::DOF, 5);
-    assert_eq!(
-        <<P1<f64> as LieGroup<f64>>::Tangent as Tangent<f64>>::DOF,
-        5
-    );
+    assert_eq!(<<P1<f64> as Manifold>::Tangent as Tangent>::DOF, 5);
     assert_eq!(P2::<f64>::DOF, 5);
     assert_eq!(P3::<f64>::DOF, 8);
-    assert_eq!(
-        <<P3<f64> as LieGroup<f64>>::Tangent as Tangent<f64>>::DOF,
-        8
-    );
+    assert_eq!(<<P3<f64> as Manifold>::Tangent as Tangent>::DOF, 8);
 }
 
 #[test]
 fn the_tangent_is_a_then_b() {
-    type T = <P3<f64> as LieGroup<f64>>::Tangent;
+    use crate::Manifold;
+    type T = <P3<f64> as Manifold>::Tangent;
     let src: [f64; 8] = array::from_fn(|i| (i + 1) as f64);
     let t = T::read_dense(&src);
     assert_eq!(bits(&t.0 .0.rho.0), bits(&[1.0, 2.0, 3.0]));
@@ -251,7 +245,8 @@ fn the_tangent_is_a_then_b() {
 
 #[test]
 fn dot_is_one_flat_sum() {
-    type T = <P3<f64> as LieGroup<f64>>::Tangent;
+    use crate::Manifold;
+    type T = <P3<f64> as Manifold>::Tangent;
     // Cancellation makes the grouping visible. Flat, the four `1.0`s before `-1e16` are lost and
     // the three after it survive, for `4`; the factors' partial sums — `((a0 + a1) + a2) +
     // (a3 + a4)`, then `(a5 + a6) + a7` — keep `a4` instead, for `3`. `0025` rejects the second.
@@ -270,7 +265,7 @@ fn dot_is_one_flat_sum() {
 fn write_dense_is_block_diagonal() {
     let x = heis(1.0, 2.0, 3.0);
     // `Ad_x = I + ad_x` is not symmetric: rows `[1 0 0]`, `[0 1 0]`, `[-2 1 1]`.
-    let ad = dense_bits::<_, _, 3>(&x.adjoint());
+    let ad = dense_bits::<_, 3>(&x.adjoint());
     assert_eq!(
         ad,
         [[1.0, 0.0, -2.0], [0.0, 1.0, 1.0], [0.0, 0.0, 1.0]].map(|c| c.map(f64::to_bits))
@@ -283,7 +278,7 @@ fn write_dense_is_block_diagonal() {
         [0.0, 0.0, 0.0, 1.0, 1.0],
         [0.0, 0.0, 0.0, 0.0, 1.0],
     ];
-    assert_eq!(dense_bits::<_, _, 5>(&j), want.map(|c| c.map(f64::to_bits)));
+    assert_eq!(dense_bits::<_, 5>(&j), want.map(|c| c.map(f64::to_bits)));
     // A padded row-major view: the block is written and its padding is not.
     let mut padded = [f64::NAN; 35];
     j.write_dense(&mut StridedMut::with_strides(&mut padded, 5, 5, 7, 1));
@@ -301,9 +296,9 @@ fn write_dense_is_block_diagonal() {
         x.adjoint(),
     );
     let (a, k, e) = (
-        dense_bits::<_, _, 3>(&x.adjoint()),
-        dense_bits::<_, _, 2>(&RnJac::<f64, 2>::scalar(3.0)),
-        dense_bits::<_, _, 8>(&n),
+        dense_bits::<_, 3>(&x.adjoint()),
+        dense_bits::<_, 2>(&RnJac::<f64, 2>::scalar(3.0)),
+        dense_bits::<_, 8>(&n),
     );
     assert_eq!(e, block_diag::<5, 3, 8>(block_diag::<3, 2, 5>(a, k), a));
 }
@@ -315,12 +310,11 @@ fn every_row_is_the_factors_rows() {
         h2(heis(4.0, 5.0, 6.0), rn2(0.5, 2.0)),
     );
     let tau = y.log();
-    let bd =
-        |p: &(H2Jac<f64>, H2Jac<f64>)| (dense_bits::<_, _, 5>(&p.0), dense_bits::<_, _, 5>(&p.1));
+    let bd = |p: &(H2Jac<f64>, H2Jac<f64>)| (dense_bits::<_, 5>(&p.0), dense_bits::<_, 5>(&p.1));
     let factors = |a: (HJac<f64>, HJac<f64>), b: (RnJac<f64, 2>, RnJac<f64, 2>)| {
         (
-            block_diag::<3, 2, 5>(dense_bits::<_, _, 3>(&a.0), dense_bits::<_, _, 2>(&b.0)),
-            block_diag::<3, 2, 5>(dense_bits::<_, _, 3>(&a.1), dense_bits::<_, _, 2>(&b.1)),
+            block_diag::<3, 2, 5>(dense_bits::<_, 3>(&a.0), dense_bits::<_, 2>(&b.0)),
+            block_diag::<3, 2, 5>(dense_bits::<_, 3>(&a.1), dense_bits::<_, 2>(&b.1)),
         )
     };
     let (hx, hy, ht) = (x.0, y.0, tau.0);
@@ -361,22 +355,22 @@ fn every_row_is_the_factors_rows() {
         bd(&x.compose_jacobians::<Left>(&y)).0
     );
     let single = |a: HJac<f64>, b: RnJac<f64, 2>| {
-        block_diag::<3, 2, 5>(dense_bits::<_, _, 3>(&a), dense_bits::<_, _, 2>(&b))
+        block_diag::<3, 2, 5>(dense_bits::<_, 3>(&a), dense_bits::<_, 2>(&b))
     };
     assert_eq!(
-        dense_bits::<_, _, 5>(&x.inverse_jacobian::<Right>()),
+        dense_bits::<_, 5>(&x.inverse_jacobian::<Right>()),
         single(
             hx.inverse_jacobian::<Right>(),
             rx.inverse_jacobian::<Right>()
         )
     );
     assert_eq!(
-        dense_bits::<_, _, 5>(&x.inverse_jacobian::<Left>()),
+        dense_bits::<_, 5>(&x.inverse_jacobian::<Left>()),
         single(hx.inverse_jacobian::<Left>(), rx.inverse_jacobian::<Left>())
     );
     // `Ad`, `ad`, `J_r`, `J_l` and their inverses.
     assert_eq!(
-        dense_bits::<_, _, 5>(&x.adjoint()),
+        dense_bits::<_, 5>(&x.adjoint()),
         single(hx.adjoint(), rx.adjoint())
     );
     let rows: [Blocked; 5] = [
@@ -387,7 +381,7 @@ fn every_row_is_the_factors_rows() {
         (H2::jl_inv(&tau), (Heis::jl_inv(&ht), Rn::jl_inv(&rt))),
     ];
     for (whole, (a, b)) in rows {
-        assert_eq!(dense_bits::<_, _, 5>(&whole), single(a, b));
+        assert_eq!(dense_bits::<_, 5>(&whole), single(a, b));
     }
 }
 
@@ -405,19 +399,19 @@ fn mul_is_the_dense_product_in_operand_order() {
     let (a, b) = ([0.5, -1.0, 0.25], [1.0, 0.5, -0.75]);
     let ja = ProductJac(heis_jac_at::<f64>(&a, 0), RnJac::<f64, 2>::scalar(2.0));
     let jb = ProductJac(heis_jac_at::<f64>(&b, 0), RnJac::<f64, 2>::scalar(3.0));
-    let (da, db) = (dense_bits::<_, _, 5>(&ja), dense_bits::<_, _, 5>(&jb));
+    let (da, db) = (dense_bits::<_, 5>(&ja), dense_bits::<_, 5>(&jb));
     let (ab, ba) = (matmul(da, db), matmul(db, da));
     assert_ne!(ab, ba, "the fixture commutes");
-    assert_eq!(dense_bits::<_, _, 5>(&ja.mul(&jb)), ab);
-    assert_eq!(dense_bits::<_, _, 5>(&jb.mul(&ja)), ba);
+    assert_eq!(dense_bits::<_, 5>(&ja.mul(&jb)), ab);
+    assert_eq!(dense_bits::<_, 5>(&jb.mul(&ja)), ba);
     // The same on the second block: `Product<Rn<2>, Heis>`.
     let (ka, kb) = (
         ProductJac(RnJac::<f64, 2>::scalar(2.0), heis_jac_at::<f64>(&a, 0)),
         ProductJac(RnJac::<f64, 2>::scalar(3.0), heis_jac_at::<f64>(&b, 0)),
     );
-    let (ea, eb) = (dense_bits::<_, _, 5>(&ka), dense_bits::<_, _, 5>(&kb));
-    assert_eq!(dense_bits::<_, _, 5>(&ka.mul(&kb)), matmul(ea, eb));
-    assert_eq!(dense_bits::<_, _, 5>(&kb.mul(&ka)), matmul(eb, ea));
+    let (ea, eb) = (dense_bits::<_, 5>(&ka), dense_bits::<_, 5>(&kb));
+    assert_eq!(dense_bits::<_, 5>(&ka.mul(&kb)), matmul(ea, eb));
+    assert_eq!(dense_bits::<_, 5>(&kb.mul(&ka)), matmul(eb, ea));
 }
 
 #[test]
@@ -448,7 +442,7 @@ fn blend_selects_each_value_type() {
         assert_eq!(bits(&u.0.rho.0), bits(&t.0.rho.0));
         assert_eq!(bits(&u.1.rho.0), bits(&t.1.rho.0));
         let k = ProductJac::blend(m, ja, jb);
-        assert_eq!(dense_bits::<_, _, 5>(&k), dense_bits::<_, _, 5>(&j));
+        assert_eq!(dense_bits::<_, 5>(&k), dense_bits::<_, 5>(&j));
     }
 }
 
@@ -461,20 +455,20 @@ mod out_of_domain {
     #[test]
     #[should_panic(expected = "Tangent::write_dense")]
     fn write_dense_of_the_wrong_length() {
-        <P1<f64> as LieGroup<f64>>::Tangent::zero().write_dense(&mut [0.0; 6]);
+        <P1<f64> as crate::Manifold>::Tangent::zero().write_dense(&mut [0.0; 6]);
     }
 
     #[test]
     #[should_panic(expected = "Tangent::read_dense")]
     fn read_dense_of_the_wrong_length() {
-        let _ = <P1<f64> as LieGroup<f64>>::Tangent::read_dense(&[0.0; 4]);
+        let _ = <P1<f64> as crate::Manifold>::Tangent::read_dense(&[0.0; 4]);
     }
 
     #[test]
     #[should_panic(expected = "Jac::write_dense")]
     fn write_dense_into_a_larger_view() {
         let mut buf = [0.0; 36];
-        let j: <P1<f64> as LieGroup<f64>>::Jac = Jac::identity();
+        let j: <P1<f64> as LieGroup>::Jac = Jac::identity();
         j.write_dense(&mut StridedMut::col_major(&mut buf, 6, 6));
     }
 
@@ -482,7 +476,7 @@ mod out_of_domain {
     #[should_panic(expected = "Jac::write_dense")]
     fn write_dense_into_a_smaller_view() {
         let mut buf = [0.0; 16];
-        let j: <P1<f64> as LieGroup<f64>>::Jac = Jac::identity();
+        let j: <P1<f64> as LieGroup>::Jac = Jac::identity();
         j.write_dense(&mut StridedMut::col_major(&mut buf, 4, 4));
     }
 }
@@ -493,7 +487,7 @@ mod out_of_domain {
 #[cfg(not(debug_assertions))]
 #[test]
 fn out_of_domain_does_not_panic_in_release() {
-    type T = <P1<f64> as LieGroup<f64>>::Tangent;
+    type T = <P1<f64> as crate::Manifold>::Tangent;
     let t = T::read_dense(&[1.0, 2.0, 3.0, 4.0, 5.0]);
     let (mut short, mut long) = ([9.0; 4], [9.0; 7]);
     t.write_dense(&mut short);
@@ -519,7 +513,7 @@ fn out_of_domain_does_not_panic_in_release() {
     assert_eq!(bits(&l.1.rho.0), bits(&[4.0, 5.0]));
     // A larger `Jac` view: the top-left `DOF x DOF` is written and the rest keeps its NaN.
     let mut view = [f64::NAN; 36];
-    let j: <P1<f64> as LieGroup<f64>>::Jac = Jac::identity();
+    let j: <P1<f64> as LieGroup>::Jac = Jac::identity();
     j.write_dense(&mut StridedMut::col_major(&mut view, 6, 6));
     for (i, v) in view.iter().enumerate() {
         let (r, c) = (i % 6, i / 6);
@@ -534,7 +528,7 @@ fn out_of_domain_does_not_panic_in_release() {
 #[should_panic(expected = "StridedMut::set: index out of range")]
 fn a_smaller_jac_view_panics_in_the_strided_access() {
     let mut buf = [0.0; 16];
-    let j: <P1<f64> as LieGroup<f64>>::Jac = Jac::identity();
+    let j: <P1<f64> as LieGroup>::Jac = Jac::identity();
     j.write_dense(&mut StridedMut::col_major(&mut buf, 4, 4));
 }
 
@@ -580,7 +574,7 @@ mod so3_r3 {
         Product::from_parts(*ra * *rh, Rn(ra.act(th.0) + ta.0))
     }
 
-    fn tangent(v: &[f64; 6]) -> <P<f64> as LieGroup<f64>>::Tangent {
+    fn tangent(v: &[f64; 6]) -> <P<f64> as crate::Manifold>::Tangent {
         (
             SO3Tangent {
                 phi: Vector([v[0], v[1], v[2]]),
@@ -598,7 +592,7 @@ mod so3_r3 {
         let mut worst = 0.0_f64;
         for _ in 0..20_000 {
             let (a, b, c) = (rng.shaped::<6>(), rng.shaped::<6>(), rng.shaped::<6>());
-            let legs = crate::laws::geodesic_legs::<f64, P<f64>, 6>(
+            let legs = crate::laws::geodesic_legs::<P<f64>, 6>(
                 &pose([a[0], a[1], a[2]], [a[3], a[4], a[5]]),
                 &tangent(&b),
                 &pose(
@@ -629,7 +623,7 @@ mod so3_r3 {
             let (r0, t0) = x0.parts();
             let (r1, t1) = x1.parts();
             let slerp = SO3::geodesic(r0, r1, c);
-            let lerp = <Rn<f64, 3> as LieGroup<f64>>::geodesic(t0, t1, c);
+            let lerp = <Rn<f64, 3> as LieGroup>::geodesic(t0, t1, c);
             assert_eq!(
                 flat(&got).map(f64::to_bits),
                 flat(&Product::from_parts(slerp, lerp)).map(f64::to_bits)
@@ -647,7 +641,7 @@ mod so3_r3 {
         let mut w = [0.0_f64; crate::laws::GEODESIC_LEGS.len()];
         for _ in 0..1_000_000 {
             let (a, b, c) = (rng.shaped::<6>(), rng.shaped::<6>(), rng.shaped::<6>());
-            let legs = crate::laws::geodesic_legs::<f64, P<f64>, 6>(
+            let legs = crate::laws::geodesic_legs::<P<f64>, 6>(
                 &pose([a[0], a[1], a[2]], [a[3], a[4], a[5]]),
                 &tangent(&b),
                 &pose([c[0], c[1], c[2]], [c[3], c[4], c[5]]),
@@ -693,7 +687,7 @@ mod so3_r3 {
         let mut rng = crate::laws::Rng(0x736F_335F_7233_0000);
         for _ in 0..20_000 {
             let (a, b, c) = (rng.shaped::<6>(), rng.shaped::<6>(), rng.shaped::<6>());
-            let legs = crate::laws::geodesic_legs::<f64, P<f64>, 6>(
+            let legs = crate::laws::geodesic_legs::<P<f64>, 6>(
                 &pose([a[0], a[1], a[2]], [a[3], a[4], a[5]]),
                 &tangent(&b),
                 &pose([c[0], c[1], c[2]], [c[3], c[4], c[5]]),
@@ -767,5 +761,226 @@ mod so3_r3 {
                 BOUND[i]
             );
         }
+    }
+}
+
+/// Heterogeneous [`Product`] manifolds with [`ProductChart`] (`0128`): a Lie group × `S²`,
+/// and a `WithChart`-retracted SE(3) × `R³`.
+mod product_chart_tests {
+    use super::*;
+    use crate::{
+        Chart, Decoupled, Gaussian, LeftChart, Lifted, Manifold, ProductChart, RightChart, S2Chart,
+        Twist, WithChart, WorldTranslation, S2, SE3,
+    };
+
+    #[test]
+    fn product_se3_s2_chart_operations_match_components() {
+        type M = Product<SE3<f64>, S2<f64>>;
+        assert_eq!(<M as Manifold>::DOF, 8);
+        let mut rng = crate::laws::Rng(0x7072_6F64_5F73_3201);
+        for _ in 0..500 {
+            let a = rng.shaped::<6>();
+            let sa = rng.shaped::<3>();
+            let b = rng.shaped::<6>();
+            let sb = rng.shaped::<2>();
+            let c = rng.shaped::<6>();
+            let sc = rng.shaped::<3>();
+
+            let x_se3 = SE3::exp(&Twist::read_dense(&a));
+            let y_se3 = SE3::exp(&Twist::read_dense(&c));
+            let x_s2 = S2::from_vec_normalized(Vector(sa));
+            let y_s2 = S2::from_vec_normalized(Vector(sc));
+            let x: M = Product(x_se3, x_s2);
+            let y: M = Product(y_se3, y_s2);
+
+            let dx: <M as Manifold>::Tangent =
+                (Twist::read_dense(&b), crate::RnTangent { rho: Vector(sb) });
+            let chart: ProductChart<RightChart<SE3<f64>>, S2Chart<f64>> =
+                <M as Manifold>::Chart::at(&x);
+            let ca = RightChart::at(&x_se3);
+            let cb = S2Chart::at(&x_s2);
+
+            let r = chart.retract(&dx);
+            assert_eq!(
+                r.0.log().phi.0.map(f64::to_bits),
+                ca.retract(&dx.0).log().phi.0.map(f64::to_bits)
+            );
+            assert_eq!(
+                r.1.vec().0.map(f64::to_bits),
+                cb.retract(&dx.1).vec().0.map(f64::to_bits)
+            );
+
+            let back = chart.local(&r);
+            let mut db = [0.0; 8];
+            let mut bb = [0.0; 8];
+            dx.write_dense(&mut db);
+            back.write_dense(&mut bb);
+            assert!(e::<f64>(&bb, &db) <= 16.0);
+
+            let (loc, j_both) = chart.local_with_jacobian(&y);
+            let loc_sep = chart.local(&y);
+            let j_sep = chart.local_jacobian(&y);
+            let mut lb = [0.0; 8];
+            let mut lsb = [0.0; 8];
+            loc.write_dense(&mut lb);
+            loc_sep.write_dense(&mut lsb);
+            assert_eq!(lb.map(f64::to_bits), lsb.map(f64::to_bits));
+            assert_eq!(dense_bits::<_, 8>(&j_both), dense_bits::<_, 8>(&j_sep));
+            assert_eq!(
+                dense_bits::<_, 8>(&chart.retract_jacobian(&dx)),
+                block_diag::<6, 2, 8>(
+                    dense_bits::<_, 6>(&ca.retract_jacobian(&dx.0)),
+                    dense_bits::<_, 2>(&cb.retract_jacobian(&dx.1)),
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn product_with_chart_decoupled_rn3_roundtrips_and_matches_two_calls() {
+        type M = Product<WithChart<SE3<f64>, Decoupled<f64>>, Rn<f64, 3>>;
+        assert_eq!(<M as Manifold>::DOF, 9);
+        let mut rng = crate::laws::Rng(0x7072_6F64_5F64_6563);
+        for _ in 0..500 {
+            let a = rng.shaped::<9>();
+            let b = rng.shaped::<9>();
+            let c = rng.shaped::<9>();
+
+            let x = Product(
+                WithChart::new(SE3::exp(&Twist::read_dense(&a[..6]))),
+                Rn(Vector([a[6], a[7], a[8]])),
+            );
+            let y = Product(
+                WithChart::new(SE3::exp(&Twist::read_dense(&c[..6]))),
+                Rn(Vector([c[6], c[7], c[8]])),
+            );
+            let dx = <M as Manifold>::Tangent::read_dense(&b);
+            let chart: ProductChart<Lifted<Decoupled<f64>>, RightChart<Rn<f64, 3>>> =
+                <M as Manifold>::Chart::at(&x);
+
+            let r = chart.retract(&dx);
+            let back = chart.local(&r);
+            let mut bb = [0.0; 9];
+            back.write_dense(&mut bb);
+            assert!(e::<f64>(&bb, &b) <= 16.0);
+
+            let r_back = chart.retract(&chart.local(&y));
+            let err2 = <M as Manifold>::Chart::at(&r_back).local(&y);
+            let mut eb = [0.0; 9];
+            err2.write_dense(&mut eb);
+            assert!(e::<f64>(&eb, &[0.0; 9]) <= 16.0);
+
+            let (loc, j_both) = chart.local_with_jacobian(&y);
+            let loc_sep = chart.local(&y);
+            let j_sep = chart.local_jacobian(&y);
+            let mut lb = [0.0; 9];
+            let mut lsb = [0.0; 9];
+            loc.write_dense(&mut lb);
+            loc_sep.write_dense(&mut lsb);
+            assert_eq!(lb.map(f64::to_bits), lsb.map(f64::to_bits));
+            assert_eq!(dense_bits::<_, 9>(&j_both), dense_bits::<_, 9>(&j_sep));
+        }
+    }
+
+    #[test]
+    fn value_types_blend_selects_branch() {
+        let x0 = SE3::<f64>::exp(&Twist::read_dense(&[0.1, -0.2, 0.3, 1.0, 2.0, -0.5]));
+        let x1 = SE3::<f64>::exp(&Twist::read_dense(&[-0.3, 0.1, 0.2, -1.0, 0.5, 1.5]));
+        let c0 = Decoupled::at(&x0);
+        let c1 = Decoupled::at(&x1);
+        assert_eq!(
+            Decoupled::blend(true, c0, c1)
+                .base()
+                .log()
+                .phi
+                .0
+                .map(f64::to_bits),
+            c0.base().log().phi.0.map(f64::to_bits)
+        );
+        assert_eq!(
+            Decoupled::blend(false, c0, c1)
+                .base()
+                .log()
+                .phi
+                .0
+                .map(f64::to_bits),
+            c1.base().log().phi.0.map(f64::to_bits)
+        );
+        let w0_tr = WorldTranslation::at(&x0);
+        let w1_tr = WorldTranslation::at(&x1);
+        assert_eq!(
+            WorldTranslation::blend(false, w0_tr, w1_tr)
+                .base()
+                .log()
+                .phi
+                .0
+                .map(f64::to_bits),
+            x1.log().phi.0.map(f64::to_bits)
+        );
+        let s0 = S2Chart::at(&S2::from_vec_normalized(Vector([0.0, 0.0, 1.0])));
+        let s1 = S2Chart::at(&S2::from_vec_normalized(Vector([0.0, 1.0, 0.0])));
+        assert_eq!(
+            S2Chart::blend(true, s0, s1)
+                .base()
+                .vec()
+                .0
+                .map(f64::to_bits),
+            s0.base().vec().0.map(f64::to_bits)
+        );
+        assert_eq!(
+            S2Chart::blend(false, s0, s1)
+                .base()
+                .vec()
+                .0
+                .map(f64::to_bits),
+            s1.base().vec().0.map(f64::to_bits)
+        );
+        let g0 = Gaussian::<SE3<f64>, Right, 6>::new(x0, Matrix::identity());
+        let g1 = Gaussian::<SE3<f64>, Right, 6>::new(x1, Matrix::identity().scale(2.0));
+        assert_eq!(
+            Gaussian::blend(true, g0, g1).cov().get(0, 0).to_bits(),
+            1.0_f64.to_bits()
+        );
+        assert_eq!(
+            Gaussian::blend(false, g0, g1).cov().get(0, 0).to_bits(),
+            2.0_f64.to_bits()
+        );
+        let w0 = g0.whitener().0;
+        let w1 = g1.whitener().0;
+        let p = SE3::identity();
+        assert_eq!(
+            crate::Whitener::blend(true, w0, w1)
+                .mahalanobis_sq(&p)
+                .to_bits(),
+            w0.mahalanobis_sq(&p).to_bits()
+        );
+        let rc = RightChart::blend(true, RightChart::at(&x0), RightChart::at(&x1));
+        assert_eq!(
+            rc.base().log().phi.0.map(f64::to_bits),
+            x0.log().phi.0.map(f64::to_bits)
+        );
+        let lc = LeftChart::blend(true, LeftChart::at(&x0), LeftChart::at(&x1));
+        assert_eq!(
+            lc.base().log().phi.0.map(f64::to_bits),
+            x0.log().phi.0.map(f64::to_bits)
+        );
+        let lf = Lifted::blend(
+            true,
+            <Lifted<Decoupled<f64>> as Chart>::at(&WithChart::new(x0)),
+            <Lifted<Decoupled<f64>> as Chart>::at(&WithChart::new(x1)),
+        );
+        assert_eq!(
+            lf.base().0.log().phi.0.map(f64::to_bits),
+            x0.log().phi.0.map(f64::to_bits)
+        );
+        let pc = <Product<SE3<f64>, S2<f64>> as Manifold>::Chart::blend(
+            true,
+            <Product<SE3<f64>, S2<f64>> as Manifold>::Chart::at(&Product(x0, s0.base())),
+            <Product<SE3<f64>, S2<f64>> as Manifold>::Chart::at(&Product(x1, s1.base())),
+        );
+        assert_eq!(
+            pc.base().0.log().phi.0.map(f64::to_bits),
+            x0.log().phi.0.map(f64::to_bits)
+        );
     }
 }

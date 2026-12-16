@@ -12,7 +12,7 @@
 use std::fmt::Write;
 use std::path::Path;
 
-use helicoid::{Jac, LieGroup, Tangent, SO3};
+use helicoid::{Jac, Manifold, Tangent, SO3};
 use helicoid_linalg::{Mat3, Precision, Real, StridedMut};
 
 use super::corpus::{self, Record};
@@ -30,13 +30,10 @@ fn planted<S: Real + Into<f64>>(record: &Record) -> Output {
     let Some(phi) = scalars::<S>(record, "phi").filter(|p| p.len() == 3) else {
         return Output::new();
     };
-    let tau = <SO3<S> as LieGroup<S>>::Tangent::read_dense(&phi);
+    let tau = <SO3<S> as Manifold>::Tangent::read_dense(&phi);
     let g = helicoid::so3::gamma1(&tau) - Mat3::<S>::identity().scale(S::lit(0.5));
     let mut buf = [S::zero(); 9];
-    Jac::<S, <SO3<S> as LieGroup<S>>::Tangent>::write_dense(
-        &g,
-        &mut StridedMut::col_major(&mut buf, 3, 3),
-    );
+    <Mat3<S> as Jac>::write_dense(&g, &mut StridedMut::col_major(&mut buf, 3, 3));
     Output::from([("G".to_string(), buf.map(Into::into).to_vec())])
 }
 

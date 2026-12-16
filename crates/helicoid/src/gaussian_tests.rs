@@ -68,12 +68,15 @@ impl<const D: usize> Case<D> {
         }
     }
 
-    fn mean<S: Sample, G: LieGroup<S>>(&self) -> G {
+    fn mean<G: LieGroup>(&self) -> G
+    where
+        G::Scalar: Sample,
+    {
         let tau: [f64; D] = array::from_fn(|i| {
             let s = if i < 3 { 1.0 } else { self.lever };
             self.pose[i] * s
         });
-        G::exp(&laws::tangent::<S, G, D>(&tau))
+        G::exp(&laws::tangent::<G, D>(&tau))
     }
 
     /// `D₀ C D₀` in `f64`, then rounded to `S`.
@@ -90,8 +93,11 @@ impl<const D: usize> Case<D> {
         }))
     }
 
-    fn gaussian<S: Sample, G: LieGroup<S>>(&self) -> Gaussian<S, G, Right, D> {
-        Gaussian::new(self.mean::<S, G>(), self.cov::<S>())
+    fn gaussian<G: LieGroup>(&self) -> Gaussian<G, Right, D>
+    where
+        G::Scalar: Sample,
+    {
+        Gaussian::new(self.mean::<G>(), self.cov::<G::Scalar>())
     }
 }
 
@@ -100,8 +106,8 @@ fn f64_of<S: Real, const D: usize>(m: &Matrix<S, D, D>) -> [[f64; D]; D] {
 }
 
 /// The dense `Ad_x` of `x`, row-major, in `f64`.
-fn ad<S: Real, G: LieGroup<S>, const D: usize>(x: &G) -> [[f64; D]; D] {
-    reference::dense::<S, G::Tangent, G::Jac, D>(&x.adjoint()).map(|r| r.map(S::value_f64))
+fn ad<G: LieGroup, const D: usize>(x: &G) -> [[f64; D]; D] {
+    reference::dense::<G::Jac, D>(&x.adjoint()).map(|r| r.map(G::Scalar::value_f64))
 }
 
 fn abs_mul<const D: usize>(a: &[[f64; D]; D], b: &[[f64; D]; D]) -> [[f64; D]; D] {
@@ -147,12 +153,15 @@ fn ratio<const D: usize>(got: &[[f64; D]; D], want: &[[f64; D]; D], bound: &[[f6
 const ROUND_TRIP_AD: usize = 42;
 
 /// The round trip `to_right(to_left(Σ))` against `Σ`, as a fraction of its bound.
-fn round_trip<S: Sample, G: LieGroup<S>, const D: usize>(c: &Case<D>) -> f64 {
-    let g = c.gaussian::<S, G>();
+fn round_trip<G: LieGroup, const D: usize>(c: &Case<D>) -> f64
+where
+    G::Scalar: Sample,
+{
+    let g = c.gaussian::<G>();
     let back = g.to_left().to_right();
-    let m = abs_mul(&ad::<S, G, D>(&g.mean.inverse()), &ad::<S, G, D>(&g.mean));
+    let m = abs_mul(&ad::<G, D>(&g.mean.inverse()), &ad::<G, D>(&g.mean));
     let s = f64_of(g.cov());
-    let k = gamma::<S>(4 * D + ROUND_TRIP_AD);
+    let k = gamma::<G::Scalar>(4 * D + ROUND_TRIP_AD);
     let bound = abs_sandwich(&m, &s).map(|r| r.map(|x| k * x));
     ratio(&f64_of(back.cov()), &s, &bound)
 }
@@ -162,7 +171,7 @@ fn round_trip<S: Sample, G: LieGroup<S>, const D: usize>(c: &Case<D>) -> f64 {
 /// so their difference is within twice that; one bound for every block, and the per-block loss
 /// of GG.13(c) is what it reduces to at a large translation.
 fn twins<S: Sample, const N: usize, const D: usize>(c: &Case<D>) -> f64 {
-    let g = c.gaussian::<S, SEn3<S, N>>();
+    let g = c.gaussian::<SEn3<S, N>>();
     let twin = |x: &SEn3<S, N>, cov: &Matrix<S, D, D>| {
         let mut out = [[S::zero(); D]; D];
         reference::sen3jac_sandwich(
@@ -171,7 +180,7 @@ fn twins<S: Sample, const N: usize, const D: usize>(c: &Case<D>) -> f64 {
             &mut StridedMut::with_strides(out.as_flattened_mut(), D, D, D, 1),
         );
         let want = out.map(|r| r.map(S::value_f64));
-        let bound = abs_sandwich(&ad::<S, SEn3<S, N>, D>(x), &f64_of(cov))
+        let bound = abs_sandwich(&ad::<SEn3<S, N>, D>(x), &f64_of(cov))
             .map(|r| r.map(|v| 2.0 * gamma::<S>(2 * D) * v));
         (want, bound)
     };
@@ -208,41 +217,50 @@ fn c_d(d: usize) -> f64 {
 /// The point at the residual `ξ`, `‖ξ‖ = 1/2` along the case's `v` turned by one index. Not
 /// smaller: `⊖` carries an absolute `O(u)` from the composition it takes the `Log` of, so a short
 /// `ξ` measures that and not `mahalanobis_sq`.
-fn point<S: Sample, G: LieGroup<S>, const D: usize>(c: &Case<D>, mean: &G) -> G {
+fn point<G: LieGroup, const D: usize>(c: &Case<D>, mean: &G) -> G
+where
+    G::Scalar: Sample,
+{
     let n = 2.0 * laws::norm(&c.v).max(f64::MIN_POSITIVE);
     let xi: [f64; D] = array::from_fn(|i| c.v[(i + 1) % D] / n);
-    mean.rplus(&laws::tangent::<S, G, D>(&xi))
+    mean.rplus(&laws::tangent::<G, D>(&xi))
 }
 
 /// `mahalanobis_sq` against [`shadow_d2`] of the same `δ` and the same stored `Σ`, as a fraction
 /// of GG.12's bound (doubled at `f64`, where the shadow's own rounding is the subject's).
-fn shadow<S: Sample, G: LieGroup<S>, Sd: Side, const D: usize>(
-    g: &Gaussian<S, G, Sd, D>,
-    x: &G,
-    lambda: f64,
-) -> f64 {
+fn shadow<G: LieGroup, Sd: Side, const D: usize>(g: &Gaussian<G, Sd, D>, x: &G, lambda: f64) -> f64
+where
+    G::Scalar: Sample,
+{
     let (d2, ok) = g.mahalanobis_sq(x);
     assert!(ok.all(), "mask clear on a positive definite Σ");
-    let mut delta = [S::zero(); D];
+    let mut delta = [G::Scalar::zero(); D];
     crate::Tangent::write_dense(&Sd::minus(x, &g.mean), &mut delta);
-    let want = shadow_d2(&f64_of(g.cov()), &delta.map(S::value_f64));
-    let twice = if laws::unit::<S>() < 1e-10 { 2.0 } else { 1.0 };
-    let bound = twice * c_d(D) * laws::unit::<S>() / lambda;
+    let want = shadow_d2(&f64_of(g.cov()), &delta.map(G::Scalar::value_f64));
+    let twice = if laws::unit::<G::Scalar>() < 1e-10 {
+        2.0
+    } else {
+        1.0
+    };
+    let bound = twice * c_d(D) * laws::unit::<G::Scalar>() / lambda;
     (d2.value_f64() - want).abs() / want / bound
 }
 
 /// `d²` of a point on the right and on the left (GG.10(a)), in `u`, relative. Well conditioned on
 /// both sides: lever `1` and `σ_φ = σ_ρ`, so `λ_min(H_L)` is not GG.13(b)'s `σ_ρ²/(2σ_φ²‖t‖²)`.
-fn sides<S: Sample, G: LieGroup<S>, const D: usize>(c: &Case<D>) -> f64 {
+fn sides<G: LieGroup, const D: usize>(c: &Case<D>) -> f64
+where
+    G::Scalar: Sample,
+{
     let c = Case {
         lever: 1.0,
         sphi: c.srho,
         ..*c
     };
-    let g = c.gaussian::<S, G>();
-    let x = point::<S, G, D>(&c, &g.mean);
+    let g = c.gaussian::<G>();
+    let x = point::<G, D>(&c, &g.mean);
     let (r, l) = (g.mahalanobis_sq(&x).0, g.to_left().mahalanobis_sq(&x).0);
-    (r.value_f64() - l.value_f64()).abs() / r.value_f64() / laws::unit::<S>()
+    (r.value_f64() - l.value_f64()).abs() / r.value_f64() / laws::unit::<G::Scalar>()
 }
 
 fn symmetric<S: Real, const D: usize>(m: &Matrix<S, D, D>) -> bool {
@@ -265,28 +283,28 @@ macro_rules! gaussian_for {
             proptest! {
                 #[test]
                 fn round_trip_within_sandwich_bound(c in case::<$D>()) {
-                    laws::within(round_trip::<f64, $G<f64>, $D>(&c), 1.0)?;
-                    laws::within(round_trip::<f32, $G<f32>, $D>(&c), 1.0)?;
+                    laws::within(round_trip::<$G<f64>, $D>(&c), 1.0)?;
+                    laws::within(round_trip::<$G<f32>, $D>(&c), 1.0)?;
                 }
                 #[test]
                 fn mahalanobis_matches_dense_shadow(c in case::<$D>()) {
                     let lambda = 1.0 - c.rho;
-                    let g = c.gaussian::<f64, $G<f64>>();
-                    let x = point::<f64, $G<f64>, $D>(&c, &g.mean);
+                    let g = c.gaussian::<$G<f64>>();
+                    let x = point::<$G<f64>, $D>(&c, &g.mean);
                     laws::within(shadow(&g, &x, lambda), 1.0)?;
-                    let g = c.gaussian::<f32, $G<f32>>();
-                    let x = point::<f32, $G<f32>, $D>(&c, &g.mean);
+                    let g = c.gaussian::<$G<f32>>();
+                    let x = point::<$G<f32>, $D>(&c, &g.mean);
                     laws::within(shadow(&g, &x, lambda), 1.0)?;
                 }
                 #[test]
                 fn mahalanobis_is_side_invariant(c in case::<$D>()) {
-                    laws::within(sides::<f64, $G<f64>, $D>(&c), SIDES)?;
+                    laws::within(sides::<$G<f64>, $D>(&c), SIDES)?;
                 }
                 #[test]
                 fn every_method_stores_a_symmetric_cov(c in case::<$D>()) {
                     let mut raw = c.cov::<f64>();
                     raw.set(0, $D - 1, 7.0); // an upper triangle that disagrees is not read
-                    let g = Gaussian::<f64, $G<f64>, Right, $D>::new(c.mean::<f64, $G<f64>>(), raw);
+                    let g = Gaussian::<$G<f64>, Right, $D>::new(c.mean::<$G<f64>>(), raw);
                     prop_assert!(symmetric(g.cov()));
                     prop_assert!(g.cov().get(0, $D - 1).to_bits() == c.cov::<f64>().get($D - 1, 0).to_bits());
                     prop_assert!(symmetric(g.to_left().cov()));
@@ -298,22 +316,22 @@ macro_rules! gaussian_for {
                 /// mask is `chol`'s, on both sides and at both precisions (`0066`).
                 #[test]
                 fn the_whitener_is_mahalanobis_sq_to_the_bit(c in case::<$D>()) {
-                    let g = c.gaussian::<f64, $G<f64>>();
-                    let x = point::<f64, $G<f64>, $D>(&c, &g.mean);
+                    let g = c.gaussian::<$G<f64>>();
+                    let x = point::<$G<f64>, $D>(&c, &g.mean);
                     let (w, ok) = g.whitener();
                     let (d2, mask) = g.mahalanobis_sq(&x);
                     prop_assert!(w.mahalanobis_sq(&x).to_bits() == d2.to_bits() && ok == mask);
                     let l = g.to_left();
                     let (w, _) = l.whitener();
                     prop_assert!(w.mahalanobis_sq(&x).to_bits() == l.mahalanobis_sq(&x).0.to_bits());
-                    let g = c.gaussian::<f32, $G<f32>>();
-                    let x = point::<f32, $G<f32>, $D>(&c, &g.mean);
+                    let g = c.gaussian::<$G<f32>>();
+                    let x = point::<$G<f32>, $D>(&c, &g.mean);
                     prop_assert!(g.whitener().0.mahalanobis_sq(&x).to_bits() == g.mahalanobis_sq(&x).0.to_bits());
                 }
                 #[test]
                 fn propagate_by_the_identity_keeps_cov(c in case::<$D>()) {
-                    let g = c.gaussian::<f64, $G<f64>>();
-                    let p = g.propagate(&<$G<f64> as LieGroup<f64>>::Jac::identity(), g.mean);
+                    let g = c.gaussian::<$G<f64>>();
+                    let p = g.propagate(&<$G<f64> as LieGroup>::Jac::identity(), g.mean);
                     for i in 0..$D {
                         for k in 0..$D {
                             // `(a − b)` is `+0` exactly when `a == b`, signed zeros included.
@@ -327,7 +345,7 @@ macro_rules! gaussian_for {
             fn an_indefinite_cov_clears_the_mask() {
                 let mut cov = Matrix::<f64, $D, $D>::identity();
                 cov.set($D - 1, $D - 1, -1.0);
-                let g = Gaussian::<f64, $G<f64>, Left, $D>::new(<$G<f64>>::identity(), cov);
+                let g = Gaussian::<$G<f64>, Left, $D>::new(<$G<f64>>::identity(), cov);
                 assert!(!g.mahalanobis_sq(&<$G<f64>>::identity()).1);
             }
         }
@@ -357,21 +375,21 @@ proptest! {
 #[ignore = "measurement: prints the figures the bounds are recorded from"]
 #[allow(clippy::print_stdout)]
 fn measure_gaussian() {
-    fn group<G64: LieGroup<f64>, G32: LieGroup<f32>, const D: usize>(
+    fn group<G64: LieGroup<Scalar = f64>, G32: LieGroup<Scalar = f32>, const D: usize>(
         name: &str,
     ) -> std::string::String {
         let mut rng = laws::Rng(0x6761_7573_7300_0001);
         let mut w = [0.0_f64; 5];
         for _ in 0..100_000 {
             let c = Case::<D>::from_rng(&mut rng);
-            w[0] = laws::worst(w[0], round_trip::<f64, G64, D>(&c));
-            w[1] = laws::worst(w[1], round_trip::<f32, G32, D>(&c));
+            w[0] = laws::worst(w[0], round_trip::<G64, D>(&c));
+            w[1] = laws::worst(w[1], round_trip::<G32, D>(&c));
             let lambda = 1.0 - c.rho;
-            let g = c.gaussian::<f64, G64>();
-            w[2] = laws::worst(w[2], shadow(&g, &point::<f64, G64, D>(&c, &g.mean), lambda));
-            let g = c.gaussian::<f32, G32>();
-            w[3] = laws::worst(w[3], shadow(&g, &point::<f32, G32, D>(&c, &g.mean), lambda));
-            w[4] = laws::worst(w[4], sides::<f64, G64, D>(&c));
+            let g = c.gaussian::<G64>();
+            w[2] = laws::worst(w[2], shadow(&g, &point::<G64, D>(&c, &g.mean), lambda));
+            let g = c.gaussian::<G32>();
+            w[3] = laws::worst(w[3], shadow(&g, &point::<G32, D>(&c, &g.mean), lambda));
+            w[4] = laws::worst(w[4], sides::<G64, D>(&c));
         }
         format!(
             "{name}: round trip f64 {:.4} f32 {:.4}; shadow f64 {:.4} f32 {:.4}; sides {:.3} u",
@@ -462,24 +480,33 @@ impl<const D: usize, const D2: usize> Joint<D, D2> {
     }
 
     /// The lever scales the translation components: not `φ` (`i < 3`), and not Sim(3)'s `σ`.
-    fn pose<S: Sample, G: LieGroup<S>>(&self, t: &[f64; D]) -> G {
+    fn pose<G: LieGroup>(&self, t: &[f64; D]) -> G
+    where
+        G::Scalar: Sample,
+    {
         let tau: [f64; D] = array::from_fn(|i| {
             let scaled = i >= 3 && !(D == 7 && i == 6);
             t[i] * if scaled { self.lever } else { 1.0 }
         });
-        G::exp(&laws::tangent::<S, G, D>(&tau))
+        G::exp(&laws::tangent::<G, D>(&tau))
     }
 
-    fn delta<S: Sample, G: LieGroup<S>>(&self) -> G {
-        G::exp(&laws::tangent::<S, G, D>(&self.b.map(|x| x / 10.0)))
+    fn delta<G: LieGroup>(&self) -> G
+    where
+        G::Scalar: Sample,
+    {
+        G::exp(&laws::tangent::<G, D>(&self.b.map(|x| x / 10.0)))
     }
 
-    fn means<S: Sample, G: LieGroup<S>>(&self) -> (G, G) {
-        let a = self.pose::<S, G>(&self.a);
+    fn means<G: LieGroup>(&self) -> (G, G)
+    where
+        G::Scalar: Sample,
+    {
+        let a = self.pose::<G>(&self.a);
         let b = if self.rigid {
-            a * self.delta::<S, G>()
+            a * self.delta::<G>()
         } else {
-            self.pose::<S, G>(&self.b)
+            self.pose::<G>(&self.b)
         };
         (a, b)
     }
@@ -526,22 +553,24 @@ impl<const D: usize, const D2: usize> Joint<D, D2> {
         })
     }
 
-    fn joint<S: Sample, G: LieGroup<S>, Sd: Side>(
-        &self,
-        t: &[[f64; D]; D],
-    ) -> Gaussian<S, Product<G, G>, Sd, D2> {
-        let (a, b) = self.means::<S, G>();
+    fn joint<G: LieGroup, Sd: Side>(&self, t: &[[f64; D]; D]) -> Gaussian<Product<G, G>, Sd, D2>
+    where
+        G::Scalar: Sample,
+    {
+        let (a, b) = self.means::<G>();
         let c = self.cov64(t);
         let cov = Matrix::from_cols(array::from_fn(|j| {
-            Vector(array::from_fn(|i| S::constant(c[i][j])))
+            Vector(array::from_fn(|i| G::Scalar::constant(c[i][j])))
         }));
         Gaussian::new(Product::from_parts(a, b), cov)
     }
 }
 
 /// `Ad_{Δ⁻¹}` of the case's `Δ`, dense in `f64`.
-fn ad_dinv<G: LieGroup<f64>, const D: usize, const D2: usize>(c: &Joint<D, D2>) -> [[f64; D]; D] {
-    ad::<f64, G, D>(&c.delta::<f64, G>().inverse())
+fn ad_dinv<G: LieGroup<Scalar = f64>, const D: usize, const D2: usize>(
+    c: &Joint<D, D2>,
+) -> [[f64; D]; D] {
+    ad::<G, D>(&c.delta::<G>().inverse())
 }
 
 fn f64_rect<S: Real, const R: usize, const C: usize>(m: &Matrix<S, R, C>) -> [[f64; C]; R] {
@@ -549,13 +578,13 @@ fn f64_rect<S: Real, const R: usize, const C: usize>(m: &Matrix<S, R, C>) -> [[f
 }
 
 /// The dense `[J_a J_b]` in `f64`, row-major.
-fn jdense<S: Real, G: LieGroup<S>, const D: usize, const D2: usize>(
+fn jdense<G: LieGroup, const D: usize, const D2: usize>(
     ja: &G::Jac,
     jb: &G::Jac,
 ) -> [[f64; D2]; D] {
     let (a, b) = (
-        reference::dense::<S, G::Tangent, G::Jac, D>(ja),
-        reference::dense::<S, G::Tangent, G::Jac, D>(jb),
+        reference::dense::<G::Jac, D>(ja),
+        reference::dense::<G::Jac, D>(jb),
     );
     array::from_fn(|r| {
         array::from_fn(|c| {
@@ -597,7 +626,7 @@ fn scaled<const D: usize>(a: &[[f64; D]; D], k: f64) -> [[f64; D]; D] {
 }
 
 /// `[J_a J_b]` of `between` (`first`) or `compose`, from the same rows the twins read.
-fn rows<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: usize>(
+fn rows<G: LieGroup, Sd: Side, const D: usize, const D2: usize>(
     a: &G,
     b: &G,
     compose: bool,
@@ -608,13 +637,13 @@ fn rows<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: usize>(
         let (jb, ja) = b.inv_mul_jacobians::<Sd>(a);
         (ja, jb)
     };
-    jdense::<S, G, D, D2>(&ja, &jb)
+    jdense::<G, D, D2>(&ja, &jb)
 }
 
 /// The kernel against its dense twin, in units of `u |J||Σ||J|ᵀ` componentwise: the `k` of
 /// `γ_k`, measured.
-fn twin_k<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: usize>(
-    joint: &Gaussian<S, Product<G, G>, Sd, D2>,
+fn twin_k<G: LieGroup, Sd: Side, const D: usize, const D2: usize>(
+    joint: &Gaussian<Product<G, G>, Sd, D2>,
     compose: bool,
 ) -> f64 {
     let got = if compose {
@@ -622,22 +651,22 @@ fn twin_k<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: usize>(
     } else {
         joint.between::<D>()
     };
-    let mut out = [[S::zero(); D]; D];
+    let mut out = [[G::Scalar::zero(); D]; D];
     let mut view = StridedMut::with_strides(out.as_flattened_mut(), D, D, D, 1);
     if compose {
-        reference::gaussian_compose::<S, G, Sd, D, D2>(joint, &mut view);
+        reference::gaussian_compose::<G, Sd, D, D2>(joint, &mut view);
     } else {
-        reference::gaussian_between::<S, G, Sd, D, D2>(joint, &mut view);
+        reference::gaussian_between::<G, Sd, D, D2>(joint, &mut view);
     }
     let (a, b) = joint.mean.parts();
-    let j = rows::<S, G, Sd, D, D2>(a, b, compose);
+    let j = rows::<G, Sd, D, D2>(a, b, compose);
     let bound = scaled(
         &rect_sandwich(&j, &f64_rect(joint.cov()), true),
-        laws::unit::<S>(),
+        laws::unit::<G::Scalar>(),
     );
     ratio(
         &f64_of(got.cov()),
-        &out.map(|r| r.map(S::value_f64)),
+        &out.map(|r| r.map(G::Scalar::value_f64)),
         &bound,
     )
 }
@@ -645,48 +674,47 @@ fn twin_k<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: usize>(
 /// The right `between` taken to the left equals the joint taken to the left and then `between`,
 /// in units of `u (M_R|Σ|M_Rᵀ + M_L|Σ|M_Lᵀ)`: `M_R = |Ad_F||J_R|` and
 /// `M_L = |Ad_{a⁻¹}| |[−I, I]| |diag(Ad_a, Ad_b)|`, the two paths' products of absolute values.
-fn diagram_k<S: Sample, G: LieGroup<S>, const D: usize, const D2: usize>(
+fn diagram_k<G: LieGroup, const D: usize, const D2: usize>(
     c: &Joint<D, D2>,
     t: &[[f64; D]; D],
-) -> f64 {
-    let r = c.joint::<S, G, Right>(t);
+) -> f64
+where
+    G::Scalar: Sample,
+{
+    let r = c.joint::<G, Right>(t);
     let (a, b) = r.mean.parts();
     let p = r.between::<D>().to_left();
     let q = r.to_left().between::<D>();
-    let jr = rows::<S, G, Right, D, D2>(a, b, false);
-    let adf = ad::<S, G, D>(&b.inv_mul(a)).map(|r| r.map(f64::abs));
+    let jr = rows::<G, Right, D, D2>(a, b, false);
+    let adf = ad::<G, D>(&b.inv_mul(a)).map(|r| r.map(f64::abs));
     let mr: [[f64; D2]; D] =
         array::from_fn(|i| array::from_fn(|j| (0..D).map(|k| adf[i][k] * jr[k][j].abs()).sum()));
-    let (aai, aa, ab) = (
-        ad::<S, G, D>(&a.inverse()),
-        ad::<S, G, D>(a),
-        ad::<S, G, D>(b),
-    );
+    let (aai, aa, ab) = (ad::<G, D>(&a.inverse()), ad::<G, D>(a), ad::<G, D>(b));
     let (la, lb) = (abs_mul(&aai, &aa), abs_mul(&aai, &ab));
     let ml: [[f64; D2]; D] =
         array::from_fn(|i| array::from_fn(|j| if j < D { la[i][j] } else { lb[i][j - D] }));
     let s = f64_rect(r.cov());
     let bound = scaled(
         &add(&rect_sandwich(&mr, &s, true), &rect_sandwich(&ml, &s, true)),
-        laws::unit::<S>(),
+        laws::unit::<G::Scalar>(),
     );
     ratio(&f64_of(p.cov()), &f64_of(q.cov()), &bound)
 }
 
 /// `joint` with its first factor inverted: mean `(a⁻¹, b)`, `Σ'_aa = aa`, `Σ'_ab = −T Σ_ab`.
-fn first_inverted<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: usize>(
-    joint: &Gaussian<S, Product<G, G>, Sd, D2>,
-    aa: &Matrix<S, D, D>,
+fn first_inverted<G: LieGroup, Sd: Side, const D: usize, const D2: usize>(
+    joint: &Gaussian<Product<G, G>, Sd, D2>,
+    aa: &Matrix<G::Scalar, D, D>,
     t: &G::Jac,
-) -> Gaussian<S, Product<G, G>, Sd, D2> {
+) -> Gaussian<Product<G, G>, Sd, D2> {
     let (a, b) = joint.mean.parts();
     let s = joint.cov();
     let nt = t.neg();
-    let y: [[S; D]; D] = array::from_fn(|c| {
-        let col: [S; D] = array::from_fn(|r| s.get(r, D + c));
-        let mut out = [S::zero(); D];
+    let y: [[G::Scalar; D]; D] = array::from_fn(|c| {
+        let col: [G::Scalar; D] = array::from_fn(|r| s.get(r, D + c));
+        let mut out = [G::Scalar::zero(); D];
         crate::Tangent::write_dense(
-            &nt.apply(&<G::Tangent as crate::Tangent<S>>::read_dense(&col)),
+            &nt.apply(&<G::Tangent as crate::Tangent>::read_dense(&col)),
             &mut out,
         );
         out
@@ -705,20 +733,23 @@ fn first_inverted<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: u
 /// `between` against `compose` of the joint with its first factor's law inverted (GG.15(a)) and
 /// taken back to its side, its cross block mapped by `−T`: `T = Ad_a` on the right, `Ad_{a⁻¹}` on
 /// the left. In units of `u (|J_β||Σ||J_β|ᵀ + M|Σ|Mᵀ)`, `M = |J_κ| diag(|T|, I)`.
-fn via_inverse_k<S: Sample, G: LieGroup<S>, const D: usize, const D2: usize>(
+fn via_inverse_k<G: LieGroup, const D: usize, const D2: usize>(
     c: &Joint<D, D2>,
     t: &[[f64; D]; D],
-) -> f64 {
-    fn score<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: usize>(
-        joint: &Gaussian<S, Product<G, G>, Sd, D2>,
-        inverted: &Gaussian<S, Product<G, G>, Sd, D2>,
+) -> f64
+where
+    G::Scalar: Sample,
+{
+    fn score<G: LieGroup, Sd: Side, const D: usize, const D2: usize>(
+        joint: &Gaussian<Product<G, G>, Sd, D2>,
+        inverted: &Gaussian<Product<G, G>, Sd, D2>,
         t: &G::Jac,
     ) -> f64 {
         let (a, b) = joint.mean.parts();
         let (ai, _) = inverted.mean.parts();
-        let jb = rows::<S, G, Sd, D, D2>(a, b, false);
-        let jk = rows::<S, G, Sd, D, D2>(ai, b, true);
-        let td = reference::dense::<S, G::Tangent, G::Jac, D>(t).map(|r| r.map(S::value_f64));
+        let jb = rows::<G, Sd, D, D2>(a, b, false);
+        let jk = rows::<G, Sd, D, D2>(ai, b, true);
+        let td = reference::dense::<G::Jac, D>(t).map(|r| r.map(G::Scalar::value_f64));
         let m: [[f64; D2]; D] = array::from_fn(|i| {
             array::from_fn(|j| {
                 if j < D {
@@ -731,24 +762,24 @@ fn via_inverse_k<S: Sample, G: LieGroup<S>, const D: usize, const D2: usize>(
         let s = f64_rect(joint.cov());
         let bound = scaled(
             &add(&rect_sandwich(&jb, &s, true), &rect_sandwich(&m, &s, true)),
-            laws::unit::<S>(),
+            laws::unit::<G::Scalar>(),
         );
         let (p, q) = (joint.between::<D>(), inverted.compose::<D>());
         ratio(&f64_of(p.cov()), &f64_of(q.cov()), &bound)
     }
-    let r = c.joint::<S, G, Right>(t);
+    let r = c.joint::<G, Right>(t);
     let a = *r.mean.parts().0;
-    let aa = Gaussian::<S, G, Right, D>::new(a, block::<S, D, D2>(r.cov(), 0, 0));
+    let aa = Gaussian::<G, Right, D>::new(a, block::<G::Scalar, D, D2>(r.cov(), 0, 0));
     let ta = a.adjoint();
-    let right = score::<S, G, Right, D, D2>(
+    let right = score::<G, Right, D, D2>(
         &r,
         &first_inverted(&r, aa.inverse().to_right().cov(), &ta),
         &ta,
     );
-    let l = c.joint::<S, G, Left>(t);
-    let al = Gaussian::<S, G, Left, D>::new(a, block::<S, D, D2>(l.cov(), 0, 0));
+    let l = c.joint::<G, Left>(t);
+    let al = Gaussian::<G, Left, D>::new(a, block::<G::Scalar, D, D2>(l.cov(), 0, 0));
     let tl = a.inverse().adjoint();
-    let left = score::<S, G, Left, D, D2>(
+    let left = score::<G, Left, D, D2>(
         &l,
         &first_inverted(&l, al.inverse().to_left().cov(), &tl),
         &tl,
@@ -769,12 +800,15 @@ fn block<S: Real, const D: usize, const D2: usize>(
 /// With `Σ_ab = 0`, `compose` is GG.9(c): `propagate` of the first factor's law by `Ad_{b⁻¹}` plus
 /// `Σ_bb` on the right, `Σ_aa` plus `propagate` of the second's by `Ad_a` on the left, **as
 /// values**, every entry (`x − y` is `±0` exactly when the two are equal).
-fn independent_is_gg9c<S: Sample, G: LieGroup<S>, const D: usize, const D2: usize>(
+fn independent_is_gg9c<G: LieGroup, const D: usize, const D2: usize>(
     c: &Joint<D, D2>,
     t: &[[f64; D]; D],
-) -> bool {
-    fn one<S: Real, G: LieGroup<S>, Sd: Side, const D: usize, const D2: usize>(
-        joint: &Gaussian<S, Product<G, G>, Sd, D2>,
+) -> bool
+where
+    G::Scalar: Sample,
+{
+    fn one<G: LieGroup, Sd: Side, const D: usize, const D2: usize>(
+        joint: &Gaussian<Product<G, G>, Sd, D2>,
     ) -> bool {
         let s = joint.cov();
         let cov = Matrix::from_cols(array::from_fn(|j| {
@@ -782,48 +816,50 @@ fn independent_is_gg9c<S: Sample, G: LieGroup<S>, const D: usize, const D2: usiz
                 if (i < D) == (j < D) {
                     s.get(i, j)
                 } else {
-                    S::zero()
+                    G::Scalar::zero()
                 }
             }))
         }));
         let (a, b) = (*joint.mean.parts().0, *joint.mean.parts().1);
-        let got = Gaussian::<S, Product<G, G>, Sd, D2>::new(Product::from_parts(a, b), cov)
-            .compose::<D>();
-        let (aa, bb) = (block::<S, D, D2>(&cov, 0, 0), block::<S, D, D2>(&cov, D, D));
+        let got =
+            Gaussian::<Product<G, G>, Sd, D2>::new(Product::from_parts(a, b), cov).compose::<D>();
+        let (aa, bb) = (
+            block::<G::Scalar, D, D2>(&cov, 0, 0),
+            block::<G::Scalar, D, D2>(&cov, D, D),
+        );
         let want = |r: usize, c: usize| match Sd::IS_RIGHT {
             true => {
-                let p =
-                    Gaussian::<S, G, Sd, D>::new(a, aa).propagate(&b.inverse().adjoint(), a * b);
+                let p = Gaussian::<G, Sd, D>::new(a, aa).propagate(&b.inverse().adjoint(), a * b);
                 p.cov().get(r, c) + bb.get(r, c)
             }
             false => {
-                let p = Gaussian::<S, G, Sd, D>::new(b, bb).propagate(&a.adjoint(), a * b);
+                let p = Gaussian::<G, Sd, D>::new(b, bb).propagate(&a.adjoint(), a * b);
                 aa.get(r, c) + p.cov().get(r, c)
             }
         };
         (0..D).all(|r| (0..D).all(|c| (got.cov().get(r, c) - want(r, c)).value_f64() == 0.0))
     }
-    one::<S, G, Right, D, D2>(&c.joint::<S, G, Right>(t))
-        && one::<S, G, Left, D, D2>(&c.joint::<S, G, Left>(t))
+    one::<G, Right, D, D2>(&c.joint::<G, Right>(t)) && one::<G, Left, D, D2>(&c.joint::<G, Left>(t))
 }
 
 /// `inverse` copies the covariance bit for bit and takes `mean.inverse()`, and twice returns the
 /// covariance bit for bit, on both sides.
-fn inverse_is_exact<S: Sample, G: LieGroup<S>, const D: usize, const D2: usize>(
-    c: &Joint<D, D2>,
-) -> bool {
-    let (a, _) = c.means::<S, G>();
-    let s = block::<S, D, D2>(c.joint::<S, G, Right>(&[[0.0; D]; D]).cov(), 0, 0);
-    let bits = |m: &Matrix<S, D, D>| -> [[u64; D]; D] {
+fn inverse_is_exact<G: LieGroup, const D: usize, const D2: usize>(c: &Joint<D, D2>) -> bool
+where
+    G::Scalar: Sample,
+{
+    let (a, _) = c.means::<G>();
+    let s = block::<G::Scalar, D, D2>(c.joint::<G, Right>(&[[0.0; D]; D]).cov(), 0, 0);
+    let bits = |m: &Matrix<G::Scalar, D, D>| -> [[u64; D]; D] {
         array::from_fn(|r| array::from_fn(|c| m.get(r, c).value_f64().to_bits()))
     };
     let tbits = |g: &G| -> [u64; D] {
-        let mut out = [S::zero(); D];
+        let mut out = [G::Scalar::zero(); D];
         crate::Tangent::write_dense(&g.log(), &mut out);
         out.map(|x| x.value_f64().to_bits())
     };
-    let r = Gaussian::<S, G, Right, D>::new(a, s);
-    let l = Gaussian::<S, G, Left, D>::new(a, s);
+    let r = Gaussian::<G, Right, D>::new(a, s);
+    let l = Gaussian::<G, Left, D>::new(a, s);
     let (ri, li) = (r.inverse(), l.inverse());
     bits(ri.cov()) == bits(r.cov())
         && bits(li.cov()) == bits(l.cov())
@@ -836,23 +872,20 @@ fn inverse_is_exact<S: Sample, G: LieGroup<S>, const D: usize, const D2: usize>(
 /// The three misreadings of GG.15(d), each a dense `f64` law, against the right `between`'s twin
 /// in the twin's units (`twin_k`'s): the left pair on the right law, `Ad_F` for `Ad_F⁻¹`, and the
 /// cross block transposed. Each must exceed the bound by far, so the twin is seen to fail.
-fn misreadings_k<G: LieGroup<f64>, const D: usize, const D2: usize>(
+fn misreadings_k<G: LieGroup<Scalar = f64>, const D: usize, const D2: usize>(
     c: &Joint<D, D2>,
     t: &[[f64; D]; D],
 ) -> [f64; 3] {
-    let joint = c.joint::<f64, G, Right>(t);
+    let joint = c.joint::<G, Right>(t);
     let (a, b) = joint.mean.parts();
     let mut out = [[0.0; D]; D];
     let mut view = StridedMut::with_strides(out.as_flattened_mut(), D, D, D, 1);
-    reference::gaussian_between::<f64, G, Right, D, D2>(&joint, &mut view);
+    reference::gaussian_between::<G, Right, D, D2>(&joint, &mut view);
     let s = f64_rect(joint.cov());
-    let jr = rows::<f64, G, Right, D, D2>(a, b, false);
+    let jr = rows::<G, Right, D, D2>(a, b, false);
     let bound = scaled(&rect_sandwich(&jr, &s, true), laws::unit::<f64>());
-    let left = rows::<f64, G, Left, D, D2>(a, b, false);
-    let adf = jdense::<f64, G, D, D2>(
-        &b.inv_mul(a).adjoint().neg(),
-        &<G::Jac as Jac<f64, G::Tangent>>::identity(),
-    );
+    let left = rows::<G, Left, D, D2>(a, b, false);
+    let adf = jdense::<G, D, D2>(&b.inv_mul(a).adjoint().neg(), &<G::Jac as Jac>::identity());
     let transposed: [[f64; D2]; D2] = array::from_fn(|i| {
         array::from_fn(|j| match (i < D, j < D) {
             (true, false) => s[j - D][i + D],
@@ -869,7 +902,9 @@ fn misreadings_k<G: LieGroup<f64>, const D: usize, const D2: usize>(
 }
 
 /// The fewest `u` by which each misreading of [`misreadings_k`] misses, over `n` seeded cases.
-fn misreadings_min<G: LieGroup<f64>, const D: usize, const D2: usize>(n: usize) -> [f64; 3] {
+fn misreadings_min<G: LieGroup<Scalar = f64>, const D: usize, const D2: usize>(
+    n: usize,
+) -> [f64; 3] {
     let mut rng = laws::Rng(0x0124_6D69_7372_6561);
     let mut w = [f64::INFINITY; 3];
     for _ in 0..n {
@@ -896,10 +931,10 @@ macro_rules! joint_for {
             fn twins(c: &Joint<D, D2>, compose: bool) -> f64 {
                 let t = t(c);
                 [
-                    twin_k::<f64, $G<f64>, Right, D, D2>(&c.joint(&t), compose),
-                    twin_k::<f64, $G<f64>, Left, D, D2>(&c.joint(&t), compose),
-                    twin_k::<f32, $G<f32>, Right, D, D2>(&c.joint(&t), compose),
-                    twin_k::<f32, $G<f32>, Left, D, D2>(&c.joint(&t), compose),
+                    twin_k::<$G<f64>, Right, D, D2>(&c.joint(&t), compose),
+                    twin_k::<$G<f64>, Left, D, D2>(&c.joint(&t), compose),
+                    twin_k::<$G<f32>, Right, D, D2>(&c.joint(&t), compose),
+                    twin_k::<$G<f32>, Left, D, D2>(&c.joint(&t), compose),
                 ]
                 .into_iter()
                 .fold(0.0, laws::worst)
@@ -907,15 +942,15 @@ macro_rules! joint_for {
             fn diagram(c: &Joint<D, D2>) -> f64 {
                 let t = t(c);
                 laws::worst(
-                    diagram_k::<f64, $G<f64>, D, D2>(c, &t),
-                    diagram_k::<f32, $G<f32>, D, D2>(c, &t),
+                    diagram_k::<$G<f64>, D, D2>(c, &t),
+                    diagram_k::<$G<f32>, D, D2>(c, &t),
                 )
             }
             fn via_inverse(c: &Joint<D, D2>) -> f64 {
                 let t = t(c);
                 laws::worst(
-                    via_inverse_k::<f64, $G<f64>, D, D2>(c, &t),
-                    via_inverse_k::<f32, $G<f32>, D, D2>(c, &t),
+                    via_inverse_k::<$G<f64>, D, D2>(c, &t),
+                    via_inverse_k::<$G<f32>, D, D2>(c, &t),
                 )
             }
 
@@ -939,13 +974,13 @@ macro_rules! joint_for {
                 #[test]
                 fn independence_recovers_gg9c(c in joint_case::<D, D2>()) {
                     let t = t(&c);
-                    prop_assert!(independent_is_gg9c::<f64, $G<f64>, D, D2>(&c, &t));
-                    prop_assert!(independent_is_gg9c::<f32, $G<f32>, D, D2>(&c, &t));
+                    prop_assert!(independent_is_gg9c::<$G<f64>, D, D2>(&c, &t));
+                    prop_assert!(independent_is_gg9c::<$G<f32>, D, D2>(&c, &t));
                 }
                 #[test]
                 fn gaussian_inverse_is_exact(c in joint_case::<D, D2>()) {
-                    prop_assert!(inverse_is_exact::<f64, $G<f64>, D, D2>(&c));
-                    prop_assert!(inverse_is_exact::<f32, $G<f32>, D, D2>(&c));
+                    prop_assert!(inverse_is_exact::<$G<f64>, D, D2>(&c));
+                    prop_assert!(inverse_is_exact::<$G<f32>, D, D2>(&c));
                 }
             }
 

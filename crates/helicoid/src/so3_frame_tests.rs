@@ -617,7 +617,7 @@ fn frame_laws<S: Sample>(
     jx: i32,
     jz: i32,
 ) -> Result<(), TestCaseError> {
-    let q = SO3::<S>::exp(&tangent::<S, SO3<S>, 3>(t));
+    let q = SO3::<S>::exp(&tangent::<SO3<S>, 3>(t));
     let (x, z) = (vec3::<S>(*x), vec3::<S>(*z));
     within(frame_equivariance(q, x, z), EQUIVARIANCE)?;
     within(frame_axes(x, z), AXES)?;
@@ -649,7 +649,7 @@ fn laws_worst<S: Sample>() -> (f64, f64) {
     let (mut eq, mut ax) = (0.0_f64, 0.0_f64);
     for _ in 0..1_000_000 {
         let (x, z, t) = (rng.shaped::<3>(), rng.shaped::<3>(), rng.shaped::<3>());
-        let q = SO3::<S>::exp(&tangent::<S, SO3<S>, 3>(&t));
+        let q = SO3::<S>::exp(&tangent::<SO3<S>, 3>(&t));
         let (x, z) = (vec3::<S>(x), vec3::<S>(z));
         eq = crate::laws::worst(eq, frame_equivariance(q, x, z));
         ax = crate::laws::worst(ax, frame_axes(x, z));

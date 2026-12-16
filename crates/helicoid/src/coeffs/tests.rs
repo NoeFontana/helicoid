@@ -149,15 +149,9 @@ fn at<S: Real>(x: f64) -> S {
 /// The values of `z` that matter, each one `S` holds: zero, subnormal, tiny, log-uniform over
 /// `1e-12..40`, and every switch with its two neighbours.
 fn samples<S: Real>() -> Vec<S> {
-    let mut state = 7u64;
-    let mut next = || {
-        state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let z = (state ^ (state >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        let z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        ((z ^ (z >> 31)) >> 11) as f64 / (1u64 << 53) as f64
-    };
+    let mut rng = crate::laws::Rng(7);
     let mut zs = vec![0.0, 5e-324, 1e-310, 1e-40, 1e-30, 1.0, 6.0, 39.0];
-    zs.extend((0..600).map(|_| 10f64.powf(-12.0 + 13.6 * next())));
+    zs.extend((0..600).map(|_| 10f64.powf(-12.0 + 13.6 * rng.unit())));
     for (below, ..) in chosen::<S>() {
         let near = match S::PRECISION {
             Precision::F64 => [below.next_down(), below.next_up()],

@@ -2,9 +2,9 @@
 //! `NUMERICS.md` §2.2).
 
 use crate::sen3::SEn3Tangent;
-use crate::traits::{Jac, Tangent};
+use crate::traits::{debug_assert_invertible, Jac, Tangent};
 use core::array;
-use helicoid_linalg::{Blend, Mask, Mat3, Matrix, Real, StridedMut, Vector};
+use helicoid_linalg::{Blend, Mat3, Matrix, Real, StridedMut, Vector};
 
 /// A Jacobian of SE_N(3), `A + εB`: the rotation-first dense matrix
 ///
@@ -56,7 +56,7 @@ impl<S: Real, const N: usize> Blend<S> for SEn3Jac<S, N> {
 
 /// `DOF` of the tangent, the dimension that `write_dense`, `sandwich` and the twins tie to.
 pub(crate) const fn dof<S: Real, const N: usize>() -> usize {
-    <SEn3Tangent<S, N> as Tangent<S>>::DOF
+    SEn3Tangent::<S, N>::DOF
 }
 
 #[inline]
@@ -111,7 +111,9 @@ fn put_view<S: Real>(out: &mut StridedMut<'_, S>, bi: usize, bj: usize, b: &Mat3
     }
 }
 
-impl<S: Real, const N: usize> Jac<S, SEn3Tangent<S, N>> for SEn3Jac<S, N> {
+impl<S: Real, const N: usize> Jac for SEn3Jac<S, N> {
+    type Scalar = S;
+    type Tangent = SEn3Tangent<S, N>;
     #[inline]
     fn identity() -> Self {
         Self {
@@ -139,7 +141,8 @@ impl<S: Real, const N: usize> Jac<S, SEn3Tangent<S, N>> for SEn3Jac<S, N> {
     /// nonsingular to working precision, which is less than exactly invertible. The dense matrix
     /// has determinant `det(A)^(N+1)`. `inverse_adj` leaves what its `det` means to the caller,
     /// and this method reads it only for that assertion: a caller who must decide what a small
-    /// `det A` means, for `J_r` near `θ = 2π` say, reads `self.diag.inverse_adj().1` first. A
+    /// `det A` means, for `J_r` near `θ = 2π` say, reads [`Mat3::inverse_adj`](Matrix::inverse_adj)
+    /// on the rotation block first. A
     /// release build divides regardless: non-finite entries at `det A = 0`, and a finite, wrong
     /// zero where `det A` overflows. `adj` and `det` are not scaled, so the entries of `A` must
     /// lie in the range `inverse_adj` states (about `1e-100` to `1e100` for `f64`, `1e-12` to
@@ -148,21 +151,7 @@ impl<S: Real, const N: usize> Jac<S, SEn3Tangent<S, N>> for SEn3Jac<S, N> {
     #[inline]
     fn inverse(&self) -> Self {
         let (inv, det) = self.diag.inverse_adj();
-        // "No lane has `det = 0`, and none has `|det| = ∞`" -- not "every lane has
-        // `0 < |det| < ∞`", which the two spellings differ from only on NaN. A NaN determinant is
-        // a NaN matrix, whose inverse is NaN: the answer a value function owes, not a panic. That
-        // half is `Mat3`'s `Jac::inverse`'s reading, and `coeffs`'s `nonnegative` assert's.
-        // The infinite half is this method's own -- `Mat3`'s checks `det = 0` alone, so an
-        // overflowed `det` there returns an all-zero inverse unreported, which is the same defect
-        // one level down and is owed a fix in `inverse_adj`'s own caller, not papered over here.
-        // It fires because `adj/det` is then a finite, wrong zero with a finite input to blame.
-        // `|det|` is bound, not taken twice: for a `Dual` scalar `abs` is a select and a negation
-        // per derivative lane.
-        let m = det.abs();
-        debug_assert!(
-            !m.le(S::zero()).or(S::lit(f64::INFINITY).le(m)).any(),
-            "SEn3Jac::inverse: det A is zero or infinite"
-        );
+        debug_assert_invertible(det, "SEn3Jac::inverse: det A is zero or infinite");
         Self {
             diag: inv,
             col: self.col.map(|b| -(inv * b * inv)),

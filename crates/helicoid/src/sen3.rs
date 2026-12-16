@@ -93,7 +93,8 @@ impl<S: Real, const N: usize> Blend<S> for SEn3Tangent<S, N> {
     }
 }
 
-impl<S: Real, const N: usize> Tangent<S> for SEn3Tangent<S, N> {
+impl<S: Real, const N: usize> Tangent for SEn3Tangent<S, N> {
+    type Scalar = S;
     const DOF: usize = 3 + 3 * N;
     #[inline]
     fn zero() -> Self {
@@ -779,14 +780,12 @@ fn screw_long<S: Real, const N: usize>(
     })
 }
 
-impl<S: Real, const N: usize> LieGroup<S> for SEn3<S, N> {
-    type Tangent = SEn3Tangent<S, N>;
+impl<S: Real, const N: usize> LieGroup for SEn3<S, N> {
     type Jac = SEn3Jac<S, N>;
-    const DOF: usize = 3 + 3 * N;
 
     #[inline]
     fn identity() -> Self {
-        const { tie_dof::<S, Self>() };
+        const { tie_dof::<Self>() };
         Self::from_parts(SO3::identity(), [Vector([S::zero(); 3]); N])
     }
 

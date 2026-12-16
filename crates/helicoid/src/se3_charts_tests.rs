@@ -16,7 +16,7 @@ type Dl = helicoid_linalg::Dual<f64, 6>;
 
 /// `SE3::chart_transition::<F, T>` as a function of the base, the closed form the `Dual`
 /// transition is checked against.
-fn tr<S: Real, F: Se3Chart<S>, T: Se3Chart<S>>(x: &SE3<S>) -> TwistBlockJac<S> {
+fn tr<S: Real, F: Se3Chart<Scalar = S>, T: Se3Chart<Scalar = S>>(x: &SE3<S>) -> TwistBlockJac<S> {
     x.chart_transition::<F, T>()
 }
 
@@ -130,7 +130,12 @@ proptest::proptest! {
 #[ignore = "measurement: prints the figures the bounds are recorded from"]
 #[allow(clippy::print_stdout)]
 fn measure_pairs() {
-    fn pair<F: Se3Chart<Dl>, T: Se3Chart<Dl>>(a: &[f64; 6]) -> f64 {
+    fn pair<
+        F: Se3Chart<Scalar = Dl, Point = G<Dl>, Tangent = Twist<Dl>>,
+        T: Se3Chart<Scalar = Dl, Point = G<Dl>, Tangent = Twist<Dl>>,
+    >(
+        a: &[f64; 6],
+    ) -> f64 {
         laws::transition_matches::<f64, G<Dl>, F, T, _, 6>(a, tr::<Dl, F, T>)
     }
     let mut rng = laws::Rng(0x6368_6172_7473_0003);
@@ -162,18 +167,16 @@ fn measure_pairs() {
 /// `φ = 0`), and so is a chart to itself.
 #[test]
 fn chart_transition_screw_decoupled_is_identity() {
-    let id = laws::dense_bits::<Twist<f64>, _, 6>(
-        &<TwistBlockJac<f64> as Jac<f64, Twist<f64>>>::identity(),
-    );
+    let id = laws::dense_bits::<_, 6>(&<TwistBlockJac<f64> as Jac>::identity());
     let mut rng = laws::Rng(0x6368_6172_7473_0004);
     for _ in 0..10_000 {
-        let x = G::<f64>::exp(&laws::tangent::<f64, G<f64>, 6>(&rng.shaped::<6>()));
+        let x = G::<f64>::exp(&laws::tangent::<G<f64>, 6>(&rng.shaped::<6>()));
         for j in [
             x.chart_transition::<Screw<f64>, Decoupled<f64>>(),
             x.chart_transition::<Decoupled<f64>, Screw<f64>>(),
             x.chart_transition::<WorldTranslation<f64>, WorldTranslation<f64>>(),
         ] {
-            assert_eq!(laws::dense_bits::<Twist<f64>, _, 6>(&j), id);
+            assert_eq!(laws::dense_bits::<_, 6>(&j), id);
         }
     }
 }
@@ -185,14 +188,14 @@ fn chart_transition_screw_decoupled_is_identity() {
 fn chart_transition_back_is_the_inverse() {
     let mut rng = laws::Rng(0x6368_6172_7473_0006);
     for _ in 0..10_000 {
-        let x = G::<f64>::exp(&laws::tangent::<f64, G<f64>, 6>(&rng.shaped::<6>()));
+        let x = G::<f64>::exp(&laws::tangent::<G<f64>, 6>(&rng.shaped::<6>()));
         let to = x.chart_transition::<Decoupled<f64>, WorldTranslation<f64>>();
         let back = x.chart_transition::<WorldTranslation<f64>, Decoupled<f64>>();
         assert_eq!(
             back.translation_block().transpose().get(1, 2).to_bits(),
             to.translation_block().get(1, 2).to_bits()
         );
-        let id = laws::dense_bits::<Twist<f64>, _, 6>(&back.mul(&to));
+        let id = laws::dense_bits::<_, 6>(&back.mul(&to));
         for (c, col) in id.iter().enumerate() {
             for (r, b) in col.iter().enumerate() {
                 let want = if r == c { 1.0 } else { 0.0 };
@@ -219,8 +222,8 @@ fn twist_block_jac_is_the_pair_bit_for_bit() {
             Vector(rng.arr::<3>()),
         ])
     };
-    let pair_bits = |p: &P| laws::dense_bits::<T2, P, 6>(p);
-    let new_bits = |j: &TwistBlockJac<f64>| laws::dense_bits::<Twist<f64>, _, 6>(j);
+    let pair_bits = |p: &P| laws::dense_bits::<P, 6>(p);
+    let new_bits = |j: &TwistBlockJac<f64>| laws::dense_bits::<_, 6>(j);
     for _ in 0..10_000 {
         let (a, b, c, d) = (mat(&mut rng), mat(&mut rng), mat(&mut rng), mat(&mut rng));
         let (j, k) = (
@@ -229,15 +232,9 @@ fn twist_block_jac_is_the_pair_bit_for_bit() {
         );
         let (p, q): (P, P) = (ProductJac(a, b), ProductJac(c, d));
         assert_eq!(new_bits(&j), pair_bits(&p));
-        assert_eq!(
-            new_bits(&j.mul(&k)),
-            pair_bits(&Jac::<f64, T2>::mul(&p, &q))
-        );
-        assert_eq!(
-            new_bits(&j.inverse()),
-            pair_bits(&Jac::<f64, T2>::inverse(&p))
-        );
-        assert_eq!(new_bits(&j.neg()), pair_bits(&Jac::<f64, T2>::neg(&p)));
+        assert_eq!(new_bits(&j.mul(&k)), pair_bits(&<P as Jac>::mul(&p, &q)));
+        assert_eq!(new_bits(&j.inverse()), pair_bits(&<P as Jac>::inverse(&p)));
+        assert_eq!(new_bits(&j.neg()), pair_bits(&<P as Jac>::neg(&p)));
         let v = [rng.arr::<3>(), rng.arr::<3>()];
         let tw = Twist {
             phi: Vector(v[0]),
@@ -257,19 +254,13 @@ fn twist_block_jac_is_the_pair_bit_for_bit() {
             t.write_dense(&mut o);
             o.map(f64::to_bits)
         };
-        assert_eq!(
-            dense(&j.apply(&tw)),
-            pdense(&Jac::<f64, T2>::apply(&p, &pt))
-        );
+        assert_eq!(dense(&j.apply(&tw)), pdense(&<P as Jac>::apply(&p, &pt)));
         assert_eq!(
             dense(&j.apply_transpose(&tw)),
-            pdense(&Jac::<f64, T2>::apply_transpose(&p, &pt))
+            pdense(&<P as Jac>::apply_transpose(&p, &pt))
         );
         let cov = Matrix::<f64, 6, 6>::from_cols(core::array::from_fn(|_| Vector(rng.arr::<6>())));
-        let (s1, s2) = (
-            j.sandwich::<6>(&cov),
-            Jac::<f64, T2>::sandwich::<6>(&p, &cov),
-        );
+        let (s1, s2) = (j.sandwich::<6>(&cov), <P as Jac>::sandwich::<6>(&p, &cov));
         for i in 0..36 {
             assert_eq!(
                 s1.get(i % 6, i / 6).to_bits(),

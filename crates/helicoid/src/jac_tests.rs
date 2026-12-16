@@ -7,10 +7,7 @@
 use crate::dualmat_tests::Lanes;
 use crate::heis_tests::HJac;
 use crate::laws;
-use crate::{
-    Jac, ProductJac, RnJac, RnTangent, SEn3Jac, SEn3Tangent, SO3Tangent, Sim3Jac, Sim3Tangent,
-    Tangent, Twist, TwistBlockJac,
-};
+use crate::{Jac, ProductJac, RnJac, SEn3Jac, Sim3Jac, TwistBlockJac};
 use core::array;
 use helicoid_linalg::{Mat2, Mat3, Matrix, Vector};
 use proptest::prelude::*;
@@ -101,26 +98,25 @@ impl<S: Lanes> Stored<S> for HJac<S> {
 }
 
 /// `a` from the first `LEN` samples, `b` from the next `LEN`.
-fn check<S, T, J, const D: usize>(v: &[f64], k: f64) -> bool
+fn check<J, const D: usize>(v: &[f64], k: f64) -> bool
 where
-    S: Lanes,
-    T: Tangent<S>,
-    J: Jac<S, T> + Stored<S>,
+    J: Jac + Stored<J::Scalar>,
+    J::Scalar: Lanes,
 {
     let (a, b) = (J::of(v), J::of(&v[J::LEN..]));
-    laws::jac_add_and_scale_match_dense::<S, T, J, D>(&a, &b, S::sample(k, 0))
+    laws::jac_add_and_scale_match_dense::<J, D>(&a, &b, laws::Sample::sample(k, 0))
 }
 
 macro_rules! impls {
     ($($m:ident: $J:ty, $T:ty, $D:literal;)*) => {$(
         mod $m {
             use super::*;
-            impls!(@case as_f64, f64, $J, $T, $D);
-            impls!(@case as_f32, f32, $J, $T, $D);
-            impls!(@case as_dual, helicoid_linalg::Dual<f64, 3>, $J, $T, $D);
+            impls!(@case as_f64, f64, $J, $D);
+            impls!(@case as_f32, f32, $J, $D);
+            impls!(@case as_dual, helicoid_linalg::Dual<f64, 3>, $J, $D);
         }
     )*};
-    (@case $c:ident, $S:ty, $J:ty, $T:ty, $D:literal) => {
+    (@case $c:ident, $S:ty, $J:ty, $D:literal) => {
         mod $c {
             use super::*;
             type S = $S;
@@ -130,7 +126,7 @@ macro_rules! impls {
                     v in proptest::collection::vec(-1.0_f64..1.0, 2 * <$J as Stored<S>>::LEN),
                     k in laws::factor(),
                 ) {
-                    prop_assert!(check::<S, $T, $J, $D>(&v, k));
+                    prop_assert!(check::<$J, $D>(&v, k));
                 }
             }
         }

@@ -16,7 +16,7 @@
 //! 3.95, 5.48, 4.09, 1.61 for `tangent_dense_order` and 0 for the rest.
 
 use crate::laws::{dense_bits, laws_for, Bounds, Sample};
-use crate::{Jac, LieGroup, Right, RnTangent, Side, Tangent};
+use crate::{Jac, LieGroup, Manifold, Right, RightChart, RnTangent, Side, Tangent};
 use core::any::TypeId;
 use core::array;
 use core::ops::Mul;
@@ -72,7 +72,9 @@ fn jac<S: Real>(t: &Vector<S, 3>, k: S) -> HJac<S> {
     HJac(Matrix::identity() + ad_matrix(t).scale(k))
 }
 
-impl<S: Real> Jac<S, RnTangent<S, 3>> for HJac<S> {
+impl<S: Real> Jac for HJac<S> {
+    type Scalar = S;
+    type Tangent = RnTangent<S, 3>;
     fn identity() -> Self {
         Self(Matrix::identity())
     }
@@ -113,7 +115,7 @@ impl<S: Real> Jac<S, RnTangent<S, 3>> for HJac<S> {
         }
     }
     fn sandwich<const D: usize>(&self, cov: &Matrix<S, D, D>) -> Matrix<S, D, D> {
-        const { assert!(D == <RnTangent<S, 3> as Tangent<S>>::DOF) };
+        const { assert!(D == RnTangent::<S, 3>::DOF) };
         let m = Mat3::from_cols(array::from_fn(|c| {
             Vector(array::from_fn(|r| cov.get(r, c)))
         }));
@@ -127,15 +129,20 @@ fn is_right<Sd: Side>() -> bool {
     TypeId::of::<Sd>() == TypeId::of::<Right>()
 }
 
+impl<S: Real> Manifold for Heis<S> {
+    type Scalar = S;
+    type Tangent = RnTangent<S, 3>;
+    type Chart = RightChart<Self>;
+    const DOF: usize = 3;
+}
+
 // The provided `jl`, `jl_inv`, `rplus`, `lplus`, `rminus` and `lminus` are left alone, so the laws
 // check their bodies; the rows are the closed forms of `NUMERICS.md` §2.3.
-impl<S: Real> LieGroup<S> for Heis<S> {
-    type Tangent = RnTangent<S, 3>;
+impl<S: Real> LieGroup for Heis<S> {
     type Jac = HJac<S>;
-    const DOF: usize = 3;
 
     fn identity() -> Self {
-        const { crate::traits::tie_dof::<S, Self>() };
+        const { crate::traits::tie_dof::<Self>() };
         Self(Vector([S::zero(); 3]))
     }
     fn inverse(&self) -> Self {
@@ -260,8 +267,8 @@ fn blend_selects_each_value_type() {
     for (m, x, j) in [(true, a, ja), (false, b, jb)] {
         assert_eq!(bits(&Heis::blend(m, a, b).0 .0), bits(&x.0 .0));
         assert_eq!(
-            dense_bits::<_, _, 3>(&HJac::blend(m, ja, jb)),
-            dense_bits::<_, _, 3>(&j)
+            dense_bits::<_, 3>(&HJac::blend(m, ja, jb)),
+            dense_bits::<_, 3>(&j)
         );
     }
 }
@@ -291,7 +298,7 @@ fn the_sides_differ() {
     let ad = cols([[0.0, 0.0, -5.0], [0.0, 0.0, 4.0], [0.0; 3]]);
     let jl = cols([[1.0, 0.0, -2.5], [0.0, 1.0, 2.0], [0.0, 0.0, 1.0]]);
     let jr = cols([[1.0, 0.0, 2.5], [0.0, 1.0, -2.0], [0.0, 0.0, 1.0]]);
-    assert_eq!(dense_bits::<_, _, 3>(&Heis::<f64>::ad(&tau)), ad);
-    assert_eq!(dense_bits::<_, _, 3>(&Heis::<f64>::jl(&tau)), jl);
-    assert_eq!(dense_bits::<_, _, 3>(&Heis::<f64>::jr(&tau)), jr);
+    assert_eq!(dense_bits::<_, 3>(&Heis::<f64>::ad(&tau)), ad);
+    assert_eq!(dense_bits::<_, 3>(&Heis::<f64>::jl(&tau)), jl);
+    assert_eq!(dense_bits::<_, 3>(&Heis::<f64>::jr(&tau)), jr);
 }

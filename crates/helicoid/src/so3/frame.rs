@@ -4,7 +4,7 @@
 use helicoid_linalg::{Blend, Mask, Mat3, Real, Vec3, Vector};
 
 use super::SO3;
-use crate::coeffs::{halves, product_error, square_error, sum_error};
+use crate::eft::{halves, product_error, square_error, sum_error};
 use crate::quat::Quat;
 use crate::s2::basis;
 use crate::side::Side;

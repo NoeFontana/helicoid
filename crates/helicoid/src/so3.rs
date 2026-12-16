@@ -29,7 +29,7 @@ use crate::coeffs::{
 };
 use crate::quat::Quat;
 use crate::side::Side;
-use crate::traits::{tie_dof, Jac, LieGroup, Tangent};
+use crate::traits::{debug_assert_invertible, tie_dof, Jac, LieGroup, Tangent};
 use core::array;
 use core::ops::Mul;
 use helicoid_linalg::{hat, Blend, Mask, Mat3, Matrix, Precision, Real, StridedMut, Vec3, Vector};
@@ -491,7 +491,8 @@ impl<S: Real> Blend<S> for SO3Tangent<S> {
     }
 }
 
-impl<S: Real> Tangent<S> for SO3Tangent<S> {
+impl<S: Real> Tangent for SO3Tangent<S> {
+    type Scalar = S;
     const DOF: usize = 3;
     #[inline]
     fn zero() -> Self {
@@ -556,7 +557,9 @@ impl<S: Real> Tangent<S> for SO3Tangent<S> {
     }
 }
 
-impl<S: Real> Jac<S, SO3Tangent<S>> for Mat3<S> {
+impl<S: Real> Jac for Mat3<S> {
+    type Scalar = S;
+    type Tangent = SO3Tangent<S>;
     #[inline]
     fn identity() -> Self {
         Matrix::identity()
@@ -574,19 +577,16 @@ impl<S: Real> Jac<S, SO3Tangent<S>> for Mat3<S> {
     ///
     /// # Domain
     ///
-    /// `det != 0`, checked by `debug_assert!`; `ad_φ = W` is singular for every `φ` and has no
-    /// inverse. A release build divides and returns `±inf` or NaN (D11).
+    /// The computed `det` is nonzero and finite, checked by `debug_assert!`; `ad_φ = W` is
+    /// singular for every `φ` and has no inverse. A release build divides and returns `±inf`, zero,
+    /// or NaN (D11).
     ///
-    /// The check reads "no lane has `det = 0`", not "every lane has `|det| > 0`", for the reason
-    /// `coeffs`'s `nonnegative` does: the two differ only on NaN, and a NaN determinant is a NaN
-    /// matrix, whose inverse is NaN — the answer, not a panic.
+    /// The check reads "no lane has `det = 0` or `|det| = ∞`", so a NaN determinant returns a NaN
+    /// matrix rather than panicking (`0003`, D11).
     #[inline]
     fn inverse(&self) -> Self {
         let (inv, det) = self.inverse_adj();
-        debug_assert!(
-            !det.abs().le(S::zero()).any(),
-            "Jac::inverse: singular 3 x 3"
-        );
+        debug_assert_invertible(det, "Jac::inverse: 3 x 3 det is zero or infinite");
         inv
     }
     #[inline]
@@ -626,7 +626,7 @@ impl<S: Real> Jac<S, SO3Tangent<S>> for Mat3<S> {
     }
     #[inline]
     fn sandwich<const D: usize>(&self, cov: &Matrix<S, D, D>) -> Matrix<S, D, D> {
-        const { assert!(D == <SO3Tangent<S> as Tangent<S>>::DOF) };
+        const { assert!(D == SO3Tangent::<S>::DOF) };
         // `M = J Σ` by columns, then `M Jᵀ` by rows: row `r` of `M Jᵀ` is `J` applied to row `r`
         // of `M`, so no transpose and no `D x D` scratch is formed (`SEn3Jac::sandwich`).
         let m = Matrix::from_cols(array::from_fn(|c| apply_rows::<S, D>(self, &cov.col(c))));
@@ -781,14 +781,12 @@ pub(crate) fn geodesic_long<S: Real, const COS: bool>(
     (rot, s1, cos_t, nv)
 }
 
-impl<S: Real> LieGroup<S> for SO3<S> {
-    type Tangent = SO3Tangent<S>;
+impl<S: Real> LieGroup for SO3<S> {
     type Jac = Mat3<S>;
-    const DOF: usize = 3;
 
     #[inline]
     fn identity() -> Self {
-        const { tie_dof::<S, Self>() };
+        const { tie_dof::<Self>() };
         Self(Quat::from_wxyz_unchecked(
             S::one(),
             S::zero(),

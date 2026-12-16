@@ -30,8 +30,8 @@
 //! `ad_consistency` and `plus_minus` then sat at 8.0 against maxima of 7.69 and 7.43 — 4% and 7%
 //! of headroom on laws `proptest` explores every run. A sample count is part of a bound.
 
-use crate::laws::{laws_for, tangent, Bounds, Sample};
-use crate::{Left, LieGroup, Quat, Right, SO3Tangent, Tangent, SO3};
+use crate::laws::{close, laws_for, tangent, Bounds, Sample};
+use crate::{Left, LieGroup, Manifold, Quat, Right, SO3Tangent, Tangent, SO3};
 use helicoid_linalg::{hat, Dual, Mask, Mat3, Matrix, Real, Vector};
 
 type G<S> = SO3<S>;
@@ -65,27 +65,18 @@ const F32: Bounds = Bounds {
 /// `J_r(φ)` at the sample: invertible for every `|φ| < 2π`, which `laws::sample` is
 /// (`|φ| < √3`), and not symmetric, so `apply_transpose` is a real second case.
 fn so3_jac<S: Sample>(v: &[f64; 3]) -> Mat3<S> {
-    <SO3<S> as LieGroup<S>>::jr(&tangent::<S, SO3<S>, 3>(v))
+    SO3::<S>::jr(&tangent::<SO3<S>, 3>(v))
 }
 
 laws_for!(so3, G, so3_jac, 3, F64, F32);
 
-fn tan(phi: [f64; 3]) -> <SO3<f64> as LieGroup<f64>>::Tangent {
-    <SO3<f64> as LieGroup<f64>>::Tangent::read_dense(&phi)
+fn tan(phi: [f64; 3]) -> <SO3<f64> as Manifold>::Tangent {
+    <SO3<f64> as Manifold>::Tangent::read_dense(&phi)
 }
 
 /// Bit equality: the crate states an exactness claim this way, never with `==` on floats.
 fn same(a: f64, b: f64) -> bool {
     a.to_bits() == b.to_bits()
-}
-
-fn close(a: &[f64], b: &[f64], tol: f64) {
-    let err = a
-        .iter()
-        .zip(b)
-        .map(|(x, y)| (x - y).abs())
-        .fold(0.0, f64::max);
-    assert!(err <= tol, "{a:?} vs {b:?} (tol {tol})");
 }
 
 /// A unit quaternion of angle `theta` about `(1, 2, 2)/3`, from the standard library.

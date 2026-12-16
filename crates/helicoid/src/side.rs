@@ -1,7 +1,6 @@
 //! Which end a perturbation multiplies (`docs/PHASE3.md` §2, `docs/API.md` R1).
 
 use crate::traits::LieGroup;
-use helicoid_linalg::Real;
 
 mod sealed {
     pub trait Sealed {}
@@ -22,23 +21,22 @@ mod sealed {
 ///
 /// ```compile_fail,E0277
 /// use helicoid::{LieGroup, Side};
-/// use helicoid_linalg::Real;
 ///
 /// #[derive(Clone, Copy)]
 /// struct MyRight;
 ///
 /// impl Side for MyRight {
 ///     const IS_RIGHT: bool = true;
-///     fn plus<S: Real, G: LieGroup<S>>(x: &G, tau: &G::Tangent) -> G {
+///     fn plus<G: LieGroup>(x: &G, tau: &G::Tangent) -> G {
 ///         x.rplus(tau)
 ///     }
-///     fn minus<S: Real, G: LieGroup<S>>(y: &G, x: &G) -> G::Tangent {
+///     fn minus<G: LieGroup>(y: &G, x: &G) -> G::Tangent {
 ///         y.rminus(x)
 ///     }
-///     fn plus_jacobians<S: Real, G: LieGroup<S>>(x: &G, tau: &G::Tangent) -> (G::Jac, G::Jac) {
+///     fn plus_jacobians<G: LieGroup>(x: &G, tau: &G::Tangent) -> (G::Jac, G::Jac) {
 ///         x.rplus_jacobians(tau)
 ///     }
-///     fn minus_jacobians<S: Real, G: LieGroup<S>>(y: &G, x: &G) -> (G::Jac, G::Jac) {
+///     fn minus_jacobians<G: LieGroup>(y: &G, x: &G) -> (G::Jac, G::Jac) {
 ///         y.rminus_jacobians(x)
 ///     }
 /// }
@@ -61,13 +59,13 @@ pub trait Side: sealed::Sealed + Copy + 'static {
     /// `I`.
     const IS_RIGHT: bool;
     /// `x ⊕ τ`: [`LieGroup::rplus`] for `Right`, [`LieGroup::lplus`] for `Left`.
-    fn plus<S: Real, G: LieGroup<S>>(x: &G, tau: &G::Tangent) -> G;
+    fn plus<G: LieGroup>(x: &G, tau: &G::Tangent) -> G;
     /// `y ⊖ x`: [`LieGroup::rminus`] for `Right`, [`LieGroup::lminus`] for `Left`.
-    fn minus<S: Real, G: LieGroup<S>>(y: &G, x: &G) -> G::Tangent;
+    fn minus<G: LieGroup>(y: &G, x: &G) -> G::Tangent;
     /// `(∂(x ⊕ τ)/∂x, ∂(x ⊕ τ)/∂τ)`: `rplus_jacobians` or `lplus_jacobians`.
-    fn plus_jacobians<S: Real, G: LieGroup<S>>(x: &G, tau: &G::Tangent) -> (G::Jac, G::Jac);
+    fn plus_jacobians<G: LieGroup>(x: &G, tau: &G::Tangent) -> (G::Jac, G::Jac);
     /// `(∂(y ⊖ x)/∂y, ∂(y ⊖ x)/∂x)`: `rminus_jacobians` or `lminus_jacobians`.
-    fn minus_jacobians<S: Real, G: LieGroup<S>>(y: &G, x: &G) -> (G::Jac, G::Jac);
+    fn minus_jacobians<G: LieGroup>(y: &G, x: &G) -> (G::Jac, G::Jac);
 }
 
 /// Right perturbation, `X · Exp(τ)`: the default side (`0002`).
@@ -83,32 +81,32 @@ impl sealed::Sealed for Left {}
 
 impl Side for Right {
     const IS_RIGHT: bool = true;
-    fn plus<S: Real, G: LieGroup<S>>(x: &G, tau: &G::Tangent) -> G {
+    fn plus<G: LieGroup>(x: &G, tau: &G::Tangent) -> G {
         x.rplus(tau)
     }
-    fn minus<S: Real, G: LieGroup<S>>(y: &G, x: &G) -> G::Tangent {
+    fn minus<G: LieGroup>(y: &G, x: &G) -> G::Tangent {
         y.rminus(x)
     }
-    fn plus_jacobians<S: Real, G: LieGroup<S>>(x: &G, tau: &G::Tangent) -> (G::Jac, G::Jac) {
+    fn plus_jacobians<G: LieGroup>(x: &G, tau: &G::Tangent) -> (G::Jac, G::Jac) {
         x.rplus_jacobians(tau)
     }
-    fn minus_jacobians<S: Real, G: LieGroup<S>>(y: &G, x: &G) -> (G::Jac, G::Jac) {
+    fn minus_jacobians<G: LieGroup>(y: &G, x: &G) -> (G::Jac, G::Jac) {
         y.rminus_jacobians(x)
     }
 }
 
 impl Side for Left {
     const IS_RIGHT: bool = false;
-    fn plus<S: Real, G: LieGroup<S>>(x: &G, tau: &G::Tangent) -> G {
+    fn plus<G: LieGroup>(x: &G, tau: &G::Tangent) -> G {
         x.lplus(tau)
     }
-    fn minus<S: Real, G: LieGroup<S>>(y: &G, x: &G) -> G::Tangent {
+    fn minus<G: LieGroup>(y: &G, x: &G) -> G::Tangent {
         y.lminus(x)
     }
-    fn plus_jacobians<S: Real, G: LieGroup<S>>(x: &G, tau: &G::Tangent) -> (G::Jac, G::Jac) {
+    fn plus_jacobians<G: LieGroup>(x: &G, tau: &G::Tangent) -> (G::Jac, G::Jac) {
         x.lplus_jacobians(tau)
     }
-    fn minus_jacobians<S: Real, G: LieGroup<S>>(y: &G, x: &G) -> (G::Jac, G::Jac) {
+    fn minus_jacobians<G: LieGroup>(y: &G, x: &G) -> (G::Jac, G::Jac) {
         y.lminus_jacobians(x)
     }
 }

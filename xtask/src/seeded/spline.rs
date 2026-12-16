@@ -15,7 +15,7 @@
 //! `ω̈ / (h⁻¹ h⁻¹ h⁻¹)`, the product formed as the weight's is. Every input reaches the group
 //! exactly (`shipped::scalars`).
 
-use helicoid::{Jac, LieGroup, Tangent, SO3};
+use helicoid::{Jac, LieGroup, Manifold, Tangent, SO3};
 use helicoid_linalg::{Mat3, Precision, Real, StridedMut};
 
 use crate::conformance::corpus::Record;
@@ -188,9 +188,9 @@ pub(crate) fn weights<S: Real>(k: usize, u: S, inv_h: S, planted: Option<Planted
 }
 
 /// `(X, ω, ω̇, ω̈)` of the window, §21's recursion.
-fn kinematics<S: Real, G: LieGroup<S>>(
+fn kinematics<G: LieGroup>(
     x: &[G],
-    w: &Weights<S>,
+    w: &Weights<G::Scalar>,
     planted: Option<Planted>,
 ) -> (G, G::Tangent, G::Tangent, G::Tangent) {
     let (mut value, mut om, mut al) = (x[0], G::Tangent::zero(), G::Tangent::zero());
@@ -213,7 +213,7 @@ fn kinematics<S: Real, G: LieGroup<S>>(
         };
         let twice = match planted {
             Some(Planted::JerkWithoutTwo) => al,
-            _ => al.scale(S::lit(2.0)),
+            _ => al.scale(G::Scalar::lit(2.0)),
         };
         let arg = beta.scale(w.dot[j]).sub(&twice);
         je = r
@@ -229,7 +229,7 @@ fn zero3<S: Real>() -> Mat3<S> {
     Mat3::identity().scale(S::zero())
 }
 
-fn hat<S: Real>(t: &<SO3<S> as LieGroup<S>>::Tangent) -> Mat3<S> {
+fn hat<S: Real>(t: &<SO3<S> as Manifold>::Tangent) -> Mat3<S> {
     SO3::<S>::ad(t)
 }
 
@@ -240,7 +240,7 @@ fn so3_jacobians<S: Real>(
     order: usize,
     planted: Option<Planted>,
 ) -> Vec<Mat3<S>> {
-    type T<S> = <SO3<S> as LieGroup<S>>::Tangent;
+    type T<S> = <SO3<S> as Manifold>::Tangent;
     let k = x.len();
     let one = Mat3::<S>::identity();
     // Forward: R_j, ω^(j), ω̇^(j), J_j and the per-increment partials.
@@ -404,10 +404,7 @@ fn evaluate<S: Real + Into<f64>>(
             let mut flat = Vec::with_capacity(9 * x.len());
             for block in so3_jacobians(&x, &w, order, planted) {
                 let mut buf = [S::zero(); 9];
-                Jac::<S, <SO3<S> as LieGroup<S>>::Tangent>::write_dense(
-                    &block,
-                    &mut StridedMut::col_major(&mut buf, 3, 3),
-                );
+                <Mat3<S> as Jac>::write_dense(&block, &mut StridedMut::col_major(&mut buf, 3, 3));
                 flat.extend(buf);
             }
             Some(vec![("jac", scaled(flat, order, inv_h))])

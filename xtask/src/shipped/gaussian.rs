@@ -48,9 +48,9 @@ fn mahalanobis_answer<S: Real<Mask = bool> + Into<f64>, const N: usize, const D:
         return Output::new();
     };
     let (d2, ok) = if side == 0.0 {
-        Gaussian::<S, SEn3<S, N>, Right, D>::new(mean, cov).mahalanobis_sq(&x)
+        Gaussian::<SEn3<S, N>, Right, D>::new(mean, cov).mahalanobis_sq(&x)
     } else {
-        Gaussian::<S, SEn3<S, N>, Left, D>::new(mean, cov).mahalanobis_sq(&x)
+        Gaussian::<SEn3<S, N>, Left, D>::new(mean, cov).mahalanobis_sq(&x)
     };
     Output::from([
         ("d2".to_string(), vec![d2.into()]),

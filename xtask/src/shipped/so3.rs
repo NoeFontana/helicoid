@@ -1,7 +1,7 @@
 //! SO(3) ids (`so3_exp`, `so3_log`, `so3_act`, `so3_from_matrix`, `so3_j{r,l}{,_inv}`, and
 //! `so3_gamma2`).
 
-use helicoid::{Jac, LieGroup, Tangent, SO3};
+use helicoid::{Jac, LieGroup, Manifold, Tangent, SO3};
 use helicoid_linalg::{Mat3, Real, StridedMut};
 
 use super::linalg::matrix;
@@ -57,7 +57,7 @@ impl So3 {
                 };
                 // Through `read_dense`, so the dense order the corpus writes is the one §1 states
                 // and not this file's reading of it (`API.md` R3).
-                let tau = <SO3<S> as LieGroup<S>>::Tangent::read_dense(&phi.0);
+                let tau = <SO3<S> as Manifold>::Tangent::read_dense(&phi.0);
                 let q = SO3::<S>::exp(&tau).quat();
                 quat_out(&q)
             }
@@ -84,7 +84,7 @@ impl So3 {
                 let Some(phi) = vec3_of::<S>(record, "phi") else {
                     return Output::new();
                 };
-                let tau = <SO3<S> as LieGroup<S>>::Tangent::read_dense(&phi.0);
+                let tau = <SO3<S> as Manifold>::Tangent::read_dense(&phi.0);
                 let j = match self {
                     So3::Jr => SO3::<S>::jr(&tau),
                     So3::Jl => SO3::<S>::jl(&tau),
@@ -110,10 +110,7 @@ pub(super) fn from_matrix<S: Real + Into<f64>>(record: &Record) -> Output {
 /// `Jac::write_dense` -- the shipped path a consumer takes, structural zeros included.
 fn jac_out<S: Real + Into<f64>>(j: &Mat3<S>) -> Output {
     let mut buf = [S::zero(); 9];
-    Jac::<S, <SO3<S> as LieGroup<S>>::Tangent>::write_dense(
-        j,
-        &mut StridedMut::col_major(&mut buf, 3, 3),
-    );
+    j.write_dense(&mut StridedMut::col_major(&mut buf, 3, 3));
     Output::from([("J".to_string(), buf.map(Into::into).to_vec())])
 }
 
@@ -135,15 +132,12 @@ impl Gamma {
         let Some(phi) = scalars::<S>(record, "phi").filter(|p| p.len() == 3) else {
             return Output::new();
         };
-        let phi = <SO3<S> as LieGroup<S>>::Tangent::read_dense(&phi);
+        let phi = <SO3<S> as Manifold>::Tangent::read_dense(&phi);
         let g = match self {
             Gamma::Two => helicoid::so3::gamma2(&phi),
         };
         let mut buf = [S::zero(); 9];
-        Jac::<S, <SO3<S> as LieGroup<S>>::Tangent>::write_dense(
-            &g,
-            &mut StridedMut::col_major(&mut buf, 3, 3),
-        );
+        g.write_dense(&mut StridedMut::col_major(&mut buf, 3, 3));
         Output::from([("G".to_string(), buf.map(Into::into).to_vec())])
     }
 }

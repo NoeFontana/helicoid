@@ -4,6 +4,12 @@
 **Owner:** @NoeFontana
 **Implementation:** #118, #119, #120, #123
 
+> **Amended 2026-12-16 by [`0128`](./0128-associated-trait-types-and-manifold-supertrait.md).**
+> `Chart`, `Manifold`, `LieGroup`, and `Se3Chart` move their scalar, point, and tangent parameters
+> to associated types, `LieGroup` becomes a supertrait of `Manifold` (eliminating the `DOF` and
+> `Tangent` ambiguity while retaining one `Manifold` impl per group for `WithChart` coherence), and
+> `Product<A, B>` generalizes its `Manifold` impl to `ProductChart<A::Chart, B::Chart>`.
+
 ## Context
 
 locus-tag's pose solver updates its iterate with `Pose::retract`: `(R Exp(ω), t + R v)`, which

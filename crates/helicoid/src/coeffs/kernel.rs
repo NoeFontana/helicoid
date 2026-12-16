@@ -20,6 +20,7 @@ use super::generated::{
     SWEPT_K_F64, SWEPT_R_F32, SWEPT_R_F64,
 };
 use super::Switch;
+use crate::eft::{halves, product_error, square_error, sum_error};
 
 /// A series at the width of its table; both widths are exact in the binary64 `Real::lit` takes.
 #[derive(Clone, Copy)]
@@ -806,35 +807,6 @@ fn compensated_from<S: Real>() -> S {
         Precision::F64 => S::lit(f64::from_bits((1023 - 450) << 52)),
         Precision::F32 => S::lit(f64::from_bits((1023 - 38) << 52)),
     }
-}
-
-/// `a² − p` exactly, for `p` the rounded `a²` and `a` given as [`halves`] (Dekker, squared).
-pub(crate) fn square_error<S: Real>((ah, al): (S, S), p: S) -> S {
-    ((ah * ah - p) + (ah + ah) * al) + al * al
-}
-
-/// Veltkamp's halves, `a = h + l` exactly with each half at most half `S`'s significand, so the
-/// product of two halves is exact without a fused multiply-add (D16). The splitter
-/// `2^⌈p/2⌉ + 1` is the format's, not a fitted value.
-pub(crate) fn halves<S: Real>(a: S) -> (S, S) {
-    let split = match S::PRECISION {
-        Precision::F64 => S::lit(134_217_729.0),
-        Precision::F32 => S::lit(4_097.0),
-    };
-    let c = split * a;
-    let h = c - (c - a);
-    (h, a - h)
-}
-
-/// `a b − p` exactly, for `p` the rounded `a b` and `a`, `b` given as [`halves`] (Dekker).
-pub(crate) fn product_error<S: Real>((ah, al): (S, S), (bh, bl): (S, S), p: S) -> S {
-    (((ah * bh - p) + ah * bl) + al * bh) + al * bl
-}
-
-/// `a + b − s` exactly, for `s` the rounded `a + b`, in either order (Knuth).
-pub(crate) fn sum_error<S: Real>(a: S, b: S, s: S) -> S {
-    let bb = s - a;
-    (a - (s - bb)) + (b - bb)
 }
 
 /// `t + (t/w)·((1 − w) + st)`, `t = c u` exact for `c = ±2`: [`log_ratio_scale`]'s series arms.
