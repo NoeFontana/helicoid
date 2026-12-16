@@ -896,8 +896,11 @@ where that is unique (SV.4).
 - **Finish.** $\sigma_1 = \sqrt{\alpha_1}$, $u_1 = N(b_1/\sigma_1)$ ($e_1$ where $\alpha_1 = 0$);
   $w' = b_2 - (u_1\cdot b_2)u_1$, $w = w' - (u_1\cdot w')u_1$ (twice: $b_2$ may leave the exit far
   from orthogonal to $b_1$), $\sigma_2 = \lVert w\rVert$, $u_2 = N(w/\sigma_2)$ (where
-  $\lVert w\rVert^2$ is below the smallest normal, $\sigma_2 = 0$ and the normalised residual of the
-  axis of $u_1$'s smallest $\lvert\text{component}\rvert$, the first of equals, against $u_1$);
+  $\lVert w\rVert^2$ is below the smallest normal, or $\lVert w\rVert^2 \le 2(u_1\cdot w)^2$, $w$
+  within 45° of $u_1$ and so the projections' rounding, not a direction: $\sigma_2 = 0$ and the
+  normalised residual of the axis of $u_1$'s smallest $\lvert\text{component}\rvert$, the first of
+  equals, against $u_1$; the second case is a rank-one $B$ whose columns are $u_1$ to the last bit,
+  such as $\pm J$, the matrix of ones up to signs, which kept $w \parallel u_1$ and gave $u_3 = 0$);
   $u_3 = N(u_1\times u_2)$; $\sigma_3 = u_3\cdot b_3$. $V$: $v_1 = N(v_1)$,
   $v_2 = N(v_2 - (v_1\cdot v_2)v_1)$, $v_3 = N(v_1\times v_2)$.
   $N(v) = v\,(3/2 - \lVert v\rVert^2/2)$, §17's Newton step.

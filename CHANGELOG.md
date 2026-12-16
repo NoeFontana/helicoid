@@ -8,6 +8,15 @@ defined by the status tables in `docs/`; they win over this file.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`nearest_rotation` of a rank-one matrix of equal magnitudes is a rotation, not `NaN`.**
+  `svd3`'s second left singular vector on `±J`, the matrix of ones up to the signs of its rows and
+  columns, was the projections' rounding along `u₁`, so `U` had a zero third column and
+  `nearest_rotation`'s polish divided by its determinant. A residual within 45° of `u₁` now counts
+  as null, as one below the smallest normal does (`NUMERICS.md` §18). Every other output keeps its
+  bits: no `svd3` or `nearest_rotation` corpus digest moves.
+
 ## [0.0.14] - 2026-12-04
 
 The spline jerk release. `helicoid-spline` evaluates the third derivative, `ω̈` (on Rⁿ `p⃛`), as a value in the same pass as the velocity and acceleration, with no jerk Jacobian (`0120`). **API break:** `Weights` and `Kinematics` each gain a public field. Every existing output keeps its bits, except one `NaN` that becomes `+0` (below).
