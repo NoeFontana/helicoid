@@ -8,6 +8,10 @@ defined by the status tables in `docs/`; they win over this file.
 
 ## [Unreleased]
 
+## [0.0.15] - 2026-12-16
+
+`so3::chordal_mean` (`0122`), `SO3::from_x_axis_z_hint` and its Jacobians (`0123`), `LieGroup::inv_mul` with `Gaussian::{between, compose, inverse}` (`0124`), second-order `Quat::renormalize` (`0127`), and a `nearest_rotation` rank-one fix. **API break:** `LieGroup` gains `inv_mul` and `inv_mul_jacobians` (both with provided defaults). `Quat::renormalize` (and `SO3`, `SEn3`, `Sim3::renormalize`) changes its output bits to the second-order step; `nearest_rotation` changes only on equal-magnitude rank-one matrices.
+
 ### Added
 
 - **`so3::chordal_mean`**
@@ -107,38 +111,12 @@ Not shipped in the crates.
   defects, the left-handed frame, the single projection and `c = z × x̂`, caught at both
   precisions.
 
-## [0.0.14] - 2026-12-04
-
-The spline jerk release. `helicoid-spline` evaluates the third derivative, `ω̈` (on Rⁿ `p⃛`), as a value in the same pass as the velocity and acceleration, with no jerk Jacobian (`0120`). **API break:** `Weights` and `Kinematics` each gain a public field. Every existing output keeps its bits, except one `NaN` that becomes `+0` (below).
-
-### Added
-
-- **The spline's third derivative**
-  ([`0120`](docs/decisions/0120-the-spline-owes-a-third-derivative.md)): `Weights<S, K, 3>` with
-  `dddot` (`λ⃛`, `+0` below `K = 4`), and `Kinematics::jerk`, `ω̈` (on Rⁿ `p⃛`), from
-  `Segment::kinematics::<3>`. `JacSegment::kinematics_jacobians::<_, 3>` forms the jerk as a value
-  in the same pass, and its Jacobians are the `D = 2` ones to the bit; there is no jerk Jacobian.
-  One recursion step on what `D = 2` already forms: one `R_j`, one `ad(d_j)` bracket. **API
-  break:** `Weights` and `Kinematics` each gain a public field, so a struct literal of either needs
-  it. Every existing output keeps its bits but one `NaN` (*Fixed*).
-
-### Fixed
-
-- **`Weights<S, 2, D>::ddot` is `+0` where `inv_h²` overflows**, as at any `inv_h`
-  ([`0120`](docs/decisions/0120-the-spline-owes-a-third-derivative.md)). At `K = 2` the second
-  derivative's row is zero, and it is no longer multiplied by `inv_h²`: `inf · 0` gave `NaN` there.
-
-### Instrument
-
-Not shipped in the crates.
-- **The corpus ids `{so3,rn,se3}_spline_jerk`**
-  ([`0120`](docs/decisions/0120-the-spline-owes-a-third-derivative.md)): the third derivative,
-  scaled by `h³`, on `0116`'s strata, with two seeded defects (the jerk's factor 2, `λ⃛`'s `h⁻³`).
-
 ## Released versions
 
 Frozen history, newest first, in [`docs/changelog/`](./docs/changelog/); leave it
 out of searches and sweeps.
+
+- [`0.0.14`](./docs/changelog/0.0.14.md) — 2026-12-04 (the spline jerk release)
 
 - [`0.0.13`](./docs/changelog/0.0.13.md) — 2026-11-19 (`eig_sym` to `N = 64`)
 - [`0.0.12`](./docs/changelog/0.0.12.md) — 2026-11-18 (the fused preintegration step `exp_gamma_apply`)
@@ -167,3 +145,4 @@ out of searches and sweeps.
 [0.0.11]: https://github.com/NoeFontana/helicoid/releases/tag/v0.0.11
 [0.0.12]: https://github.com/NoeFontana/helicoid/releases/tag/v0.0.12
 [0.0.13]: https://github.com/NoeFontana/helicoid/releases/tag/v0.0.13
+[0.0.14]: https://github.com/NoeFontana/helicoid/releases/tag/v0.0.14

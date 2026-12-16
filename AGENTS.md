@@ -5,7 +5,7 @@ Machine-facing instructions (`CLAUDE.md` imports this via `@AGENTS.md`). Humans:
 
 ## Status & Docs
 
-Each spec's **§0.0 status table** outranks prose, `README.md`, and this file. `0.0.14` is published (`0.0.x` may break across releases until [`PHASE6.md`](./docs/PHASE6.md) §6). MSRV is **1.85** (D17, never above the lowest consumer MSRV).
+Each spec's **§0.0 status table** outranks prose, `README.md`, and this file. `0.0.15` is published (`0.0.x` may break across releases until [`PHASE6.md`](./docs/PHASE6.md) §6). MSRV is **1.85** (D17, never above the lowest consumer MSRV).
 
 | Doc | Scope |
 |---|---|
