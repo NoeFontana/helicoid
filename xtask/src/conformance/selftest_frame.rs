@@ -4,7 +4,7 @@
 //!
 //! - The clean evaluator must read finite on every stratum, at both precisions; its maxima are
 //!   printed first.
-//! - Each defect must read more than [`FACTOR`] times the clean maximum (at least 1) on the strata
+//! - Each defect must read more than [`FACTOR`](super::selftest::FACTOR) times the clean maximum (at least 1) on the strata
 //!   it is judged on ([`Planted::judged`]): `ŷ = x̂ × ẑ` on every `psi:*` and `scale:*` stratum, the
 //!   single projection on `psi:1e-8` (`psi:1e-6@f32`), `c = z × x̂` on `exact:parallel`. The other
 //!   strata are printed and not judged.

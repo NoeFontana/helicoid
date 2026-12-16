@@ -4,7 +4,7 @@
 //!
 //! - The clean evaluator must read finite on every stratum, at both precisions; its maxima are
 //!   printed first.
-//! - Each defect must read more than [`FACTOR`] times the clean maximum (at least 1) on its
+//! - Each defect must read more than [`FACTOR`](super::selftest::FACTOR) times the clean maximum (at least 1) on its
 //!   stratum, at both precisions: the conditioning without `d` on `det:neg`, the summed quaternions
 //!   on `qsign`. Its other strata are printed and not judged.
 
