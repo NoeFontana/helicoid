@@ -1,6 +1,6 @@
 # 0091: A twin is one draw to the swap test
 
-**Status:** draft
+**Status:** ready
 **Owner:** @NoeFontana
 **Implementation:** this record's PR
 

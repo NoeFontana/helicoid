@@ -52,7 +52,7 @@ struct Group {
 }
 
 /// The header of the records file (`0088`), exactly: one line per scored record, with its draw,
-/// the smallest id of the records that are one draw with it (`0091`, draft).
+/// the smallest id of the records that are one draw with it (`0091`).
 pub(crate) const RECORDS_HEADER: &str = "fn,stratum,precision,id,err_u,draw";
 
 /// `0088`'s header, without the draw: each record read as its own draw.

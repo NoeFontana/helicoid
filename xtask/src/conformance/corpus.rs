@@ -188,14 +188,14 @@ enum Shape {
     Keyed(BTreeMap<String, [usize; 2]>),
 }
 
-/// The inputs that are quaternions, whose negative is the same rotation (`0091`, draft). The
+/// The inputs that are quaternions, whose negative is the same rotation (`0091`). The
 /// generator writes each quaternion of a `Log` id and then its negative (`gen/so3.py`,
 /// `gen/sen3.py`); `quaternion_inputs_are_four_vectors` holds this list to the corpus. A spline's
 /// `q` stacks one quaternion per control (`0116`), and `so3_chordal_mean`'s one per sample
 /// (`0122`), each its own sign.
 pub(crate) const QUATERNION_INPUTS: [&str; 3] = ["q", "q0", "q1"];
 
-/// Each record's draw (`0091`, draft): the smallest id among the records of its stratum whose
+/// Each record's draw (`0091`): the smallest id among the records of its stratum whose
 /// inputs are equal, a [`QUATERNION_INPUTS`] one up to its sign. Read from the inputs alone, never
 /// from an error, so the grouping cannot lean on the answer a test asks of it. Two records that are
 /// one draw are one rotation, or one input written twice, and a program answers both alike.
@@ -413,7 +413,7 @@ mod tests {
         ))
     }
 
-    /// `0091` (draft): `q` and `−q` are one draw, the sign read from the first nonzero component;
+    /// `0091`: `q` and `−q` are one draw, the sign read from the first nonzero component;
     /// another input, or a quaternion differing other than by sign, is another draw; and one input
     /// written twice is one draw.
     #[test]

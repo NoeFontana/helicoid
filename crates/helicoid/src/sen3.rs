@@ -531,7 +531,7 @@ impl<S: Real> Mul<Point3<S>> for SEn3<S, 1> {
 }
 
 /// `J_r(τ)` (`LEFT = false`) or `J_l(τ)` (`LEFT = true`), each column in SE.8 remark (ii)'s five
-/// words (`NUMERICS.md` §5.3, `0097`, draft): `Q(ρ, φ) = S(ρ) + [aρ − (φ·ρ)(b − 2d)φ]^`, with the
+/// words (`NUMERICS.md` §5.3, `0097`): `Q(ρ, φ) = S(ρ) + [aρ − (φ·ρ)(b − 2d)φ]^`, with the
 /// symmetric part `S(ρ) = b(φ^ρ^ + ρ^φ^) − 2e(φ·ρ)φ^φ^` and `a = ½ − zd` SO(3)'s `(1 − cos θ)/θ²`
 /// (CO.4(a)). `J_r`'s column `Q(−ρ, −φ)` has the same `S` and the skew part negated. The diagonal
 /// is `SO3::jr(φ)` from the same coefficients, and its transpose is `SO3::jl(φ)` to the bit.
@@ -809,7 +809,7 @@ impl<S: Real, const N: usize> LieGroup<S> for SEn3<S, N> {
     ///
     /// Where `b` is on its closed arm, `ρ + b (φ × (φ × ρ))` cancels to `(sin θ/θ) ρ` near `π`, so
     /// the column is `(sin θ/θ) ρ + a (φ × ρ) + b (φ·ρ) φ` instead, with the `sin θ/θ` that arm
-    /// formed `b` from: `J_r`'s diagonal of `0089`, applied (`0095`, draft). One branch on `b`'s
+    /// formed `b` from: `J_r`'s diagonal of `0089`, applied (`0095`). One branch on `b`'s
     /// own mask, which `jr_coeffs_sinc` has already taken; the quaternion is formed first, which
     /// measured 4–7 ns faster at `f64` than after it.
     #[inline]
@@ -925,7 +925,7 @@ impl<S: Real, const N: usize> LieGroup<S> for SEn3<S, N> {
     }
 
     /// `J_r⁻¹(τ) = J_r⁻¹(φ) + ε(½ρᵢ^ + c(φ^ρᵢ^ + ρᵢ^φ^) + 2c′(φ·ρᵢ)φ^φ^)` (`NUMERICS.md` §5.4,
-    /// `0093`, draft).
+    /// `0093`).
     ///
     /// The dual-matrix inverse of [`jr`](LieGroup::jr), `J_r⁻¹(φ) − ε J_r⁻¹(φ) Q(−ρᵢ, −φ) J_r⁻¹(φ)`,
     /// reduced to four words (`docs/maths/se3.md` SE.17): no `Q`, no `3 x 3` product, and `c′` the

@@ -1,6 +1,6 @@
 # 0095: `Exp`'s translation takes `J_r`'s far diagonal
 
-**Status:** draft
+**Status:** ready
 **Owner:** @NoeFontana
 **Implementation:** this record's PR
 

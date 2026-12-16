@@ -1,6 +1,6 @@
 # 0092: `R(q)` takes the unit diagonal
 
-**Status:** draft
+**Status:** ready
 **Owner:** @NoeFontana
 **Implementation:** this record's PR
 

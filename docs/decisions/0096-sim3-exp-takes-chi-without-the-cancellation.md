@@ -1,6 +1,6 @@
 # 0096: `Sim3::exp` takes `χ` without the cancellation
 
-**Status:** draft
+**Status:** ready
 **Owner:** @NoeFontana
 **Implementation:** this record's PR
 

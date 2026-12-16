@@ -306,7 +306,7 @@ fn poly_apply<S: Real>(phi: Vec3<S>, x: [S; 3], v: Vec3<S>) -> Vec3<S> {
 /// `Vρ`, `V = v₀I + v₁W + v₂W²` at `z = ‖φ‖²`: by two cross products, or where `b` is on its exact
 /// arm `χρ + v₁ (φ × ρ) + v₂ (φ·ρ) φ` with `χ = v₀ − zv₂` from the kernel's `χΔ`, formed without that
 /// difference, which cancels to `sin θ/θ` at `σ = 0` near `π`. `SEn3::exp`'s far arm
-/// (`0095`, draft; `0096`, draft), one branch on the same mask; `Δ`'s division is in the arm that
+/// (`0095`, `0096`), one branch on the same mask; `Δ`'s division is in the arm that
 /// reads it, which measured 1 ns cheaper on the far bands than in the kernel.
 #[inline]
 fn v_apply<S: Real>(
@@ -503,7 +503,7 @@ impl<S: Real> LieGroup<S> for Sim3<S> {
     }
 
     /// `Exp τ = (Exp φ, Vρ, σ)`, `V = v₀I + v₁W + v₂W²` (SM.4): by two cross products, or where
-    /// `b` is on its exact arm by `χ = v₀ − zv₂` formed without that cancellation (`0096`, draft).
+    /// `b` is on its exact arm by `χ = v₀ − zv₂` formed without that cancellation (`0096`).
     #[inline]
     fn exp(tau: &Sim3Tangent<S>) -> Self {
         let phi = tau.phi;

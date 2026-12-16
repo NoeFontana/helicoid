@@ -183,7 +183,7 @@ impl<S: Real> Quat<S> {
     }
 
     /// The matrix `R(q) = (1 - 2‖u‖²) I + 2 u uᵀ + 2w [u]×` of `NUMERICS.md` §1, `u = (x, y, z)`: its
-    /// diagonal is Eigen's `1 - 2(u_j² + u_k²)` (`0092`, draft).
+    /// diagonal is Eigen's `1 - 2(u_j² + u_k²)` (`0092`).
     ///
     /// For a unit `q` it is the rotation `v ↦ q v q*`, orthogonal with determinant `+1`. For any
     /// other `q` it is `‖q‖² R(q / ‖q‖) − (‖q‖² − 1) I`: with `‖q‖² = 1 + η`, `(1 + η)R − ηI`,
@@ -201,7 +201,7 @@ impl<S: Real> Quat<S> {
         let (w, x, y, z) = (self.w, self.x, self.y, self.z);
         let two = S::lit(2.0);
         let (tw, tx, ty, tz) = (two * w, two * x, two * y, two * z);
-        // The unit-norm diagonal `1 − 2(u_j² + u_k²)` (`0092`, draft).
+        // The unit-norm diagonal `1 − 2(u_j² + u_k²)` (`0092`).
         let one = S::one();
         // Nine distinct products, bound once each: the six off-diagonal ones appear in two entries
         // apiece, so spelling them twice doubles the sign sites to keep in step and, for `Dual`,
