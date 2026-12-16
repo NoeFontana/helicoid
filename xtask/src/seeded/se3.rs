@@ -253,6 +253,7 @@ fn column_major<S: Real>(m: &Mat<S>) -> Vec<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::seeded::so3::tests::close;
     use crate::seeded::{Seeded, D1};
 
     const BAD_LENGTH: &str = "a tangent of the wrong length";
@@ -395,14 +396,6 @@ mod tests {
             a[2] * b[0] - a[0] * b[2],
             a[0] * b[1] - a[1] * b[0],
         ]
-    }
-
-    fn close(a: &[f64], b: &[f64], tol: f64) {
-        let err = a.iter().zip(b).map(|(x, y)| (x - y).abs());
-        assert!(
-            a.len() == b.len() && err.fold(0.0, f64::max) <= tol,
-            "{a:?} vs {b:?}"
-        );
     }
 
     #[test]

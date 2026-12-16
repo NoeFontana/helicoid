@@ -75,7 +75,7 @@ impl<S: Real + Into<f64>> Dense<S> {
 }
 
 /// `Ad_X = R + ε [x_i]_× R` (`NUMERICS.md` §5.2), `R` from `r_of`.
-fn sen3_ad<S: Real + Into<f64> + From<f64>, const N: usize>(
+fn sen3_ad<S: Real + Into<f64>, const N: usize>(
     record: &Record,
     r_of: fn(&Quat<S>) -> Mat3<S>,
 ) -> Output {
@@ -167,13 +167,7 @@ pub(crate) fn registered() -> Registered {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::conformance::{corpus, corpus_dir};
-
-    fn bits(o: &Output) -> Vec<(String, Vec<u64>)> {
-        o.iter()
-            .map(|(k, v)| (k.clone(), v.iter().map(|x| x.to_bits()).collect()))
-            .collect()
-    }
+    use crate::conformance::{bits, corpus, corpus_dir};
 
     /// The control: every variable but `R` is the shipped program's.
     #[test]

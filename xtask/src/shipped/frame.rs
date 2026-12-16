@@ -4,12 +4,49 @@
 use helicoid::{Left, Right, SO3};
 use helicoid_linalg::{Real, Vec3, Vector};
 
-use super::{cols_out, scalars};
+use super::{cols_out, lookup, scalars};
 use crate::conformance::corpus::Record;
 use crate::conformance::subject::Output;
 
 /// The value's id and the Jacobians'.
 pub(crate) const IDS: [&str; 2] = ["so3_from_x_z", "so3_from_x_z_jac"];
+
+#[derive(Clone, Copy)]
+pub(crate) enum FrameId {
+    Value,
+    Jac,
+}
+
+impl FrameId {
+    const ALL: [(&'static str, FrameId); 2] = [(IDS[0], FrameId::Value), (IDS[1], FrameId::Jac)];
+
+    pub(crate) fn of_fn(fn_id: &str) -> Option<Self> {
+        lookup(&Self::ALL, fn_id)
+    }
+
+    /// The shipped answer to `self` at `S`; nothing when the record holds no usable input.
+    pub(super) fn answer<S: Real<Mask = bool> + Into<f64>>(self, record: &Record) -> Output {
+        let Some((x, z)) = frame_inputs::<S>(record) else {
+            return Output::new();
+        };
+        match self {
+            FrameId::Value => {
+                let (r, sin, valid) = SO3::from_x_axis_z_hint(x, z);
+                value_out(&r, sin, valid)
+            }
+            FrameId::Jac => {
+                let (_, jx_r, jz_r, _, _) = SO3::from_x_axis_z_hint_jacobians::<Right>(x, z);
+                let (_, jx_l, jz_l, _, _) = SO3::from_x_axis_z_hint_jacobians::<Left>(x, z);
+                Output::from([
+                    ("Jx_r".to_string(), cols_out(&jx_r)),
+                    ("Jz_r".to_string(), cols_out(&jz_r)),
+                    ("Jx_l".to_string(), cols_out(&jx_l)),
+                    ("Jz_l".to_string(), cols_out(&jz_l)),
+                ])
+            }
+        }
+    }
+}
 
 /// `(x, z)` of a record, exactly at `S`, non-finite entries included.
 pub(crate) fn frame_inputs<S: Real>(record: &Record) -> Option<(Vec3<S>, Vec3<S>)> {
@@ -35,24 +72,5 @@ pub(crate) fn value_out<S: Real<Mask = bool> + Into<f64>>(
         ),
         ("sin".to_string(), vec![sin.into()]),
         ("valid".to_string(), vec![if valid { 1.0 } else { 0.0 }]),
-    ])
-}
-
-/// The shipped answer to `fn_id` at `S`; nothing when the record holds no usable input.
-pub(crate) fn answer<S: Real<Mask = bool> + Into<f64>>(fn_id: &str, record: &Record) -> Output {
-    let Some((x, z)) = frame_inputs::<S>(record) else {
-        return Output::new();
-    };
-    if fn_id == IDS[0] {
-        let (r, sin, valid) = SO3::from_x_axis_z_hint(x, z);
-        return value_out(&r, sin, valid);
-    }
-    let (_, jx_r, jz_r, _, _) = SO3::from_x_axis_z_hint_jacobians::<Right>(x, z);
-    let (_, jx_l, jz_l, _, _) = SO3::from_x_axis_z_hint_jacobians::<Left>(x, z);
-    Output::from([
-        ("Jx_r".to_string(), cols_out(&jx_r)),
-        ("Jz_r".to_string(), cols_out(&jz_r)),
-        ("Jx_l".to_string(), cols_out(&jx_l)),
-        ("Jz_l".to_string(), cols_out(&jz_l)),
     ])
 }

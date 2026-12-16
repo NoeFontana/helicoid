@@ -12,15 +12,10 @@ use std::path::Path;
 
 use helicoid_linalg::Precision;
 
-use super::corpus::{self, Record};
-use super::evaluate;
-use super::selftest::Report;
-use super::subject::{Output, Registered, Subject};
+use super::corpus::Record;
+use super::selftest::{eval_rows, Report, FACTOR};
+use super::subject::{Output, Subject};
 use crate::shipped::Helicoid;
-
-/// How far above the clean maximum a planted one must read. Every defect below is gross, `1e7 u` or
-/// more where the clean program reads at most 37: the bar is that a metric sees it, not how well.
-const FACTOR: f64 = 1024.0;
 
 /// A defect, planted into the shipped answer of one id.
 #[derive(Clone, Copy, Debug)]
@@ -215,18 +210,7 @@ impl Subject for Planted {
 
 /// The stratum's maximum under `subject`.
 fn max_u(dir: &Path, subject: Box<dyn Subject>, fn_id: &str, stratum: &str) -> Result<f64, String> {
-    let entries: Vec<_> = corpus::manifest(dir)?
-        .into_iter()
-        .filter(|e| e.fn_id == fn_id)
-        .collect();
-    let registered = [Registered {
-        version: "self-test".into(),
-        version_f32: "self-test".into(),
-        no_f32: None,
-        subject,
-        planted: true,
-    }];
-    let rows = evaluate(dir, &entries, &registered, Precision::F64)?.remove(0);
+    let rows = eval_rows(dir, fn_id, subject, Precision::F64)?;
     rows.iter()
         .find(|r| r.stratum == stratum)
         .map(|r| r.max_u)

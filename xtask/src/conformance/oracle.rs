@@ -49,24 +49,9 @@ struct Runner {
     /// Those it must answer in binary32 too, each with `@f32` strata (`0077`). Empty: it answers
     /// binary64 only, and a run at `f32` launches nothing.
     answers_f32: &'static [&'static str],
-    /// Where its transcendentals come from: see [`Backend`].
-    backend: Backend,
     /// The library has no binary32 kernel, so it answers the binary64 strata of an id that also
     /// has `@f32` ones; every other runner answers every such id at `f32` too.
     binary64_only: bool,
-}
-
-/// Where a runner's transcendentals come from, which decides what a domination failure can mean.
-///
-/// A runner on the **host's `std`** gets glibc on Linux, whose `atan2` is nearly correctly rounded
-/// where `libm`'s is 1.96 u, so a stratum such a runner wins may cost nothing but D16
-/// (`error-analysis.md` EA.13(d)); the one-variable twin says whether it does (`0037`, draft).
-/// Every runner is on it: the one on the `libm` crate, `tf_tree_math`, is a consumer and not an
-/// oracle ([`0107`](../../../docs/decisions/0107-the-consumer-is-not-an-oracle.md)).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Backend {
-    /// The host's `std`, so its system library.
-    HostStd,
 }
 
 /// How a runner is built and started; either way the protocol's arguments follow.
@@ -95,8 +80,6 @@ const RUNNERS: &[Runner] = &[
     Runner {
         name: "sophus_rs",
         launch: Launch::Crate("runners/sophus_rs"),
-        // sophus-rs is Rust `std`, so the host's library.
-        backend: Backend::HostStd,
         binary64_only: true,
         // `sophus_autodiff` implements its scalar trait for `f64` alone.
         answers_f32: &[],
@@ -118,8 +101,6 @@ const RUNNERS: &[Runner] = &[
     Runner {
         name: "nalgebra",
         launch: Launch::Crate("runners/nalgebra"),
-        // nalgebra is Rust `std`, so the host's library (`0056` decision 4).
-        backend: Backend::HostStd,
         binary64_only: false,
         // Generic over `RealField`, and every id it answers has `@f32` strata.
         answers_f32: &[
@@ -168,8 +149,6 @@ const RUNNERS: &[Runner] = &[
     Runner {
         name: "sophus",
         launch: Launch::Container("docker/oracles/sophus"),
-        // C++ on the image's glibc (`0072`).
-        backend: Backend::HostStd,
         binary64_only: false,
         // `Sophus::Sim3<float>`, `Sophus::SO3<float>` of a matrix (`0085`) and its `fitToSO3`
         // (`0102`), Eigen's `SelfAdjointEigenSolver<Matrix3f>` (`0083`) and
@@ -237,8 +216,6 @@ const RUNNERS: &[Runner] = &[
     Runner {
         name: "gtsam",
         launch: Launch::Container("docker/oracles/gtsam"),
-        // C++ on the image's glibc (`0074`).
-        backend: Backend::HostStd,
         binary64_only: true,
         // GTSAM is `double` throughout.
         answers_f32: &[],
@@ -297,8 +274,6 @@ const RUNNERS: &[Runner] = &[
     Runner {
         name: "manif",
         launch: Launch::Container("docker/oracles/manif"),
-        // C++ on the image's glibc (`0075`).
-        backend: Backend::HostStd,
         binary64_only: false,
         // `se3_inv_act` (`0103`) is the one id it answers with `@f32` strata, in
         // `manif::SE3<float>`.
@@ -347,8 +322,6 @@ const RUNNERS: &[Runner] = &[
     Runner {
         name: "basalt",
         launch: Launch::Container("docker/oracles/basalt"),
-        // C++ on the image's glibc (`0116` decision 4).
-        backend: Backend::HostStd,
         // `CeresSplineHelper`'s weights are `double` whatever its knots' scalar, and `So3Spline`'s
         // Jacobians call `Sophus::SO3d`.
         binary64_only: true,
@@ -380,9 +353,13 @@ pub(super) fn names() -> Vec<&'static str> {
     RUNNERS.iter().map(|r| r.name).collect()
 }
 
-/// Where `name`'s transcendentals come from, or `None` if it is not a registered runner.
-pub(crate) fn backend(name: &str) -> Option<Backend> {
-    RUNNERS.iter().find(|r| r.name == name).map(|r| r.backend)
+/// Whether `name` is a registered oracle runner. Every registered oracle runs on the host's `std`
+/// (glibc on Linux), where `atan2` is nearly correctly rounded while `libm` is 1.96 u, so a
+/// domination failure against one may be D16's cost (`error-analysis.md` EA.13(d)); the
+/// one-variable twin says whether it is (`0037`, draft). The `libm` consumer `tf_tree_math` is not
+/// an oracle ([`0107`](../../../docs/decisions/0107-the-consumer-is-not-an-oracle.md)).
+pub(crate) fn is_known_oracle(name: &str) -> bool {
+    RUNNERS.iter().any(|r| r.name == name)
 }
 
 /// Whether the runner `name`'s library has no binary32 kernel, as against one that has no id with
@@ -1242,20 +1219,24 @@ mod tests {
         Ok(())
     }
 
-    /// Each registered runner's backend, and an unregistered name answering `None`.
+    /// Each registered runner is known, and an unregistered name answers `false`.
     ///
     /// sophus-rs and nalgebra are Rust `std`, and the Sophus, GTSAM, manif and basalt images are
     /// C++ on their glibc. The domination split reads this, so a wrong entry would silently
     /// mislabel a failure (`0036`, draft).
     #[test]
-    fn every_runner_declares_where_its_transcendentals_come_from() {
-        assert_eq!(backend("sophus_rs"), Some(Backend::HostStd));
-        assert_eq!(backend("nalgebra"), Some(Backend::HostStd));
-        assert_eq!(backend("sophus"), Some(Backend::HostStd));
-        assert_eq!(backend("gtsam"), Some(Backend::HostStd));
-        assert_eq!(backend("manif"), Some(Backend::HostStd));
-        assert_eq!(backend("basalt"), Some(Backend::HostStd));
-        assert_eq!(backend("not_a_runner"), None);
+    fn every_registered_runner_is_a_known_oracle() {
+        for name in [
+            "sophus_rs",
+            "nalgebra",
+            "sophus",
+            "gtsam",
+            "manif",
+            "basalt",
+        ] {
+            assert!(is_known_oracle(name), "{name}");
+        }
+        assert!(!is_known_oracle("not_a_runner"));
         assert_eq!(names().len(), RUNNERS.len());
     }
 
@@ -1264,7 +1245,6 @@ mod tests {
     const STUB: Runner = Runner {
         name: "stub",
         launch: Launch::Crate(""),
-        backend: Backend::HostStd,
         binary64_only: false,
         answers: &["so2_exp", "quat_renormalize"],
         answers_f32: &["quat_renormalize"],

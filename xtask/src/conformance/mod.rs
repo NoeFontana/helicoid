@@ -59,7 +59,6 @@ mod committed_linalg;
 mod measure_geodesic;
 #[cfg(test)]
 mod sanity;
-#[cfg(test)]
 pub(crate) mod testkit;
 
 use std::path::{Path, PathBuf};
@@ -148,7 +147,9 @@ pub(crate) fn oracle_names() -> Vec<&'static str> {
     oracle::names()
 }
 
-pub(crate) use oracle::{answers_f32 as oracle_answers_f32, backend as oracle_backend, Backend};
+pub(crate) use oracle::{answers_f32 as oracle_answers_f32, is_known_oracle};
+#[cfg(test)]
+pub(crate) use selftest::bits;
 
 pub(crate) fn root() -> Result<PathBuf, String> {
     let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));

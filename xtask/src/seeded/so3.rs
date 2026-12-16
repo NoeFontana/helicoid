@@ -97,7 +97,7 @@ pub(crate) fn log_acos(q: [f64; 4]) -> [f64; 3] {
 
 #[cfg(test)]
 #[allow(clippy::float_cmp)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use crate::conformance::testkit::splitmix;
     use crate::seeded::generated::K_F64;
@@ -123,13 +123,12 @@ mod tests {
         [c, s / 3.0, 2.0 * s / 3.0, 2.0 * s / 3.0]
     }
 
-    fn close(a: &[f64], b: &[f64], tol: f64) {
-        let err = a
-            .iter()
-            .zip(b)
-            .map(|(x, y)| (x - y).abs())
-            .fold(0.0, f64::max);
-        assert!(err <= tol, "{a:?} vs {b:?}");
+    pub(crate) fn close(a: &[f64], b: &[f64], tol: f64) {
+        let err = a.iter().zip(b).map(|(x, y)| (x - y).abs());
+        assert!(
+            a.len() == b.len() && err.fold(0.0, f64::max) <= tol,
+            "{a:?} vs {b:?}"
+        );
     }
 
     #[test]
