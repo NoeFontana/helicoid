@@ -1,10 +1,10 @@
-//! Python's `float.hex()` and its inverse: the format of the corpus's inputs and of this runner's
+//! Python's `float.hex()` and its inverse: the format of the corpus's inputs and of each runner's
 //! outputs. One spelling per value, so a round trip is byte-exact and no rounding can enter.
 //! `nan`, `inf` and `-inf` carry a non-finite output to the harness, which counts it.
 
 /// `[-]0x1.<13 hex digits>p<±exp>` for a normal number, `[-]0x0.<13 digits>p-1022` for a
 /// subnormal, `[-]0x0.0p+0` for a zero, `inf`, `-inf`, `nan`.
-pub(crate) fn format(x: f64) -> String {
+pub fn format(x: f64) -> String {
     if x.is_nan() {
         return "nan".into();
     }
@@ -23,7 +23,7 @@ pub(crate) fn format(x: f64) -> String {
 }
 
 /// The value [`format()`] spells `s` from; any other spelling is an error.
-pub(crate) fn parse(s: &str) -> Result<f64, String> {
+pub fn parse(s: &str) -> Result<f64, String> {
     match s {
         "nan" => return Ok(f64::NAN),
         "inf" => return Ok(f64::INFINITY),
