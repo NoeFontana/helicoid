@@ -31,6 +31,7 @@
 mod chart;
 mod coeffs;
 mod dualmat;
+mod eft;
 mod gaussian;
 mod product;
 mod quat;
@@ -46,7 +47,7 @@ pub mod so3;
 mod so3_tests;
 mod traits;
 
-pub use chart::{Chart, LeftChart, Lifted, Manifold, RightChart, WithChart};
+pub use chart::{Chart, LeftChart, Lifted, Manifold, ProductChart, RightChart, WithChart};
 #[cfg(feature = "__sweep")]
 #[doc(hidden)]
 pub use coeffs::sweep as __sweep;

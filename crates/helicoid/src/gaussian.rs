@@ -1,15 +1,16 @@
-//! A concentrated Gaussian on a Lie group, its side in the type (`docs/PHASE5.md` §5, `0065`).
+//! A concentrated Gaussian on a Lie group, its side in the type (`docs/PHASE5.md` §5, `0065`,
+//! `0128`).
 //!
-//! `Gaussian<S, G, Right, D>` is the law of `μ Exp(ξ)` and `Gaussian<S, G, Left, D>` that of
+//! `Gaussian<G, Right, D>` is the law of `μ Exp(ξ)` and `Gaussian<G, Left, D>` that of
 //! `Exp(ξ) μ`, `ξ ~ N(0, Σ)` in rotation-first coordinates (`docs/maths/gamma-gaussian.md` GG.7).
 //! The side is a type parameter because a covariance read on the wrong side is the most expensive
 //! of GG.14's seven misreadings (V1, `NEES = 3.2·10³` at a 197 m pose) and nothing in a raw matrix
 //! shows it.
 
-use crate::{Jac, Left, LieGroup, Product, Right, Side, Tangent};
+use crate::{Jac, Left, LieGroup, Manifold, Product, Right, Side, Tangent};
 use core::array;
 use core::marker::PhantomData;
-use helicoid_linalg::{chol, solve_lower, Matrix, Real, Vector};
+use helicoid_linalg::{chol, solve_lower, Blend, Matrix, Real, Vector};
 
 /// The law of `mean ⊕_Sd ξ`, `ξ ~ N(0, cov)` (GG.7): `mean` is a reference point with `E ξ = 0`,
 /// not a Fréchet mean, and the definition is meant for a concentrated law (`3σ_φ ≪ π`).
@@ -24,9 +25,9 @@ use helicoid_linalg::{chol, solve_lower, Matrix, Real, Vector};
 /// const; [`new`](Self::new) asserts it at monomorphization:
 ///
 /// ```compile_fail
-/// use helicoid::{Gaussian, LieGroup, Right, SE3};
+/// use helicoid::{Gaussian, Right, SE3};
 /// use helicoid_linalg::Matrix;
-/// let _ = Gaussian::<f64, SE3<f64>, Right, 5>::new(SE3::identity(), Matrix::identity());
+/// let _ = Gaussian::<SE3<f64>, Right, 5>::new(SE3::identity(), Matrix::identity());
 /// ```
 ///
 /// Positive control:
@@ -34,22 +35,33 @@ use helicoid_linalg::{chol, solve_lower, Matrix, Real, Vector};
 /// ```
 /// use helicoid::{Gaussian, LieGroup, Right, SE3};
 /// use helicoid_linalg::Matrix;
-/// let g = Gaussian::<f64, SE3<f64>, Right, 6>::new(SE3::identity(), Matrix::identity());
+/// let g = Gaussian::<SE3<f64>, Right, 6>::new(SE3::identity(), Matrix::identity());
 /// let (d2, ok) = g.mahalanobis_sq(&SE3::identity());
 /// assert!(ok && d2 == 0.0);
 /// ```
 #[derive(Clone, Copy, Debug)]
-pub struct Gaussian<S: Real, G: LieGroup<S>, Sd: Side, const D: usize> {
+pub struct Gaussian<G: Manifold, Sd, const D: usize> {
     /// The reference point `μ`.
     pub mean: G,
     /// `Σ`, rotation-first, in `Sd`'s convention, exactly symmetric; private so that holds.
-    cov: Matrix<S, D, D>,
+    cov: Matrix<G::Scalar, D, D>,
     _side: PhantomData<Sd>,
 }
 
+impl<G: Manifold, Sd, const D: usize> Blend<G::Scalar> for Gaussian<G, Sd, D> {
+    #[inline]
+    fn blend(m: <G::Scalar as Real>::Mask, t: Self, f: Self) -> Self {
+        Self {
+            mean: G::blend(m, t.mean, f.mean),
+            cov: Matrix::blend(m, t.cov, f.cov),
+            _side: PhantomData,
+        }
+    }
+}
+
 /// `D == G::DOF == G::Tangent::DOF`: the first sizes `cov`, the second the dense residual.
-const fn tie<S: Real, G: LieGroup<S>, const D: usize>() {
-    assert!(D == <G as LieGroup<S>>::DOF && D == <G::Tangent as Tangent<S>>::DOF);
+const fn tie<G: LieGroup, const D: usize>() {
+    assert!(D == G::DOF && D == G::Tangent::DOF);
 }
 
 /// `m` with its upper triangle replaced by its lower one.
@@ -65,7 +77,7 @@ fn lower_mirrored<S: Real, const D: usize>(m: &Matrix<S, D, D>) -> Matrix<S, D, 
     }))
 }
 
-impl<S: Real, G: LieGroup<S>, Sd: Side, const D: usize> Gaussian<S, G, Sd, D> {
+impl<G: LieGroup, Sd: Side, const D: usize> Gaussian<G, Sd, D> {
     /// The law of `mean ⊕_Sd ξ`, `ξ ~ N(0, cov)`: **only `cov`'s lower triangle is read**, as
     /// [`chol`] reads it, and it is copied over the upper one.
     ///
@@ -73,8 +85,8 @@ impl<S: Real, G: LieGroup<S>, Sd: Side, const D: usize> Gaussian<S, G, Sd, D> {
     /// [`mahalanobis_sq`](Self::mahalanobis_sq)'s mask reports, and a value function owes no other
     /// check (`API.md` R4).
     #[inline]
-    pub fn new(mean: G, cov: Matrix<S, D, D>) -> Self {
-        const { tie::<S, G, D>() };
+    pub fn new(mean: G, cov: Matrix<G::Scalar, D, D>) -> Self {
+        const { tie::<G, D>() };
         Self {
             mean,
             cov: lower_mirrored(&cov),
@@ -84,7 +96,7 @@ impl<S: Real, G: LieGroup<S>, Sd: Side, const D: usize> Gaussian<S, G, Sd, D> {
 
     /// `Σ`, rotation-first, in `Sd`'s convention: exactly symmetric.
     #[inline]
-    pub fn cov(&self) -> &Matrix<S, D, D> {
+    pub fn cov(&self) -> &Matrix<G::Scalar, D, D> {
         &self.cov
     }
 
@@ -96,8 +108,8 @@ impl<S: Real, G: LieGroup<S>, Sd: Side, const D: usize> Gaussian<S, G, Sd, D> {
     /// The mask is `chol`'s, and what it says is `mahalanobis_sq`'s: **a clear mask means no `d²`
     /// from `w` means anything** (GG.11(c)).
     #[inline]
-    pub fn whitener(&self) -> (Whitener<S, G, Sd, D>, S::Mask) {
-        const { tie::<S, G, D>() };
+    pub fn whitener(&self) -> (Whitener<G, Sd, D>, <G::Scalar as Real>::Mask) {
+        const { tie::<G, D>() };
         let (l, mask) = chol(&self.cov);
         (
             Whitener {
@@ -141,23 +153,23 @@ impl<S: Real, G: LieGroup<S>, Sd: Side, const D: usize> Gaussian<S, G, Sd, D> {
     /// `θ(mean⁻¹ x) < π` (`Left`: `θ(x mean⁻¹) < π`), where `⊖` has its cut and `d²` jumps
     /// (GG.10(d)). Nothing is asserted.
     #[inline]
-    pub fn mahalanobis_sq(&self, x: &G) -> (S, S::Mask) {
-        const { tie::<S, G, D>() };
+    pub fn mahalanobis_sq(&self, x: &G) -> (G::Scalar, <G::Scalar as Real>::Mask) {
+        const { tie::<G, D>() };
         // Not `whitener()` then its method: building the `Whitener` copies `L`, which measured
         // 1.3x to 1.4x this call's time, and `⊖` before `chol`, as `0065` shipped it: after, it
         // measured 1.05x to 1.16x (`0066`). `Whitener::mahalanobis_sq` is the same two lines.
-        let delta = residual::<S, G, Sd, D>(&self.mean, x);
+        let delta = residual::<G, Sd, D>(&self.mean, x);
         let (l, mask) = chol(&self.cov);
         (solve_lower(&l, delta).norm_sq(), mask)
     }
 }
 
-impl<S: Real, G: LieGroup<S>, const D: usize> Gaussian<S, G, Right, D> {
+impl<G: LieGroup, const D: usize> Gaussian<G, Right, D> {
     /// The same law as a left Gaussian: `Σ_L = Ad_μ Σ_R Ad_μᵀ`, **exactly**, not to first order
     /// (GG.8(a)), so the only error is rounding — which at a large translation is not small on
     /// the translation block (GG.13(c)).
     #[inline]
-    pub fn to_left(&self) -> Gaussian<S, G, Left, D> {
+    pub fn to_left(&self) -> Gaussian<G, Left, D> {
         Gaussian::new(self.mean, self.mean.adjoint().sandwich(&self.cov))
     }
 
@@ -168,7 +180,7 @@ impl<S: Real, G: LieGroup<S>, const D: usize> Gaussian<S, G, Right, D> {
     /// `mean.inverse()`. A caller that wants the law on the right calls
     /// [`to_right`](Gaussian::to_right) after, GG.8's exact change of side.
     #[inline]
-    pub fn inverse(&self) -> Gaussian<S, G, Left, D> {
+    pub fn inverse(&self) -> Gaussian<G, Left, D> {
         Gaussian {
             mean: self.mean.inverse(),
             cov: self.cov,
@@ -177,12 +189,12 @@ impl<S: Real, G: LieGroup<S>, const D: usize> Gaussian<S, G, Right, D> {
     }
 }
 
-impl<S: Real, G: LieGroup<S>, const D: usize> Gaussian<S, G, Left, D> {
+impl<G: LieGroup, const D: usize> Gaussian<G, Left, D> {
     /// The same law as a right Gaussian: `Σ_R = Ad_{μ⁻¹} Σ_L Ad_{μ⁻¹}ᵀ` (GG.8(a)), with the adjoint
     /// of the computed inverse rather than an inverted `Jac`: `Ad` of a group element is formed
     /// from its entries, where `Jac::inverse` would round a second time.
     #[inline]
-    pub fn to_right(&self) -> Gaussian<S, G, Right, D> {
+    pub fn to_right(&self) -> Gaussian<G, Right, D> {
         Gaussian::new(self.mean, self.mean.inverse().adjoint().sandwich(&self.cov))
     }
 
@@ -190,7 +202,7 @@ impl<S: Real, G: LieGroup<S>, const D: usize> Gaussian<S, G, Left, D> {
     /// (GG.15(a), `0124`): `(Exp(ξ) μ)⁻¹ = μ⁻¹ Exp(−ξ)`. The covariance is copied bit for bit;
     /// [`to_left`](Gaussian::to_left) after keeps the left side.
     #[inline]
-    pub fn inverse(&self) -> Gaussian<S, G, Right, D> {
+    pub fn inverse(&self) -> Gaussian<G, Right, D> {
         Gaussian {
             mean: self.mean.inverse(),
             cov: self.cov,
@@ -218,12 +230,12 @@ impl<S: Real, G: LieGroup<S>, const D: usize> Gaussian<S, G, Left, D> {
 ///     cov.set(i, 6 + i, 0.9e-4);
 ///     cov.set(6 + i, i, 0.9e-4);
 /// }
-/// let joint = Gaussian::<f64, Product<SE3<f64>, SE3<f64>>, Right, 12>::new(
+/// let joint = Gaussian::<Product<SE3<f64>, SE3<f64>>, Right, 12>::new(
 ///     Product::from_parts(a, b),
 ///     cov,
 /// );
 /// // `a⁻¹ b` on the right; `D` is named by the binding.
-/// let rel: Gaussian<f64, SE3<f64>, Right, 6> = joint.between();
+/// let rel: Gaussian<SE3<f64>, Right, 6> = joint.between();
 /// let (_, positive_definite) = rel.whitener();
 /// assert!(positive_definite);
 /// let _chain = joint.compose::<6>();
@@ -252,7 +264,7 @@ impl<S: Real, G: LieGroup<S>, const D: usize> Gaussian<S, G, Left, D> {
 /// ```compile_fail,E0080
 /// use helicoid::{Gaussian, LieGroup, Product, Right, SO3};
 /// use helicoid_linalg::Matrix;
-/// let joint = Gaussian::<f64, Product<SO3<f64>, SO3<f64>>, Right, 6>::new(
+/// let joint = Gaussian::<Product<SO3<f64>, SO3<f64>>, Right, 6>::new(
 ///     Product::from_parts(SO3::identity(), SO3::identity()),
 ///     Matrix::identity(),
 /// );
@@ -264,13 +276,13 @@ impl<S: Real, G: LieGroup<S>, const D: usize> Gaussian<S, G, Left, D> {
 /// ```
 /// use helicoid::{Gaussian, LieGroup, Product, Right, SO3};
 /// use helicoid_linalg::Matrix;
-/// let joint = Gaussian::<f64, Product<SO3<f64>, SO3<f64>>, Right, 6>::new(
+/// let joint = Gaussian::<Product<SO3<f64>, SO3<f64>>, Right, 6>::new(
 ///     Product::from_parts(SO3::identity(), SO3::identity()),
 ///     Matrix::identity(),
 /// );
 /// let _ = joint.between::<3>();
 /// ```
-impl<S: Real, G: LieGroup<S>, Sd: Side, const D2: usize> Gaussian<S, Product<G, G>, Sd, D2> {
+impl<G: LieGroup, Sd: Side, const D2: usize> Gaussian<Product<G, G>, Sd, D2> {
     /// The law of `first⁻¹ · second`, first order (GG.15), on the joint's side; the mean is
     /// `second.inv_mul(&first)` ([`LieGroup::inv_mul`]).
     ///
@@ -278,12 +290,12 @@ impl<S: Real, G: LieGroup<S>, Sd: Side, const D2: usize> Gaussian<S, Product<G, 
     /// §2.3). No Jacobian is taken from the caller: the side is the law's, so the left pair cannot
     /// meet a right law. Accuracy as stated on this `impl`.
     #[inline]
-    pub fn between<const D: usize>(&self) -> Gaussian<S, G, Sd, D> {
+    pub fn between<const D: usize>(&self) -> Gaussian<G, Sd, D> {
         const { assert!(D2 == 2 * D, "a joint law has twice its factor's dimension") };
         let (a, b) = self.mean.parts();
         let cov = match Sd::IS_RIGHT {
-            true => k1::<S, G, D, D2, true>(&a.inv_mul(b).adjoint(), &self.cov, 0),
-            false => k2::<S, G, D, D2>(&a.inverse().adjoint(), &self.cov),
+            true => k1::<G, D, D2, true>(&a.inv_mul(b).adjoint(), &self.cov, 0),
+            false => k2::<G, D, D2>(&a.inverse().adjoint(), &self.cov),
         };
         Gaussian::new(b.inv_mul(a), cov)
     }
@@ -294,12 +306,12 @@ impl<S: Real, G: LieGroup<S>, Sd: Side, const D2: usize> Gaussian<S, Product<G, 
     /// Right: `[J_a J_b] = [Ad_{b⁻¹}, I]`; left: `[I, Ad_a]` (`NUMERICS.md` §2.3). Accuracy as
     /// stated on this `impl`.
     #[inline]
-    pub fn compose<const D: usize>(&self) -> Gaussian<S, G, Sd, D> {
+    pub fn compose<const D: usize>(&self) -> Gaussian<G, Sd, D> {
         const { assert!(D2 == 2 * D, "a joint law has twice its factor's dimension") };
         let (a, b) = self.mean.parts();
         let cov = match Sd::IS_RIGHT {
-            true => k1::<S, G, D, D2, false>(&b.inverse().adjoint(), &self.cov, 0),
-            false => k1::<S, G, D, D2, false>(&a.adjoint(), &self.cov, D),
+            true => k1::<G, D, D2, false>(&b.inverse().adjoint(), &self.cov, 0),
+            false => k1::<G, D, D2, false>(&a.adjoint(), &self.cov, D),
         };
         Gaussian::new(*a * *b, cov)
     }
@@ -322,16 +334,16 @@ fn block<S: Real, const D: usize, const D2: usize>(
 /// `apply` on `Σ_pq`'s columns, and the lower triangle as `((S_rc ± X_rc) ± X_cr) + (Σ_qq)_rc`; the
 /// upper one is left for [`Gaussian::new`] to overwrite.
 #[inline]
-fn k1<S: Real, G: LieGroup<S>, const D: usize, const D2: usize, const MINUS: bool>(
+fn k1<G: LieGroup, const D: usize, const D2: usize, const MINUS: bool>(
     a: &G::Jac,
-    cov: &Matrix<S, D2, D2>,
+    cov: &Matrix<G::Scalar, D2, D2>,
     p0: usize,
-) -> Matrix<S, D, D> {
+) -> Matrix<G::Scalar, D, D> {
     let q0 = D - p0;
-    let s = a.sandwich::<D>(&block::<S, D, D2>(cov, p0, p0));
-    let pq = block::<S, D, D2>(cov, p0, q0);
-    let x: Matrix<S, D, D> = Matrix::from_cols(array::from_fn(|c| {
-        let mut col = [S::zero(); D];
+    let s = a.sandwich::<D>(&block::<G::Scalar, D, D2>(cov, p0, p0));
+    let pq = block::<G::Scalar, D, D2>(cov, p0, q0);
+    let x: Matrix<G::Scalar, D, D> = Matrix::from_cols(array::from_fn(|c| {
+        let mut col = [G::Scalar::zero(); D];
         a.apply(&G::Tangent::read_dense(&pq.col(c).0))
             .write_dense(&mut col);
         Vector(col)
@@ -339,7 +351,7 @@ fn k1<S: Real, G: LieGroup<S>, const D: usize, const D2: usize, const MINUS: boo
     Matrix::from_cols(array::from_fn(|c| {
         Vector(array::from_fn(|r| {
             if r < c {
-                return S::zero();
+                return G::Scalar::zero();
             }
             let (xrc, xcr, qq) = (x.get(r, c), x.get(c, r), cov.get(q0 + r, q0 + c));
             let t = if MINUS {
@@ -355,10 +367,10 @@ fn k1<S: Real, G: LieGroup<S>, const D: usize, const D2: usize, const MINUS: boo
 /// K2 of `NUMERICS.md` §2.3 (`0124`): `A T Aᵀ`, `T_rc = (((Σ_aa)_rc − (Σ_ba)_rc) − (Σ_ba)_cr) +
 /// (Σ_bb)_rc` on the lower triangle of the joint, mirrored, then one `sandwich`.
 #[inline]
-fn k2<S: Real, G: LieGroup<S>, const D: usize, const D2: usize>(
+fn k2<G: LieGroup, const D: usize, const D2: usize>(
     a: &G::Jac,
-    cov: &Matrix<S, D2, D2>,
-) -> Matrix<S, D, D> {
+    cov: &Matrix<G::Scalar, D2, D2>,
+) -> Matrix<G::Scalar, D, D> {
     let t = Matrix::from_cols(array::from_fn(|c| {
         Vector(array::from_fn(|r| {
             let (i, j) = if r >= c { (r, c) } else { (c, r) };
@@ -371,13 +383,24 @@ fn k2<S: Real, G: LieGroup<S>, const D: usize, const D2: usize>(
 /// A [`Gaussian`] with `Σ = L Lᵀ` factored, from [`Gaussian::whitener`]: a `χ²` gate's many
 /// points against one law pay for `chol` once (`0066`).
 #[derive(Clone, Copy, Debug)]
-pub struct Whitener<S: Real, G: LieGroup<S>, Sd: Side, const D: usize> {
+pub struct Whitener<G: Manifold, Sd, const D: usize> {
     mean: G,
-    l: Matrix<S, D, D>,
+    l: Matrix<G::Scalar, D, D>,
     _side: PhantomData<Sd>,
 }
 
-impl<S: Real, G: LieGroup<S>, Sd: Side, const D: usize> Whitener<S, G, Sd, D> {
+impl<G: Manifold, Sd, const D: usize> Blend<G::Scalar> for Whitener<G, Sd, D> {
+    #[inline]
+    fn blend(m: <G::Scalar as Real>::Mask, t: Self, f: Self) -> Self {
+        Self {
+            mean: G::blend(m, t.mean, f.mean),
+            l: Matrix::blend(m, t.l, f.l),
+            _side: PhantomData,
+        }
+    }
+}
+
+impl<G: LieGroup, Sd: Side, const D: usize> Whitener<G, Sd, D> {
     /// `d² = ‖L⁻¹ (x ⊖_Sd mean)‖²` (GG.10): [`Gaussian::mahalanobis_sq`]'s value to the bit,
     /// without its mask, which [`Gaussian::whitener`] returned once, and with its accuracy.
     ///
@@ -385,15 +408,15 @@ impl<S: Real, G: LieGroup<S>, Sd: Side, const D: usize> Whitener<S, G, Sd, D> {
     ///
     /// [`Gaussian::mahalanobis_sq`]'s. Nothing is asserted.
     #[inline]
-    pub fn mahalanobis_sq(&self, x: &G) -> S {
-        solve_lower(&self.l, residual::<S, G, Sd, D>(&self.mean, x)).norm_sq()
+    pub fn mahalanobis_sq(&self, x: &G) -> G::Scalar {
+        solve_lower(&self.l, residual::<G, Sd, D>(&self.mean, x)).norm_sq()
     }
 }
 
 /// `x ⊖_Sd mean`, dense and rotation-first.
 #[inline]
-fn residual<S: Real, G: LieGroup<S>, Sd: Side, const D: usize>(mean: &G, x: &G) -> Vector<S, D> {
-    let mut delta = [S::zero(); D];
+fn residual<G: LieGroup, Sd: Side, const D: usize>(mean: &G, x: &G) -> Vector<G::Scalar, D> {
+    let mut delta = [G::Scalar::zero(); D];
     Sd::minus(x, mean).write_dense(&mut delta);
     Vector(delta)
 }

@@ -63,7 +63,7 @@ const THETA: &[(&str, f64)] = &[
 /// pins one compilation of the routine for baseline and candidate alike, so a ratio compares
 /// routines and not two inlining decisions.
 #[inline(never)]
-fn geodesic_of<S: Real, G: LieGroup<S>>(x0: &G, x1: &G, t: S) -> G {
+fn geodesic_of<G: LieGroup>(x0: &G, x1: &G, t: G::Scalar) -> G {
     G::geodesic(x0, x1, t)
 }
 
@@ -180,7 +180,7 @@ const CANDIDATES: usize = 16;
 /// `χ²` gating of [`CANDIDATES`] points against one right Gaussian, the factor taken once.
 #[inline(never)]
 fn gate_of<S: Real, const N: usize, const D: usize>(
-    g: &Gaussian<S, SEn3<S, N>, Right, D>,
+    g: &Gaussian<SEn3<S, N>, Right, D>,
     xs: &[SEn3<S, N>; CANDIDATES],
 ) -> ([S; CANDIDATES], S::Mask) {
     let (w, ok) = g.whitener();
@@ -296,7 +296,7 @@ fn so3<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>, name: &str, theta: f64)
         b.iter(|| black_box(&x).adjoint());
     });
     g.bench_function(format!("so3/jac_mul/{name}"), |b| {
-        b.iter(|| Jac::<S, SO3Tangent<S>>::mul(black_box(&ja), black_box(&jb)));
+        b.iter(|| <Mat3<S> as Jac>::mul(black_box(&ja), black_box(&jb)));
     });
     g.bench_function(format!("so3/rminus_jacobians/{name}"), |b| {
         b.iter(|| black_box(&x).rminus_jacobians(black_box(&base)));
@@ -331,7 +331,7 @@ fn so3<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>, name: &str, theta: f64)
     // between two same-`θ` elements about different axes. `t` is non-dyadic for `laws`'s reason:
     // `0.25` would remove a rounding the shipped path has.
     g.bench_function(format!("so3/geodesic/{name}"), |b| {
-        b.iter(|| geodesic_of::<S, SO3<S>>(black_box(&base), black_box(&x), black_box(t)));
+        b.iter(|| geodesic_of::<SO3<S>>(black_box(&base), black_box(&x), black_box(t)));
     });
 }
 
@@ -353,16 +353,16 @@ fn sen3<S: Fixture, const N: usize>(
         },
     );
     let (x, y) = (
-        <helicoid::SEn3<S, N> as LieGroup<S>>::exp(&ta),
-        <helicoid::SEn3<S, N> as LieGroup<S>>::exp(&tb),
+        <helicoid::SEn3<S, N> as LieGroup>::exp(&ta),
+        <helicoid::SEn3<S, N> as LieGroup>::exp(&tb),
     );
     // As in `so3`: the `⊖` row's tangent is `ta` itself, not `Log(y⁻¹ x)` of two same-`θ`
     // elements about different axes, which lands on another stratum.
-    let base = x * <helicoid::SEn3<S, N> as LieGroup<S>>::exp(&ta.neg());
-    let (ja, jb) = (<helicoid::SEn3<S, N> as LieGroup<S>>::jr(&ta), x.adjoint());
+    let base = x * <helicoid::SEn3<S, N> as LieGroup>::exp(&ta.neg());
+    let (ja, jb) = (<helicoid::SEn3<S, N> as LieGroup>::jr(&ta), x.adjoint());
     let t = S::of(1.0 / 3.0);
     g.bench_function(format!("{tag}/exp/{name}"), |b| {
-        b.iter(|| <helicoid::SEn3<S, N> as LieGroup<S>>::exp(black_box(&ta)));
+        b.iter(|| <helicoid::SEn3<S, N> as LieGroup>::exp(black_box(&ta)));
     });
     g.bench_function(format!("{tag}/log/{name}"), |b| {
         b.iter(|| black_box(&x).log());
@@ -371,16 +371,18 @@ fn sen3<S: Fixture, const N: usize>(
         b.iter(|| *black_box(&x) * *black_box(&y));
     });
     g.bench_function(format!("{tag}/jr/{name}"), |b| {
-        b.iter(|| <helicoid::SEn3<S, N> as LieGroup<S>>::jr(black_box(&ta)));
+        b.iter(|| <helicoid::SEn3<S, N> as LieGroup>::jr(black_box(&ta)));
     });
     g.bench_function(format!("{tag}/jr_inv/{name}"), |b| {
-        b.iter(|| <helicoid::SEn3<S, N> as LieGroup<S>>::jr_inv(black_box(&ta)));
+        b.iter(|| <helicoid::SEn3<S, N> as LieGroup>::jr_inv(black_box(&ta)));
     });
     g.bench_function(format!("{tag}/adjoint/{name}"), |b| {
         b.iter(|| black_box(&x).adjoint());
     });
     g.bench_function(format!("{tag}/jac_mul/{name}"), |b| {
-        b.iter(|| Jac::<S, SEn3Tangent<S, N>>::mul(black_box(&ja), black_box(&jb)));
+        b.iter(|| {
+            <<helicoid::SEn3<S, N> as LieGroup>::Jac as Jac>::mul(black_box(&ja), black_box(&jb))
+        });
     });
     g.bench_function(format!("{tag}/rminus_jacobians/{name}"), |b| {
         b.iter(|| black_box(&x).rminus_jacobians(black_box(&base)));
@@ -389,7 +391,7 @@ fn sen3<S: Fixture, const N: usize>(
     // SE(3)'s row is `0054`'s screw twin; SE₂(3)'s is still the provided body.
     g.bench_function(format!("{tag}/geodesic/{name}"), |b| {
         b.iter(|| {
-            geodesic_of::<S, helicoid::SEn3<S, N>>(black_box(&base), black_box(&x), black_box(t))
+            geodesic_of::<helicoid::SEn3<S, N>>(black_box(&base), black_box(&x), black_box(t))
         });
     });
 }
@@ -441,7 +443,7 @@ fn se3_consecutive<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>) {
     let base = x * SE3::<S>::exp(&ta.neg());
     let t = S::of(1.0 / 3.0);
     g.bench_function("se3/geodesic/consecutive-1e-3", |b| {
-        b.iter(|| geodesic_of::<S, SE3<S>>(black_box(&base), black_box(&x), black_box(t)));
+        b.iter(|| geodesic_of::<SE3<S>>(black_box(&base), black_box(&x), black_box(t)));
     });
 }
 
@@ -498,7 +500,7 @@ fn sim3_jr_inv<S: Real>(t: &Sim3Tangent<S>) -> Sim3Jac<S> {
 
 #[inline(never)]
 fn sim3_jac_mul<S: Real>(a: &Sim3Jac<S>, b: &Sim3Jac<S>) -> Sim3Jac<S> {
-    Jac::<S, Sim3Tangent<S>>::mul(a, b)
+    <Sim3Jac<S> as Jac>::mul(a, b)
 }
 
 /// The dense `7 x 7` product `0005` specified, for the structure's measured cost against it.
@@ -533,7 +535,7 @@ fn sim3<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>, name: &str, theta: f64
     let (ja, jb) = (Sim3::jr(&ta), Sim3::exp(&tb).adjoint());
     let dense = |j: &Sim3Jac<S>| {
         let mut m = [S::zero(); 49];
-        Jac::<S, Sim3Tangent<S>>::write_dense(
+        <Sim3Jac<S> as Jac>::write_dense(
             j,
             &mut helicoid_linalg::StridedMut::col_major(&mut m, 7, 7),
         );
@@ -578,7 +580,7 @@ fn gaussian<S: Fixture, const N: usize, const D: usize>(
         phi: phi::<S>(1.0, false),
         rho: rho::<S, N>(false),
     };
-    let mean = <SEn3<S, N> as LieGroup<S>>::exp(&ta);
+    let mean = <SEn3<S, N> as LieGroup>::exp(&ta);
     // `A Aᵀ + I` with `A`'s entries in `[-0.2, 0.2]`: well-conditioned, no structural zero.
     let a: [[f64; D]; D] = core::array::from_fn(|r| {
         core::array::from_fn(|c| ((r * 7 + c * 3) % 5) as f64 * 0.1 - 0.2)
@@ -589,9 +591,9 @@ fn gaussian<S: Fixture, const N: usize, const D: usize>(
             S::of(dot + if r == c { 1.0 } else { 0.0 })
         }))
     }));
-    let right = Gaussian::<S, SEn3<S, N>, Right, D>::new(mean, cov);
+    let right = Gaussian::<SEn3<S, N>, Right, D>::new(mean, cov);
     let left = right.to_left();
-    let j = <SEn3<S, N> as LieGroup<S>>::jr(&ta);
+    let j = <SEn3<S, N> as LieGroup>::jr(&ta);
     let xs: [SEn3<S, N>; CANDIDATES] = core::array::from_fn(|i| {
         let s = 0.01 * (i as f64 + 1.0);
         mean.rplus(&SEn3Tangent {
@@ -624,8 +626,8 @@ fn gaussian_joint<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>) {
         phi: phi::<S>(1.0, false),
         rho: rho::<S, 1>(false),
     };
-    let a = <SE3<S> as LieGroup<S>>::exp(&ta);
-    let b = a * <SE3<S> as LieGroup<S>>::exp(&ta.scale(S::of(0.1)));
+    let a = <SE3<S> as LieGroup>::exp(&ta);
+    let b = a * <SE3<S> as LieGroup>::exp(&ta.scale(S::of(0.1)));
     // `A Aᵀ + I` with `A`'s entries in `[-0.2, 0.2]`, as `gaussian`'s.
     let m: [[f64; 12]; 12] = core::array::from_fn(|r| {
         core::array::from_fn(|c| ((r * 7 + c * 3) % 5) as f64 * 0.1 - 0.2)
@@ -637,8 +639,8 @@ fn gaussian_joint<S: Fixture>(g: &mut BenchmarkGroup<'_, WallTime>) {
         }))
     }));
     let mean = Product::from_parts(a, b);
-    let right = Gaussian::<S, Product<SE3<S>, SE3<S>>, Right, 12>::new(mean, cov);
-    let left = Gaussian::<S, Product<SE3<S>, SE3<S>>, Left, 12>::new(mean, cov);
+    let right = Gaussian::<Product<SE3<S>, SE3<S>>, Right, 12>::new(mean, cov);
+    let left = Gaussian::<Product<SE3<S>, SE3<S>>, Left, 12>::new(mean, cov);
     g.bench_function("gaussian/between_se3/right", |b| {
         b.iter(|| black_box(&right).between::<6>());
     });

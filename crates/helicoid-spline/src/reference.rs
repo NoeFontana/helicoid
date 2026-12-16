@@ -8,9 +8,9 @@ use crate::order::{Order, ValidOrder};
 use crate::segment::Kinematics;
 use crate::weights::Weights;
 
-fn factors<S: Real, G: LieGroup<S>, const K: usize, const D: usize>(
+fn factors<G: LieGroup, const K: usize, const D: usize>(
     window: &[G; K],
-    w: &Weights<S, K, D>,
+    w: &Weights<G::Scalar, K, D>,
 ) -> ([G::Tangent; K], [G; K]) {
     let mut d = [G::Tangent::zero(); K];
     let mut a = [G::identity(); K];
@@ -23,7 +23,7 @@ fn factors<S: Real, G: LieGroup<S>, const K: usize, const D: usize>(
 }
 
 /// `P = A_{from} ⋯ A_{to}`, empty products the identity.
-fn product<S: Real, G: LieGroup<S>, const K: usize>(a: &[G; K], from: usize, to: usize) -> G {
+fn product<G: LieGroup, const K: usize>(a: &[G; K], from: usize, to: usize) -> G {
     let mut p = G::identity();
     for f in a.iter().take(to + 1).skip(from) {
         p = p * *f;
@@ -32,9 +32,9 @@ fn product<S: Real, G: LieGroup<S>, const K: usize>(a: &[G; K], from: usize, to:
 }
 
 /// `X_0 (A_1 (A_2 ⋯ A_{K-1}))`: the value, associated right to left.
-pub fn spline_value<S: Real, G: LieGroup<S>, const K: usize, const D: usize>(
+pub fn spline_value<G: LieGroup, const K: usize, const D: usize>(
     window: &[G; K],
-    w: &Weights<S, K, D>,
+    w: &Weights<G::Scalar, K, D>,
 ) -> G
 where
     Order<K>: ValidOrder,
@@ -52,10 +52,10 @@ where
 /// `ω̈ = Σ_j Ad_{P_j⁻¹} (λ⃛_j d_j + λ̈_j β_j + λ̇_j ad(d_j)(λ̇_j β_j − 2ω̇^(j)))`, with
 /// `β_j = ad(ω^(j)) d_j`, `ω^(j)` and `ω̇^(j)` the partial sums up to `j` and
 /// `P_j = A_{j+1} ⋯ A_{K-1}` (`docs/maths/splines.md` BS.6, BS.9).
-pub fn spline_kinematics<S: Real, G: LieGroup<S>, const K: usize, const D: usize>(
+pub fn spline_kinematics<G: LieGroup, const K: usize, const D: usize>(
     window: &[G; K],
-    w: &Weights<S, K, D>,
-) -> Kinematics<S, G>
+    w: &Weights<G::Scalar, K, D>,
+) -> Kinematics<G>
 where
     Order<K>: ValidOrder,
 {
@@ -109,22 +109,16 @@ where
 /// The control Jacobians by **forward** accumulation, one pass per control, `O(K²)`: the chain
 /// rule pushed through the recursion from `X_0` up, where the kernel pulls it back from the output
 /// (`docs/maths/splines.md` BS.6). Same side conversion as the kernel.
-pub fn spline_jacobians<
-    S: Real,
-    G: LieGroup<S>,
-    Sd: helicoid::Side,
-    const K: usize,
-    const D: usize,
->(
+pub fn spline_jacobians<G: LieGroup, Sd: helicoid::Side, const K: usize, const D: usize>(
     window: &[G; K],
-    w: &Weights<S, K, D>,
-) -> crate::ControlJacobians<S, G, K>
+    w: &Weights<G::Scalar, K, D>,
+) -> crate::ControlJacobians<G, K>
 where
     Order<K>: ValidOrder,
 {
     let (d, a) = factors(window, w);
     let id = G::Jac::identity();
-    let zero = id.scale(S::zero());
+    let zero = id.scale(G::Scalar::zero());
     let mut out = crate::ControlJacobians {
         value: [zero; K],
         vel: [zero; K],

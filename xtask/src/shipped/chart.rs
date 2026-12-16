@@ -50,7 +50,7 @@ impl ChartId {
 fn retract<S, C>(record: &Record) -> Output
 where
     S: Real + Into<f64>,
-    C: Chart<S, SE3<S>, Tangent = Twist<S>>,
+    C: Chart<Scalar = S, Point = SE3<S>, Tangent = Twist<S>>,
 {
     let (Some(x), Some(tau)) = (
         sen3_of::<S, 1>(record, "q0", "x0"),
@@ -67,7 +67,7 @@ where
 fn local<S, C>(record: &Record) -> Output
 where
     S: Real + Into<f64>,
-    C: Chart<S, SE3<S>, Tangent = Twist<S>>,
+    C: Chart<Scalar = S, Point = SE3<S>, Tangent = Twist<S>>,
 {
     let (Some(x), Some(y)) = (
         sen3_of::<S, 1>(record, "q0", "x0"),

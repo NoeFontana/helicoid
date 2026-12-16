@@ -51,7 +51,7 @@ const F32: Bounds = Bounds {
 
 /// `J_r(τ)` at the sample: every block nonzero, so `apply_transpose` and `f` are exercised.
 fn jac<S: Sample>(v: &[f64; 7]) -> Sim3Jac<S> {
-    <Sim3<S> as LieGroup<S>>::jr(&law_tangent::<S, Sim3<S>, 7>(v))
+    Sim3::<S>::jr(&law_tangent::<Sim3<S>, 7>(v))
 }
 
 mod group {
@@ -62,7 +62,7 @@ mod group {
 }
 
 fn t<S: Sample>(v: &[f64; 7]) -> Sim3Tangent<S> {
-    law_tangent::<S, Sim3<S>, 7>(v)
+    law_tangent::<Sim3<S>, 7>(v)
 }
 
 /// The fused rows (`0073`) against the compositions they replace, to the bit: `⊖`'s from one pair
@@ -141,17 +141,17 @@ fn measure_sim3() {
             let g = |v: &[f64; 7]| Sim3::<S>::exp(&t::<S>(v));
             let k = S::sample(c[0], 0);
             let v = [
-                laws::group_axioms::<S, Sim3<S>, 7>(g(&a), g(&b), g(&c)),
-                laws::exp_log_roundtrip::<S, Sim3<S>, 7>(&t(&a), &g(&b)),
-                laws::adjoint_identity::<S, Sim3<S>, 7>(&g(&a), &t(&b)),
-                laws::jl_is_ad_jr::<S, Sim3<S>, 7>(&t(&a)),
-                laws::plus_minus::<S, Sim3<S>, 7>(&g(&a), &g(&b), &t(&c)),
-                laws::jacobian_rows::<S, Sim3<S>, 7>(&g(&a), &g(&b), &t(&c)),
-                laws::ad_consistency::<S, Sim3<S>, 7>(&t(&a), &t(&b), &t(&c)),
-                laws::side_delegation::<S, Sim3<S>, 7>(&g(&a), &g(&b), &t(&c)),
-                laws::tangent_dense_order::<S, Sim3<S>, 7>(&t(&a), &t(&b), k),
-                laws::jac_dense_order::<S, Sim3<S>, 7>(&jac(&a), &jac(&b), &t(&c)),
-                laws::sandwich_matches_dense::<S, Sim3<S>, 7>(
+                laws::group_axioms::<Sim3<S>, 7>(g(&a), g(&b), g(&c)),
+                laws::exp_log_roundtrip::<Sim3<S>, 7>(&t(&a), &g(&b)),
+                laws::adjoint_identity::<Sim3<S>, 7>(&g(&a), &t(&b)),
+                laws::jl_is_ad_jr::<Sim3<S>, 7>(&t(&a)),
+                laws::plus_minus::<Sim3<S>, 7>(&g(&a), &g(&b), &t(&c)),
+                laws::jacobian_rows::<Sim3<S>, 7>(&g(&a), &g(&b), &t(&c)),
+                laws::ad_consistency::<Sim3<S>, 7>(&t(&a), &t(&b), &t(&c)),
+                laws::side_delegation::<Sim3<S>, 7>(&g(&a), &g(&b), &t(&c)),
+                laws::tangent_dense_order::<Sim3<S>, 7>(&t(&a), &t(&b), k),
+                laws::jac_dense_order::<Sim3<S>, 7>(&jac(&a), &jac(&b), &t(&c)),
+                laws::sandwich_matches_dense::<Sim3<S>, 7>(
                     &jac(&a),
                     &laws::cov::<S, 7>(&a, &b, &c),
                 ),
@@ -280,7 +280,7 @@ proptest! {
         let (_, tx, _) = x.parts();
         laws::within(err(&tx.0, &y.translation().0), SIGMA_ZERO)?;
         let js = dense(&<Sim3<f64>>::jr(&t(&v)));
-        let je = reference::dense::<f64, _, _, 6>(&SE3::jr(&se));
+        let je = reference::dense::<_, 6>(&SE3::jr(&se));
         let a6: [f64; 36] = core::array::from_fn(|i| js[i / 6][i % 6]);
         laws::within(err(&a6, je.as_flattened()), SIGMA_ZERO)?;
     }
@@ -303,7 +303,7 @@ fn add_twin<S: Lanes>(v: &[f64]) -> bool {
         &b,
         &mut StridedMut::row_major(out.as_flattened_mut(), 7, 7),
     );
-    let got = reference::dense::<S, _, _, 7>(&a.add(&b));
+    let got = reference::dense::<_, 7>(&a.add(&b));
     laws::entrywise(&got, &out, &[[false; 7]; 7])
 }
 
@@ -318,11 +318,8 @@ fn scale_twin<S: Lanes>(v: &[f64], k: f64) -> bool {
         k,
         &mut StridedMut::row_major(out.as_flattened_mut(), 7, 7),
     );
-    let zeros = laws::structural(
-        &reference::dense::<S, _, _, 7>(&a),
-        &reference::dense::<S, _, _, 7>(&b),
-    );
-    laws::entrywise(&reference::dense::<S, _, _, 7>(&a.scale(k)), &out, &zeros)
+    let zeros = laws::structural(&reference::dense::<_, 7>(&a), &reference::dense::<_, 7>(&b));
+    laws::entrywise(&reference::dense::<_, 7>(&a.scale(k)), &out, &zeros)
 }
 
 macro_rules! add_scale {

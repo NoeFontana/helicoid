@@ -12,12 +12,10 @@ use crate::coeffs::{
 use crate::quat::Quat;
 use crate::side::Side;
 use crate::so3::{hat_mul, mul_hat, norm_sq, SO3Tangent, SO3};
-use crate::traits::{tie_dof, Jac, LieGroup, Tangent};
+use crate::traits::{debug_assert_invertible, tie_dof, Jac, LieGroup, Tangent};
 use core::array;
 use core::ops::Mul;
-use helicoid_linalg::{
-    hat, Blend, Mask, Mat3, Matrix, Point, Point3, Real, StridedMut, Vec3, Vector,
-};
+use helicoid_linalg::{hat, Blend, Mat3, Matrix, Point, Point3, Real, StridedMut, Vec3, Vector};
 
 /// An element of Sim(3): `X p = s R p + t`, `s = e^σ` (`NUMERICS.md` §9).
 #[derive(Clone, Copy, Debug)]
@@ -105,7 +103,8 @@ impl<S: Real> Sim3Tangent<S> {
     }
 }
 
-impl<S: Real> Tangent<S> for Sim3Tangent<S> {
+impl<S: Real> Tangent for Sim3Tangent<S> {
+    type Scalar = S;
     const DOF: usize = 7;
     #[inline]
     fn zero() -> Self {
@@ -480,14 +479,12 @@ fn log_inverses<S: Real>(x: &Sim3<S>) -> (Sim3Jac<S>, Sim3Jac<S>) {
     (left, right)
 }
 
-impl<S: Real> LieGroup<S> for Sim3<S> {
-    type Tangent = Sim3Tangent<S>;
+impl<S: Real> LieGroup for Sim3<S> {
     type Jac = Sim3Jac<S>;
-    const DOF: usize = 7;
 
     #[inline]
     fn identity() -> Self {
-        const { tie_dof::<S, Self>() };
+        const { tie_dof::<Self>() };
         Self::from_parts(SO3::identity(), Vector([S::zero(); 3]), S::zero())
     }
 
@@ -666,7 +663,9 @@ fn apply7<S: Real, const D: usize>(j: &Sim3Jac<S>, v: &Vector<S, D>) -> Vector<S
     }))
 }
 
-impl<S: Real> Jac<S, Sim3Tangent<S>> for Sim3Jac<S> {
+impl<S: Real> Jac for Sim3Jac<S> {
+    type Scalar = S;
+    type Tangent = Sim3Tangent<S>;
     #[inline]
     fn identity() -> Self {
         let zero = Matrix::from_cols([Vector([S::zero(); 3]); 3]);
@@ -693,16 +692,16 @@ impl<S: Real> Jac<S, Sim3Tangent<S>> for Sim3Jac<S> {
     ///
     /// # Domain
     ///
-    /// `e ≠ 0`, checked by `debug_assert!` ("no lane is zero", so a NaN Jacobian returns NaN):
-    /// `ad`'s `e = 0` is the structural singularity. `det A`, `det C` nonzero and normal, as
-    /// `Mat3::inverse_adj` states, unasserted: `C = s R` or `V` has `det C` of order `e^{3σ}`, which
-    /// under- or overflows only outside `NUMERICS.md` §12's `|σ| < ln MAX`. A release build divides
-    /// (D11).
+    /// `e` is nonzero and finite, checked by `debug_assert!` ("no lane has `e = 0` or `|e| = ∞`",
+    /// so a NaN Jacobian returns NaN): `ad`'s `e = 0` is the structural singularity. `det A`,
+    /// `det C` nonzero and normal, as `Mat3::inverse_adj` states, unasserted: `C = s R` or `V` has
+    /// `det C` of order `e^{3σ}`, which under- or overflows only outside `NUMERICS.md` §12's
+    /// `|σ| < ln MAX`. A release build divides (D11).
     #[inline]
     fn inverse(&self) -> Self {
         let (ai, _) = self.a.inverse_adj();
         let (ci, _) = self.c.inverse_adj();
-        debug_assert!(!self.e.abs().le(S::zero()).any(), "Sim3Jac::inverse: e = 0");
+        debug_assert_invertible(self.e, "Sim3Jac::inverse: e is zero or infinite");
         let ei = S::one() / self.e;
         Self {
             a: ai,
@@ -785,7 +784,7 @@ impl<S: Real> Jac<S, Sim3Tangent<S>> for Sim3Jac<S> {
     /// (`SEn3Jac::sandwich`'s order), each through the structure, skipping its zeros.
     #[inline]
     fn sandwich<const D: usize>(&self, cov: &Matrix<S, D, D>) -> Matrix<S, D, D> {
-        const { assert!(D == <Sim3Tangent<S> as Tangent<S>>::DOF) };
+        const { assert!(D == Sim3Tangent::<S>::DOF) };
         let m = Matrix::from_cols(array::from_fn(|c| apply7::<S, D>(self, &cov.col(c))));
         Matrix::from_rows(array::from_fn(|r| apply7::<S, D>(self, &m.row(r))))
     }

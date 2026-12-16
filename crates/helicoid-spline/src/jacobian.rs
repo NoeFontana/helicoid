@@ -1,7 +1,7 @@
 //! Control Jacobians by backward accumulation, `O(K)` per sample (`NUMERICS.md` §21, `0114`).
 
 use helicoid::{Jac, LieGroup, Side, Tangent};
-use helicoid_linalg::Real;
+use helicoid_linalg::{Blend, Real};
 
 use crate::order::{Order, ValidOrder};
 use crate::segment::{jerk_step, Kinematics, Segment};
@@ -13,7 +13,7 @@ use crate::weights::Weights;
 /// the weights' `D` is zero. The jerk has no row: at `D = 3` the evaluation forms it as a value
 /// only, and these rows are the `D = 2` ones to the bit (`0120` decisions 4 and 5).
 #[derive(Clone, Copy, Debug)]
-pub struct ControlJacobians<S: Real, G: LieGroup<S>, const K: usize> {
+pub struct ControlJacobians<G: LieGroup, const K: usize> {
     /// `∂X/∂δ_m`, the value perturbed on the same side as the controls.
     pub value: [G::Jac; K],
     /// `∂ω/∂δ_m`.
@@ -22,21 +22,60 @@ pub struct ControlJacobians<S: Real, G: LieGroup<S>, const K: usize> {
     pub acc: [G::Jac; K],
 }
 
+impl<G: LieGroup, const K: usize> Blend<G::Scalar> for ControlJacobians<G, K> {
+    #[inline]
+    fn blend(m: <G::Scalar as Real>::Mask, t: Self, f: Self) -> Self {
+        Self {
+            value: <[G::Jac; K]>::blend(m, t.value, f.value),
+            vel: <[G::Jac; K]>::blend(m, t.vel, f.vel),
+            acc: <[G::Jac; K]>::blend(m, t.acc, f.acc),
+        }
+    }
+}
+
 /// A [`Segment`] plus what every Jacobian sample on it shares: `J_r⁻¹(d_j)`, `J_l⁻¹(d_j)` and
 /// `Ad_{X_m⁻¹}` for the left side, formed once per segment.
 ///
 /// Separate from `Segment` so that value-only callers never pay for the inverse Jacobians
 /// (`0114` decision 5).
 #[derive(Clone, Copy)]
-pub struct JacSegment<S: Real, G: LieGroup<S>, const K: usize> {
-    seg: Segment<S, G, K>,
+pub struct JacSegment<G: LieGroup, const K: usize> {
+    seg: Segment<G, K>,
     jr_inv: [G::Jac; K],
     /// `−J_l⁻¹(d_j)`, negated once here rather than once per sample; the negation is exact.
     neg_jl_inv: [G::Jac; K],
     ad_inv: [G::Jac; K],
 }
 
-impl<S: Real, G: LieGroup<S>, const K: usize> JacSegment<S, G, K>
+impl<G: LieGroup, const K: usize> core::fmt::Debug for JacSegment<G, K>
+where
+    G: core::fmt::Debug,
+    G::Tangent: core::fmt::Debug,
+    G::Jac: core::fmt::Debug,
+{
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("JacSegment")
+            .field("seg", &self.seg)
+            .field("jr_inv", &self.jr_inv)
+            .field("neg_jl_inv", &self.neg_jl_inv)
+            .field("ad_inv", &self.ad_inv)
+            .finish()
+    }
+}
+
+impl<G: LieGroup, const K: usize> Blend<G::Scalar> for JacSegment<G, K> {
+    #[inline]
+    fn blend(m: <G::Scalar as Real>::Mask, t: Self, f: Self) -> Self {
+        Self {
+            seg: Segment::blend(m, t.seg, f.seg),
+            jr_inv: <[G::Jac; K]>::blend(m, t.jr_inv, f.jr_inv),
+            neg_jl_inv: <[G::Jac; K]>::blend(m, t.neg_jl_inv, f.neg_jl_inv),
+            ad_inv: <[G::Jac; K]>::blend(m, t.ad_inv, f.ad_inv),
+        }
+    }
+}
+
+impl<G: LieGroup, const K: usize> JacSegment<G, K>
 where
     Order<K>: ValidOrder,
 {
@@ -65,7 +104,7 @@ where
 
     /// The underlying segment, for value-only samples on the same window.
     #[inline]
-    pub fn segment(&self) -> &Segment<S, G, K> {
+    pub fn segment(&self) -> &Segment<G, K> {
         &self.seg
     }
 
@@ -80,11 +119,11 @@ where
     /// no Jacobian of it (`0120`).
     pub fn kinematics_jacobians<Sd: Side, const D: usize>(
         &self,
-        w: &Weights<S, K, D>,
-    ) -> (Kinematics<S, G>, ControlJacobians<S, G, K>) {
+        w: &Weights<G::Scalar, K, D>,
+    ) -> (Kinematics<G>, ControlJacobians<G, K>) {
         let d = &self.seg.d;
         let id = G::Jac::identity();
-        let zero_jac = id.scale(S::zero());
+        let zero_jac = id.scale(G::Scalar::zero());
         let zero = G::Tangent::zero();
 
         // Forward: the recursion of `Segment::kinematics`, keeping what the partials read.
@@ -114,8 +153,7 @@ where
                     acc = r_acc[j].add(&d[j].scale(w.ddot[j])).add(&coriolis);
                     if D >= 3 {
                         let r_jerk = carried(&jerk);
-                        jerk =
-                            jerk_step::<S, G, K, D>(&r_jerk, &d[j], &beta, &coriolis, &acc, w, j);
+                        jerk = jerk_step::<G, K, D>(&r_jerk, &d[j], &beta, &coriolis, &acc, w, j);
                     }
                 }
             }
@@ -155,7 +193,7 @@ where
         // `−J_l⁻¹(d_j)`. Ascending `j` sets control `j`'s term at `j` before adding its term at
         // `j + 1`, the order §21 states; control 0 starts from `T_0` for the value. Rows above `D`
         // stay zero and cost no product.
-        let mut jac: ControlJacobians<S, G, K> = ControlJacobians {
+        let mut jac: ControlJacobians<G, K> = ControlJacobians {
             value: [zero_jac; K],
             vel: [zero_jac; K],
             acc: [zero_jac; K],

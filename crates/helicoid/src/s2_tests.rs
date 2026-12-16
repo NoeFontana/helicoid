@@ -520,16 +520,16 @@ fn mat2_jac_is_the_dense_matrix() {
     assert_eq!(bits(a.apply(&t).rho.0), bits([12.0, 1.0]));
     assert_eq!(bits(a.apply_transpose(&t).rho.0), bits([-4.0, -23.0]));
     assert_eq!(bits(fm(&a.mul(&b))), bits([-20.0, 37.0, 6.5, 23.5]));
-    let neg = Jac::<f64, RnTangent<f64, 2>>::neg(&a);
+    let neg = <Mat2<f64> as Jac>::neg(&a);
     assert_eq!(bits(fm(&neg)), bits([-2.0, -5.0, 3.0, -7.0]));
-    let id = <Mat2<f64> as Jac<f64, RnTangent<f64, 2>>>::identity();
+    let id = <Mat2<f64> as Jac>::identity();
     assert_eq!(bits(fm(&id)), bits([1.0, 0.0, 0.0, 1.0]));
     // det = 1: the adjugate is the inverse, exactly.
     let u: Mat2<f64> = Matrix::from_rows([Vector([2.0, 3.0]), Vector([1.0, 2.0])]);
-    let inv = Jac::<f64, RnTangent<f64, 2>>::inverse(&u);
+    let inv = <Mat2<f64> as Jac>::inverse(&u);
     assert_eq!(bits(fm(&inv)), bits([2.0, -1.0, -3.0, 2.0]));
     let mut out = [0.0; 4];
-    Jac::<f64, RnTangent<f64, 2>>::write_dense(&a, &mut StridedMut::col_major(&mut out, 2, 2));
+    <Mat2<f64> as Jac>::write_dense(&a, &mut StridedMut::col_major(&mut out, 2, 2));
     assert_eq!(bits(out), bits([2.0, 5.0, -3.0, 7.0]));
     // `J Σ Jᵀ` with an asymmetric `Σ`, so a transposed sandwich would not pass.
     let cov: Matrix<f64, 2, 2> = Matrix::from_rows([Vector([1.0, 2.0]), Vector([-1.0, 3.0])]);
@@ -540,8 +540,8 @@ fn mat2_jac_is_the_dense_matrix() {
 
 #[test]
 fn s2_is_a_manifold_of_dimension_two() {
-    assert_eq!(<S2<f64> as Manifold<f64>>::DOF, 2);
-    assert_eq!(<RnTangent<f64, 2> as Tangent<f64>>::DOF, 2);
+    assert_eq!(<S2<f64> as Manifold>::DOF, 2);
+    assert_eq!(<RnTangent<f64, 2> as Tangent>::DOF, 2);
 }
 
 /// The cases the Jacobian forms were chosen for, which the random draws (`θ < √2`) never reach:

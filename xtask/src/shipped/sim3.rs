@@ -44,7 +44,7 @@ impl Sim3Id {
                 .filter(|t| t.len() == 7)
                 .map(|t| Sim3Tangent::read_dense(&t))
         };
-        let jac = |j: <Sim3<S> as LieGroup<S>>::Jac, field: &str| {
+        let jac = |j: <Sim3<S> as LieGroup>::Jac, field: &str| {
             let mut buf = [S::zero(); 49];
             j.write_dense(&mut StridedMut::col_major(&mut buf, 7, 7));
             Output::from([(field.to_string(), buf.map(Into::into).to_vec())])

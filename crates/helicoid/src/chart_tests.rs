@@ -7,8 +7,8 @@
 
 use crate::laws::{self, ChartBounds, ChartLegs, CHART_LEGS};
 use crate::{
-    Chart, LeftChart, LieGroup, Lifted, Manifold, Product, RightChart, Rn, SEn3, Tangent,
-    WithChart, SO3,
+    Chart, LeftChart, LieGroup, Lifted, Manifold, Product, ProductChart, RightChart, Rn, SEn3,
+    Tangent, WithChart, SO3,
 };
 
 /// The chart laws for the group `$G<S>` in the chart `$C<S>`, at `f64` and `f32`; the `Dual` laws
@@ -87,9 +87,9 @@ macro_rules! chart_laws_for {
             type S = $S;
 
             pub(super) fn legs(a: &[f64; $D], b: &[f64; $D], c: &[f64; $D]) -> [f64; CHART_LEGS.len()] {
-                let t = |v: &[f64; $D]| laws::tangent::<S, $G<S>, $D>(v);
+                let t = |v: &[f64; $D]| laws::tangent::<$G<S>, $D>(v);
                 let (x, y) = (<$G<S>>::exp(&t(a)), <$G<S>>::exp(&t(c)));
-                laws::chart_legs::<S, $G<S>, $C<S>, $D>(&x, &t(b), &y)
+                laws::chart_legs::<$G<S>, $C<S>, $D>(&x, &t(b), &y)
             }
 
             proptest::proptest! {
@@ -103,9 +103,9 @@ macro_rules! chart_laws_for {
                 }
                 #[test]
                 fn local_with_jacobian_is_the_two_calls(a in laws::sample::<$D>(), c in laws::sample::<$D>()) {
-                    let t = |v: &[f64; $D]| laws::tangent::<S, $G<S>, $D>(v);
+                    let t = |v: &[f64; $D]| laws::tangent::<$G<S>, $D>(v);
                     let (x, y) = (<$G<S>>::exp(&t(&a)), <$G<S>>::exp(&t(&c)));
-                    proptest::prop_assert!(laws::local_with_jacobian_is_the_two_calls::<S, $G<S>, $C<S>, $D>(&x, &y));
+                    proptest::prop_assert!(laws::local_with_jacobian_is_the_two_calls::<$G<S>, $C<S>, $D>(&x, &y));
                 }
             }
         }
@@ -115,12 +115,12 @@ macro_rules! chart_laws_for {
 pub(crate) use chart_laws_for;
 
 /// The right chart's first-order transition to the left one, `Ad_X` (CH.6).
-fn ad<S: helicoid_linalg::Real, G: LieGroup<S>>(x: &G) -> G::Jac {
+fn ad<G: LieGroup>(x: &G) -> G::Jac {
     x.adjoint()
 }
 
 /// The left chart's to the right one, `Ad_{X⁻¹}`.
-fn ad_inv<S: helicoid_linalg::Real, G: LieGroup<S>>(x: &G) -> G::Jac {
+fn ad_inv<G: LieGroup>(x: &G) -> G::Jac {
     x.inverse().adjoint()
 }
 
@@ -372,18 +372,25 @@ chart_laws_for!(
 
 /// A group's default chart is its right chart (`docs/PHASE5.md` §1.1): this compiles only if
 /// `Manifold::Chart` is `RightChart<Self>` for each group.
+/// A group's default chart is its right chart (`docs/PHASE5.md` §1.1), and a product's is
+/// [`ProductChart`] (`0128`): this compiles only if `Manifold::Chart` matches each.
 #[test]
 fn every_group_defaults_to_its_right_chart() {
-    fn right<S: helicoid_linalg::Real, G: LieGroup<S> + Manifold<S, Chart = RightChart<G>>>() {}
-    right::<f64, So3<f64>>();
-    right::<f64, Se3<f64>>();
-    right::<f64, Se23<f64>>();
-    right::<f64, Sen33<f64>>();
-    right::<f64, R3<f64>>();
-    right::<f32, Pr<f32>>();
+    fn right<G: LieGroup<Chart = RightChart<G>>>() {}
+    fn prod<A: Manifold, B: Manifold<Scalar = A::Scalar>>()
+    where
+        Product<A, B>: Manifold<Chart = ProductChart<A::Chart, B::Chart>>,
+    {
+    }
+    right::<So3<f64>>();
+    right::<Se3<f64>>();
+    right::<Se23<f64>>();
+    right::<Sen33<f64>>();
+    right::<R3<f64>>();
+    prod::<SO3<f32>, Rn<f32, 3>>();
     assert_eq!(
-        <Se3<f64> as Manifold<f64>>::DOF,
-        <Se3<f64> as LieGroup<f64>>::DOF
+        <Se3<f64> as Manifold>::DOF,
+        <<Se3<f64> as Manifold>::Tangent as Tangent>::DOF
     );
 }
 
@@ -393,16 +400,16 @@ fn every_group_defaults_to_its_right_chart() {
 fn with_chart_is_bit_identical_to_its_chart() {
     type W = WithChart<Se3<f64>, Se3L<f64>>;
     let mut rng = laws::Rng(0x6368_6172_7473_0002);
-    let bits = |t: &<Se3<f64> as LieGroup<f64>>::Tangent| {
+    let bits = |t: &<Se3<f64> as Manifold>::Tangent| {
         let mut buf = [0.0; 6];
         t.write_dense(&mut buf);
         buf.map(f64::to_bits)
     };
     for _ in 0..10_000 {
         let (a, b, c) = (rng.shaped::<6>(), rng.shaped::<6>(), rng.shaped::<6>());
-        let t = |v: &[f64; 6]| laws::tangent::<f64, Se3<f64>, 6>(v);
+        let t = |v: &[f64; 6]| laws::tangent::<Se3<f64>, 6>(v);
         let (x, d, y) = (Se3::<f64>::exp(&t(&a)), t(&b), Se3::<f64>::exp(&t(&c)));
-        let lifted: Lifted<Se3L<f64>> = <W as Manifold<f64>>::Chart::at(&W::new(x));
+        let lifted: Lifted<Se3L<f64>> = <W as Manifold>::Chart::at(&W::new(x));
         let plain = Se3L::<f64>::at(&x);
         assert_eq!(
             bits(&lifted.retract(&d).0.log()),
@@ -410,12 +417,12 @@ fn with_chart_is_bit_identical_to_its_chart() {
         );
         assert_eq!(bits(&lifted.local(&W::new(y))), bits(&plain.local(&y)));
         assert_eq!(
-            laws::dense_bits::<_, _, 6>(&lifted.retract_jacobian(&d)),
-            laws::dense_bits::<_, _, 6>(&plain.retract_jacobian(&d)),
+            laws::dense_bits::<_, 6>(&lifted.retract_jacobian(&d)),
+            laws::dense_bits::<_, 6>(&plain.retract_jacobian(&d)),
         );
         assert_eq!(
-            laws::dense_bits::<_, _, 6>(&lifted.local_jacobian(&W::new(y))),
-            laws::dense_bits::<_, _, 6>(&plain.local_jacobian(&y)),
+            laws::dense_bits::<_, 6>(&lifted.local_jacobian(&W::new(y))),
+            laws::dense_bits::<_, 6>(&plain.local_jacobian(&y)),
         );
         assert_eq!(bits(&lifted.base().0.log()), bits(&x.log()));
     }

@@ -284,27 +284,27 @@ type R3<S> = Rn<S, 3>;
 type Split<S> = Product<SO3<S>, R3<S>>;
 
 /// Dense `[S]` of a tangent.
-fn dense<S: Real, T: Tangent<S>>(t: &T) -> Vec<S> {
-    let mut v = std::vec![S::zero(); T::DOF];
+fn dense<T: Tangent>(t: &T) -> Vec<T::Scalar> {
+    let mut v = std::vec![T::Scalar::zero(); T::DOF];
     t.write_dense(&mut v);
     v
 }
 
-fn norm<T: Tangent<f64>>(t: &T) -> f64 {
+fn norm<T: Tangent<Scalar = f64>>(t: &T) -> f64 {
     dense(t).iter().map(|x| x * x).sum::<f64>().sqrt()
 }
 
 /// `‖a − b‖ / max(‖b‖, 1)` in `f64::EPSILON`.
-fn tangent_err<T: Tangent<f64>>(a: &T, b: &T) -> f64 {
+fn tangent_err<T: Tangent<Scalar = f64>>(a: &T, b: &T) -> f64 {
     norm(&a.sub(b)) / norm(b).max(1.0) / f64::EPSILON
 }
 
-fn group_err<G: LieGroup<f64>>(a: &G, b: &G) -> f64 {
+fn group_err<G: LieGroup<Scalar = f64>>(a: &G, b: &G) -> f64 {
     norm(&a.rminus(b)) / f64::EPSILON
 }
 
 /// A window from dense tangents: `X_0 = Exp(τ_0)`, `X_j = X_{j-1} Exp(τ_j)`.
-fn window<S: Real, G: LieGroup<S>, const K: usize>(taus: &[Vec<S>]) -> [G; K] {
+fn window<G: LieGroup, const K: usize>(taus: &[Vec<G::Scalar>]) -> [G; K] {
     let mut out = [G::identity(); K];
     let mut x = G::identity();
     for j in 0..K {
@@ -325,12 +325,12 @@ fn taus(raw: &[f64], dof: usize, k: usize, step: f64) -> Vec<Vec<f64>> {
         .collect()
 }
 
-fn twins<G: LieGroup<f64>, const K: usize>(raw: &[f64], u: f64, inv_h: f64, step: f64)
+fn twins<G: LieGroup<Scalar = f64>, const K: usize>(raw: &[f64], u: f64, inv_h: f64, step: f64)
 where
     Order<K>: ValidOrder,
 {
     let w = Weights::<f64, K, 3>::at(u, inv_h);
-    let ctrl = window::<f64, G, K>(&taus(raw, G::Tangent::DOF, K, step));
+    let ctrl = window::<G, K>(&taus(raw, G::Tangent::DOF, K, step));
     let seg = Segment::new(&ctrl);
     let fast = seg.kinematics(&w);
     let slow = spline_kinematics(&ctrl, &w);
@@ -377,28 +377,28 @@ proptest! {
 
 type D1 = Dual<f64, 1>;
 
-fn dual_window<G: LieGroup<D1>, const K: usize>(t: &[Vec<f64>]) -> [G; K] {
+fn dual_window<G: LieGroup<Scalar = D1>, const K: usize>(t: &[Vec<f64>]) -> [G; K] {
     let lifted: Vec<Vec<D1>> = t
         .iter()
         .map(|v| v.iter().map(|&x| D1::constant(x)).collect())
         .collect();
-    window::<D1, G, K>(&lifted)
+    window::<G, K>(&lifted)
 }
 
-fn lanes<T: Tangent<D1>>(t: &T) -> Vec<(f64, f64)> {
+fn lanes<T: Tangent<Scalar = D1>>(t: &T) -> Vec<(f64, f64)> {
     dense(t).iter().map(|x| (x.v, x.d[0])).collect()
 }
 
-fn derivatives_by_dual<G: LieGroup<D1>, const K: usize>(raw: &[f64], u: f64, inv_h: f64)
+fn derivatives_by_dual<G: LieGroup<Scalar = D1>, const K: usize>(raw: &[f64], u: f64, inv_h: f64)
 where
     Order<K>: ValidOrder,
 {
     let t = taus(raw, G::Tangent::DOF, K, 0.7);
     let ctrl = dual_window::<G, K>(&t);
-    let seg = Segment::<D1, G, K>::new(&ctrl);
+    let seg = Segment::<G, K>::new(&ctrl);
     let (uv, ih) = (D1::variable(u, 0), D1::constant(inv_h));
-    let k1: Kinematics<D1, G> = seg.kinematics(&Weights::<D1, K, 1>::at(uv, ih));
-    let k2: Kinematics<D1, G> = seg.kinematics(&Weights::<D1, K, 2>::at(uv, ih));
+    let k1: Kinematics<G> = seg.kinematics(&Weights::<D1, K, 1>::at(uv, ih));
+    let k2: Kinematics<G> = seg.kinematics(&Weights::<D1, K, 2>::at(uv, ih));
     // `ω = h⁻¹ d/du Log(X(u₀)⁻¹ X(u))` at `u₀`, where the logarithm's argument is the identity.
     let x0 = {
         let w = Weights::<D1, K, 0>::at(D1::constant(u), D1::constant(inv_h));
@@ -435,15 +435,15 @@ proptest! {
 }
 
 /// `ω̈ = h⁻¹ dω̇/du`: `Dual` `u` through `kinematics::<2>` against `kinematics::<3>` (`0120`).
-fn jerk_by_dual<G: LieGroup<D1>, const K: usize>(raw: &[f64], u: f64, inv_h: f64)
+fn jerk_by_dual<G: LieGroup<Scalar = D1>, const K: usize>(raw: &[f64], u: f64, inv_h: f64)
 where
     Order<K>: ValidOrder,
 {
     let t = taus(raw, G::Tangent::DOF, K, 0.7);
-    let seg = Segment::<D1, G, K>::new(&dual_window::<G, K>(&t));
+    let seg = Segment::<G, K>::new(&dual_window::<G, K>(&t));
     let (uv, ih) = (D1::variable(u, 0), D1::constant(inv_h));
-    let k2: Kinematics<D1, G> = seg.kinematics(&Weights::<D1, K, 2>::at(uv, ih));
-    let k3: Kinematics<D1, G> = seg.kinematics(&Weights::<D1, K, 3>::at(uv, ih));
+    let k2: Kinematics<G> = seg.kinematics(&Weights::<D1, K, 2>::at(uv, ih));
+    let k3: Kinematics<G> = seg.kinematics(&Weights::<D1, K, 3>::at(uv, ih));
     for ((_, dacc), (j, _)) in lanes(&k2.acc).into_iter().zip(lanes(&k3.jerk)) {
         let want = dacc * inv_h;
         let tol = 1e-12 * j.abs().max(1.0) * (inv_h * inv_h * inv_h).max(1.0);
@@ -469,7 +469,7 @@ proptest! {
 
 // ---- continuity, products, Rⁿ ------------------------------------------------------------------
 
-fn continuity<G: LieGroup<f64>, const K: usize>(raw: &[f64])
+fn continuity<G: LieGroup<Scalar = f64>, const K: usize>(raw: &[f64])
 where
     Order<K>: ValidOrder,
 {
@@ -516,8 +516,8 @@ proptest! {
         let t = taus(&raw, 6, K, 0.8);
         let rot: Vec<Vec<f64>> = t.iter().map(|v| v[..3].to_vec()).collect();
         let pos: Vec<Vec<f64>> = t.iter().map(|v| v[3..].to_vec()).collect();
-        let r = window::<f64, SO3<f64>, K>(&rot);
-        let p = window::<f64, R3<f64>, K>(&pos);
+        let r = window::<SO3<f64>, K>(&rot);
+        let p = window::<R3<f64>, K>(&pos);
         let both: [Split<f64>; K] = core::array::from_fn(|i| Product::from_parts(r[i], p[i]));
         let w = Weights::<f64, K, 3>::at(u, 3.0);
         let kp = Segment::new(&both).kinematics(&w);
@@ -567,8 +567,8 @@ use crate::{ControlJacobians, JacSegment};
 use helicoid::{Jac, Left, Right, Side};
 use helicoid_linalg::StridedMut;
 
-fn dense_jac<T: Tangent<f64>, J: Jac<f64, T>>(j: &J) -> Vec<f64> {
-    let n = T::DOF;
+fn dense_jac<J: Jac<Scalar = f64>>(j: &J) -> Vec<f64> {
+    let n = J::Tangent::DOF;
     let mut buf = std::vec![0.0; n * n];
     j.write_dense(&mut StridedMut::col_major(&mut buf, n, n));
     buf
@@ -586,15 +586,19 @@ fn jac_err(a: &[f64], b: &[f64]) -> f64 {
     diff / scale.max(1.0) / f64::EPSILON
 }
 
-fn jac_twins<G: LieGroup<f64>, Sd: Side, const K: usize>(raw: &[f64], u: f64, inv_h: f64, step: f64)
-where
+fn jac_twins<G: LieGroup<Scalar = f64>, Sd: Side, const K: usize>(
+    raw: &[f64],
+    u: f64,
+    inv_h: f64,
+    step: f64,
+) where
     Order<K>: ValidOrder,
 {
     let w = Weights::<f64, K, 2>::at(u, inv_h);
-    let ctrl = window::<f64, G, K>(&taus(raw, G::Tangent::DOF, K, step));
+    let ctrl = window::<G, K>(&taus(raw, G::Tangent::DOF, K, step));
     let seg = JacSegment::new(&ctrl);
     let (kin, fast) = seg.kinematics_jacobians::<Sd, 2>(&w);
-    let slow: ControlJacobians<f64, G, K> = spline_jacobians::<f64, G, Sd, K, 2>(&ctrl, &w);
+    let slow: ControlJacobians<G, K> = spline_jacobians::<G, Sd, K, 2>(&ctrl, &w);
     let plain = seg.segment().kinematics(&w);
     let bits = |t: &G::Tangent| dense(t).into_iter().map(f64::to_bits).collect::<Vec<_>>();
     assert_eq!(
@@ -635,11 +639,11 @@ proptest! {
 }
 
 /// Below `D = 2`, the formed rows are the `D = 2` rows to the bit and the rest are zero.
-fn jacobian_rows_follow_d<G: LieGroup<f64>, Sd: Side, const K: usize>(raw: &[f64], u: f64)
+fn jacobian_rows_follow_d<G: LieGroup<Scalar = f64>, Sd: Side, const K: usize>(raw: &[f64], u: f64)
 where
     Order<K>: ValidOrder,
 {
-    let ctrl = window::<f64, G, K>(&taus(raw, G::Tangent::DOF, K, 0.7));
+    let ctrl = window::<G, K>(&taus(raw, G::Tangent::DOF, K, 0.7));
     let seg = JacSegment::new(&ctrl);
     let full = seg.kinematics_jacobians::<Sd, 2>(&Weights::at(u, 2.0)).1;
     let d1 = seg.kinematics_jacobians::<Sd, 1>(&Weights::at(u, 2.0)).1;
@@ -673,11 +677,14 @@ proptest! {
 
 /// At `D = 3` a Jacobian evaluation forms `Segment::kinematics::<3>` to the bit and the `D = 2`
 /// Jacobians to the bit (`0120` decision 4); at `D = 2` its kinematics are the segment's too.
-fn jacobians_at_d3<G: LieGroup<f64>, Sd: Side, const K: usize>(raw: &[f64], u: f64, inv_h: f64)
-where
+fn jacobians_at_d3<G: LieGroup<Scalar = f64>, Sd: Side, const K: usize>(
+    raw: &[f64],
+    u: f64,
+    inv_h: f64,
+) where
     Order<K>: ValidOrder,
 {
-    let ctrl = window::<f64, G, K>(&taus(raw, G::Tangent::DOF, K, 0.7));
+    let ctrl = window::<G, K>(&taus(raw, G::Tangent::DOF, K, 0.7));
     let seg = JacSegment::new(&ctrl);
     let (w2, w3) = (
         Weights::<f64, K, 2>::at(u, inv_h),
@@ -731,20 +738,20 @@ fn jacobians_by_dual<G, GD, Sd: Side, const K: usize, const N: usize>(
     u: f64,
     inv_h: f64,
 ) where
-    G: LieGroup<f64>,
-    GD: LieGroup<Dual<f64, N>>,
+    G: LieGroup<Scalar = f64>,
+    GD: LieGroup<Scalar = Dual<f64, N>>,
     Order<K>: ValidOrder,
 {
     type DN<const N: usize> = Dual<f64, N>;
     let t = taus(raw, N, K, 0.7);
-    let ctrl = window::<f64, G, K>(&t);
+    let ctrl = window::<G, K>(&t);
     let (kin, jac) =
         JacSegment::new(&ctrl).kinematics_jacobians::<Sd, 2>(&Weights::<f64, K, 2>::at(u, inv_h));
     let lifted: Vec<Vec<DN<N>>> = t
         .iter()
         .map(|v| v.iter().map(|&x| DN::<N>::constant(x)).collect())
         .collect();
-    let base = window::<DN<N>, GD, K>(&lifted);
+    let base = window::<GD, K>(&lifted);
     let eps = GD::Tangent::read_dense(&core::array::from_fn::<DN<N>, N, _>(|i| {
         DN::<N>::variable(0.0, i)
     }));

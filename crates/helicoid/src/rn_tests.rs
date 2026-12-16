@@ -8,7 +8,7 @@
 //! reference.
 
 use crate::laws::{laws_for, Bounds, Sample};
-use crate::{Jac, Left, LieGroup, Right, Rn, RnJac, RnTangent, Side, Tangent};
+use crate::{Jac, Left, LieGroup, Manifold, Right, Rn, RnJac, RnTangent, Side, Tangent};
 use core::array;
 use helicoid_linalg::{Blend, StridedMut, Vector};
 use std::vec::Vec;
@@ -74,7 +74,10 @@ fn the_group_law_is_addition() {
     assert_eq!(bits(&a.lplus(&b.log()).0 .0), bits(&[5.0, 0.0, 0.0]));
     assert_eq!(bits(&a.lminus(&b).rho.0), bits(&[-3.0, -4.0, 1.0]));
     assert_eq!(
-        (G::<f64>::DOF, <RnTangent<f64, 3> as Tangent<f64>>::DOF),
+        (
+            <G<f64> as Manifold>::DOF,
+            <RnTangent<f64, 3> as Tangent>::DOF
+        ),
         (3, 3)
     );
 }

@@ -252,11 +252,11 @@ mod group {
     /// `J_r(τ)` at the sample: invertible for `|φ| < 2π`, which `laws::sample` is, and neither
     /// symmetric nor block-diagonal, so `apply_transpose` and the `col` blocks are both exercised.
     fn jac1<S: Sample>(v: &[f64; 6]) -> SEn3Jac<S, 1> {
-        <G1<S> as LieGroup<S>>::jr(&law_tangent::<S, G1<S>, 6>(v))
+        G1::<S>::jr(&law_tangent::<G1<S>, 6>(v))
     }
 
     fn jac2<S: Sample>(v: &[f64; 9]) -> SEn3Jac<S, 2> {
-        <G2<S> as LieGroup<S>>::jr(&law_tangent::<S, G2<S>, 9>(v))
+        G2::<S>::jr(&law_tangent::<G2<S>, 9>(v))
     }
 
     laws_for!(se3, G1, jac1, 6, F64, F32);
@@ -276,13 +276,13 @@ mod group {
     /// `J_r` stays far from the `θ = 2π` singularity that `jr_inv`'s *Domain* names. Widening the
     /// sample toward `2π` would need the `κ` filter, and would be measuring the twin.
     fn jr_inv_vs_reference<S: Sample, const N: usize, const D: usize>(v: &[f64; D]) -> f64 {
-        let t = law_tangent::<S, SEn3<S, N>, D>(v);
+        let t = law_tangent::<SEn3<S, N>, D>(v);
         let (j, fast) = (
-            <SEn3<S, N> as LieGroup<S>>::jr(&t),
-            <SEn3<S, N> as LieGroup<S>>::jr_inv(&t),
+            <SEn3<S, N> as LieGroup>::jr(&t),
+            <SEn3<S, N> as LieGroup>::jr_inv(&t),
         );
         let (mut got, mut want) = ([[S::zero(); D]; D], [[S::zero(); D]; D]);
-        Jac::<S, SEn3Tangent<S, N>>::write_dense(
+        <SEn3Jac<S, N> as Jac>::write_dense(
             &fast,
             &mut StridedMut::col_major(got.as_flattened_mut(), D, D),
         );
@@ -340,9 +340,7 @@ mod group {
         inv_mul: bool,
     ) -> f64 {
         let half = |o: usize| -> SEn3<S, N> {
-            SEn3::exp(&law_tangent::<S, SEn3<S, N>, D>(&array::from_fn(|i| {
-                v[o + i]
-            })))
+            SEn3::exp(&law_tangent::<SEn3<S, N>, D>(&array::from_fn(|i| v[o + i])))
         };
         let (a, b) = (half(0), half(D));
         let cols = |g: &SEn3<S, N>| g.parts().1.map(|c| c.0.map(|s| s.value_f64()));
@@ -411,7 +409,7 @@ mod group {
     /// result's norm would score the twin's cancellation and not either routine. `∂/∂p` is `Rᵀ`
     /// against `R(q*)`, in `u` of itself.
     fn inv_act_vs_reference<S: Sample>(v: &[f64; 9]) -> [f64; 4] {
-        let g = SE3::<S>::exp(&law_tangent::<S, SE3<S>, 6>(&array::from_fn(|i| v[i])));
+        let g = SE3::<S>::exp(&law_tangent::<SE3<S>, 6>(&array::from_fn(|i| v[i])));
         let f = |a: &[S]| {
             a.iter()
                 .map(|s| s.value_f64())
@@ -516,11 +514,11 @@ mod group {
                 let (a, b, c) = (rng.shaped::<D>(), rng.shaped::<D>(), rng.shaped::<D>());
                 // `(g(a), g(b), t(c))`, the order the generated proptest passes, so the figure
                 // is of the same law on the same arguments and only the stream differs.
-                let at = |v: &[f64; D]| law_tangent::<S, SEn3<S, N>, D>(v);
+                let at = |v: &[f64; D]| law_tangent::<SEn3<S, N>, D>(v);
                 let (x, y) = (SEn3::<S, N>::exp(&at(&a)), SEn3::<S, N>::exp(&at(&b)));
                 w = crate::laws::worst(
                     w,
-                    crate::laws::plus_minus::<S, SEn3<S, N>, D>(&x, &y, &at(&c)),
+                    crate::laws::plus_minus::<SEn3<S, N>, D>(&x, &y, &at(&c)),
                 );
             }
             std::println!("{name} plus_minus {w:.3}");
@@ -567,9 +565,7 @@ mod group {
             for _ in 0..DRAWS {
                 let v: [f64; 12] = rng.shaped();
                 let half = |o: usize| -> SE3<f64> {
-                    let g = SE3::exp(&law_tangent::<f64, SE3<f64>, 6>(&array::from_fn(|i| {
-                        v[o + i]
-                    })));
+                    let g = SE3::exp(&law_tangent::<SE3<f64>, 6>(&array::from_fn(|i| v[o + i])));
                     let (r, c) = g.parts();
                     SE3::from_parts(r, c.map(|u| u.scale(e)))
                 };
@@ -699,7 +695,7 @@ mod group {
         };
         let dense = |j: &SEn3Jac<f64, 1>| -> [[f64; 6]; 6] {
             let mut out = [[0.0; 6]; 6];
-            Jac::<f64, Twist<f64>>::write_dense(
+            <SEn3Jac<f64, 1> as Jac>::write_dense(
                 j,
                 &mut StridedMut::col_major(out.as_flattened_mut(), 6, 6),
             );
@@ -725,7 +721,7 @@ mod group {
             let tau = x.rminus(&y);
             let want = (
                 SE3::<f64>::jr_inv(&tau),
-                Jac::<f64, Twist<f64>>::neg(&SE3::<f64>::jl_inv(&tau)),
+                <SEn3Jac<f64, 1> as Jac>::neg(&SE3::<f64>::jl_inv(&tau)),
             );
             let got = x.rminus_jacobians(&y);
             // `jl_inv`'s and `jl`'s overrides against the provided bodies they replace, `J_r⁻¹(−τ)`
@@ -762,17 +758,7 @@ mod group {
         Twist::read_dense(&v)
     }
 
-    fn close(a: &[f64], b: &[f64], tol: f64) {
-        let err = a
-            .iter()
-            .zip(b)
-            .map(|(x, y)| (x - y).abs())
-            .fold(0.0, f64::max);
-        assert!(
-            a.len() == b.len() && err <= tol,
-            "{a:?} vs {b:?} (tol {tol})"
-        );
-    }
+    use crate::laws::close;
 
     /// `Exp` of a pure translation is the translation itself, to the bit: `W = 0`, so `J_l(0)` is
     /// `I` and each column passes through two exactly-zero cross products. `Log` inverts it.

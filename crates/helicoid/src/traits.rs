@@ -1,16 +1,19 @@
 //! The three traits every group is written against (`docs/PHASE3.md` §2).
 
+use crate::chart::Manifold;
 use crate::side::Side;
 use core::ops::Mul;
-use helicoid_linalg::{Blend, Matrix, Real, StridedMut};
+use helicoid_linalg::{Blend, Mask, Matrix, Real, StridedMut};
 
 /// A tangent vector: `DOF` scalars in the dense order of `NUMERICS.md` §1 (rotation first).
 ///
 /// The operations are named methods, never `Add`/`Sub` impls (`docs/API.md` R1), and the dense
 /// order is visible only through [`write_dense`](Tangent::write_dense) and
 /// [`read_dense`](Tangent::read_dense) (R3).
-pub trait Tangent<S: Real>: Copy + Blend<S> {
-    /// The dimension. [`LieGroup::DOF`] repeats it: stable Rust cannot compute an array length
+pub trait Tangent: Copy + Blend<Self::Scalar> {
+    /// The scalar type.
+    type Scalar: Real;
+    /// The dimension. [`Manifold::DOF`] repeats it: stable Rust cannot compute an array length
     /// from an associated const, so the two are tied by a `const` assertion (`0005`).
     const DOF: usize;
     /// The zero tangent.
@@ -22,7 +25,7 @@ pub trait Tangent<S: Real>: Copy + Blend<S> {
     /// `-self`.
     fn neg(&self) -> Self;
     /// `k * self`.
-    fn scale(&self, k: S) -> Self;
+    fn scale(&self, k: Self::Scalar) -> Self;
     /// The products of the dense components accumulated into `acc`, in index order.
     ///
     /// This, and not [`dot`](Tangent::dot), is the required operation (`0025`). A composite
@@ -32,19 +35,19 @@ pub trait Tangent<S: Real>: Copy + Blend<S> {
     /// the flat order at any nesting depth, with no buffer:
     ///
     /// ```text
-    /// fn dot_acc(&self, o: &Self, acc: S) -> S {
+    /// fn dot_acc(&self, o: &Self, acc: Self::Scalar) -> Self::Scalar {
     ///     self.1.dot_acc(&o.1, self.0.dot_acc(&o.0, acc))
     /// }
     /// ```
-    fn dot_acc(&self, o: &Self, acc: S) -> S;
+    fn dot_acc(&self, o: &Self, acc: Self::Scalar) -> Self::Scalar;
     /// The Euclidean inner product of the dense components, summed in index order:
     /// `dot_acc(o, +0)`.
     ///
     /// The `+0` seed is normative, not an implementation detail — `+0 + -0` is `+0`, so seeding
     /// from the first product instead would differ on a signed zero. It is what
     /// `laws::tangent_dense_order` compares against, at a recorded `f64` bound of `0`.
-    fn dot(&self, o: &Self) -> S {
-        self.dot_acc(o, S::zero())
+    fn dot(&self, o: &Self) -> Self::Scalar {
+        self.dot_acc(o, Self::Scalar::zero())
     }
     /// Writes the components in the order of `NUMERICS.md` §1.
     ///
@@ -52,7 +55,7 @@ pub trait Tangent<S: Real>: Copy + Blend<S> {
     ///
     /// `out.len() == DOF`, checked by `debug_assert!`. A release build never panics and writes
     /// the first `min(out.len(), DOF)` entries.
-    fn write_dense(&self, out: &mut [S]);
+    fn write_dense(&self, out: &mut [Self::Scalar]);
     /// The tangent whose dense components are `src`.
     ///
     /// # Domain
@@ -61,10 +64,11 @@ pub trait Tangent<S: Real>: Copy + Blend<S> {
     /// reads a missing entry as NaN: `+0` is a valid component and would make a wrongly sized
     /// buffer indistinguishable from a zero tangent, while NaN reaches whatever the caller
     /// computes from it.
-    fn read_dense(src: &[S]) -> Self;
+    fn read_dense(src: &[Self::Scalar]) -> Self;
 }
 
-/// A Jacobian of a group operation, expressed on tangents of type `T` (`docs/API.md` R5).
+/// A Jacobian of a group or chart operation, expressed on tangents of type
+/// [`Self::Tangent`](Jac::Tangent) (`docs/API.md` R5).
 ///
 /// A structured type closed under [`mul`](Jac::mul), [`inverse`](Jac::inverse),
 /// [`neg`](Jac::neg), [`add`](Jac::add) and [`scale`](Jac::scale) (`0005`, `0112`). A dense matrix
@@ -76,7 +80,11 @@ pub trait Tangent<S: Real>: Copy + Blend<S> {
 /// `a.scale(k)` is the dense entrywise operation bit for bit on every stored entry. A structural
 /// zero is written `+0`, where the dense `0 · k` is `-0` for a negative `k` and NaN for a
 /// non-finite one.
-pub trait Jac<S: Real, T: Tangent<S>>: Copy + Blend<S> {
+pub trait Jac: Copy + Blend<Self::Scalar> {
+    /// The scalar type.
+    type Scalar: Real;
+    /// The tangent space this Jacobian acts on.
+    type Tangent: Tangent<Scalar = Self::Scalar>;
     /// The identity matrix.
     fn identity() -> Self;
     /// The matrix product `self * o`.
@@ -93,13 +101,13 @@ pub trait Jac<S: Real, T: Tangent<S>>: Copy + Blend<S> {
     /// it.
     fn add(&self, o: &Self) -> Self;
     /// `k * self`, entry by entry.
-    fn scale(&self, k: S) -> Self;
+    fn scale(&self, k: Self::Scalar) -> Self;
     /// `self * t`.
-    fn apply(&self, t: &T) -> T;
+    fn apply(&self, t: &Self::Tangent) -> Self::Tangent;
     /// `selfᵀ * t`.
-    fn apply_transpose(&self, t: &T) -> T;
+    fn apply_transpose(&self, t: &Self::Tangent) -> Self::Tangent;
     /// Writes the dense `DOF x DOF` matrix into `out`: row `r` and column `c` are indices of the
-    /// dense order of `T`, and every entry is written, structural zeros included.
+    /// dense order of `Self::Tangent`, and every entry is written, structural zeros included.
     ///
     /// Every impl stores entry by entry through [`StridedMut::set`], and the per-entry bounds
     /// checks are **measured to be free**: the panic branches are never taken and are laid out
@@ -111,11 +119,12 @@ pub trait Jac<S: Real, T: Tangent<S>>: Copy + Blend<S> {
     ///
     /// `out` is `DOF x DOF`, checked by `debug_assert!`. A smaller view panics in the strided
     /// access, the one documented panic class (D11).
-    fn write_dense(&self, out: &mut StridedMut<'_, S>);
+    fn write_dense(&self, out: &mut StridedMut<'_, Self::Scalar>);
     /// `self * cov * selfᵀ` for a dense covariance.
     ///
-    /// Every impl starts with `const { assert!(D == T::DOF) }`, so a covariance of the wrong size
-    /// fails to build, at monomorphization (`cargo build` and `cargo test`, not `cargo check`):
+    /// Every impl starts with `const { assert!(D == Self::Tangent::DOF) }`, so a covariance of the
+    /// wrong size fails to build, at monomorphization (`cargo build` and `cargo test`, not
+    /// `cargo check`):
     ///
     /// ```compile_fail,E0080
     /// use helicoid::{Jac, RnJac};
@@ -132,27 +141,23 @@ pub trait Jac<S: Real, T: Tangent<S>>: Copy + Blend<S> {
     /// let j: RnJac<f64, 3> = Jac::identity();
     /// let _ = j.sandwich::<3>(&Matrix::<f64, 3, 3>::identity());
     /// ```
-    fn sandwich<const D: usize>(&self, cov: &Matrix<S, D, D>) -> Matrix<S, D, D>;
+    fn sandwich<const D: usize>(
+        &self,
+        cov: &Matrix<Self::Scalar, D, D>,
+    ) -> Matrix<Self::Scalar, D, D>;
 }
 
-/// A Lie group over the scalar `S`: composition is `Mul`, tangents are rotation-first
-/// (`docs/API.md` R1, `0002`).
+/// A Lie group: a [`Manifold`] with composition `Mul`, rotation-first tangents (`docs/API.md` R1,
+/// `0002`), and structured Jacobians.
 ///
 /// Perturbations are always spelled with their side: `rplus`, `lplus`, `rminus`, `lminus`
 /// (`X ⊕_R τ = X · Exp(τ)`, `Y ⊖_R X = Log(X⁻¹ · Y)`, and the left forms). Each `*_jacobians`
 /// method returns `(∂/∂first, ∂/∂second)` in its side's convention, the rows of `NUMERICS.md`
 /// §2.3. A provided method is overridden only where a closed form is cheaper, and the provided
 /// body then becomes the reference twin (`NUMERICS.md` §14).
-pub trait LieGroup<S: Real>: Copy + Blend<S> + Mul<Output = Self> {
-    /// The tangent space, rotation-first.
-    type Tangent: Tangent<S>;
+pub trait LieGroup: Manifold + Mul<Output = Self> {
     /// The structured Jacobian type (`0005`).
-    type Jac: Jac<S, Self::Tangent>;
-    /// The dimension, equal to `Self::Tangent::DOF`. Every impl asserts the tie at the top of
-    /// [`identity`](LieGroup::identity), `const { assert!(Self::DOF == <Self::Tangent as
-    /// Tangent<S>>::DOF) }`, which fires when `identity` is instantiated: a mismatch fails
-    /// `cargo build` and `cargo test`, not `cargo check`. The test-side laws assert it as well.
-    const DOF: usize;
+    type Jac: Jac<Scalar = Self::Scalar, Tangent = Self::Tangent>;
     /// The identity element.
     fn identity() -> Self;
     /// The group inverse.
@@ -222,7 +227,7 @@ pub trait LieGroup<S: Real>: Copy + Blend<S> + Mul<Output = Self> {
     /// sign: the two preimages give geodesics `O(1)` apart, so two programs that disagree on the
     /// sign by one ulp of `θ` disagree on the answer by `O(1)`
     /// (`docs/maths/geodesics.md` GE.13(d)). Nothing panics, in debug or release.
-    fn geodesic(x0: &Self, x1: &Self, t: S) -> Self {
+    fn geodesic(x0: &Self, x1: &Self, t: Self::Scalar) -> Self {
         crate::reference::geodesic(x0, x1, t)
     }
     /// The body velocity of [`geodesic`](LieGroup::geodesic) per unit `t`, `x1 ⊖_R x0`, constant
@@ -256,10 +261,7 @@ pub trait LieGroup<S: Real>: Copy + Blend<S> + Mul<Output = Self> {
     /// It is the `⊖` row before `Log`: `J_r⁻¹(τ)` times it is `(J_r⁻¹, −J_l⁻¹)`.
     fn inv_mul_jacobians<Sd: Side>(&self, base: &Self) -> (Self::Jac, Self::Jac) {
         match Sd::IS_RIGHT {
-            true => (
-                <Self::Jac as Jac<S, Self::Tangent>>::identity(),
-                base.inv_mul(self).adjoint().neg(),
-            ),
+            true => (Self::Jac::identity(), base.inv_mul(self).adjoint().neg()),
             false => {
                 let a = base.inverse().adjoint();
                 (a, a.neg())
@@ -272,11 +274,23 @@ pub trait LieGroup<S: Real>: Copy + Blend<S> + Mul<Output = Self> {
     fn inverse_jacobian<Sd: Side>(&self) -> Self::Jac;
 }
 
-/// Ties `G::DOF` to `G::Tangent::DOF`; `const { tie_dof::<S, Self>() }` at the top of an impl's
+/// Ties `G::DOF` to `G::Tangent::DOF`; `const { tie_dof::<Self>() }` at the top of an impl's
 /// `identity` fails the build when they differ.
-pub(crate) const fn tie_dof<S: Real, G: LieGroup<S>>() {
+pub(crate) const fn tie_dof<G: Manifold>() {
     assert!(
-        G::DOF == <G::Tangent as Tangent<S>>::DOF,
-        "LieGroup::DOF must equal Tangent::DOF"
+        G::DOF == G::Tangent::DOF,
+        "Manifold::DOF must equal Tangent::DOF"
+    );
+}
+
+/// Asserts in debug that every non-NaN lane of `det` is finite and nonzero (`0 < |det| < ∞`).
+///
+/// A NaN lane is left alone so a NaN input produces a NaN result without panicking (`0003`, D11).
+#[inline]
+pub(crate) fn debug_assert_invertible<S: Real>(det: S, msg: &str) {
+    let m = det.abs();
+    debug_assert!(
+        !m.le(S::zero()).or(S::lit(f64::INFINITY).le(m)).any(),
+        "{msg}"
     );
 }

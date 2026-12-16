@@ -73,7 +73,7 @@ pub(crate) fn sen3_of<S: Real, const N: usize>(
 fn sen3_jac_out<S: Real + Into<f64>, const N: usize>(field: &str, j: &SEn3Jac<S, N>) -> Output {
     let d = 3 + 3 * N;
     let mut buf = vec![S::zero(); d * d];
-    Jac::<S, SEn3Tangent<S, N>>::write_dense(j, &mut StridedMut::col_major(&mut buf, d, d));
+    j.write_dense(&mut StridedMut::col_major(&mut buf, d, d));
     Output::from([(
         field.to_string(),
         buf.into_iter().map(Into::into).collect::<Vec<f64>>(),

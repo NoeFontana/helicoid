@@ -51,9 +51,12 @@ impl<const N: usize> Sample for Dual<f64, N> {
 }
 
 /// The tangent whose dense components are the samples `v`.
-pub(crate) fn tangent<S: Sample, G: LieGroup<S>, const D: usize>(v: &[f64; D]) -> G::Tangent {
-    let s: [S; D] = array::from_fn(|i| S::sample(v[i], i));
-    <G::Tangent as Tangent<S>>::read_dense(&s)
+pub(crate) fn tangent<G: LieGroup, const D: usize>(v: &[f64; D]) -> G::Tangent
+where
+    G::Scalar: Sample,
+{
+    let s: [G::Scalar; D] = array::from_fn(|i| G::Scalar::sample(v[i], i));
+    G::Tangent::read_dense(&s)
 }
 
 pub(crate) fn unit<S: Real>() -> f64 {
@@ -119,11 +122,11 @@ fn nan<S: Real>() -> S {
 }
 
 /// The dense components of `t`, from a NaN-poisoned buffer so that an unwritten entry fails a law.
-fn dt<S: Real, G: LieGroup<S>, const D: usize>(t: &G::Tangent) -> [f64; D] {
-    const { assert!(D == G::DOF && D == <G::Tangent as Tangent<S>>::DOF) };
-    let mut buf = [nan::<S>(); D];
+fn dt<G: LieGroup, const D: usize>(t: &G::Tangent) -> [f64; D] {
+    const { assert!(D == G::DOF && D == G::Tangent::DOF) };
+    let mut buf = [nan::<G::Scalar>(); D];
     t.write_dense(&mut buf);
-    buf.map(S::value_f64)
+    buf.map(G::Scalar::value_f64)
 }
 
 /// The dense matrix of `j`, column-major (`m[c][r]`), through `reference::dense_oriented` so that
@@ -131,42 +134,39 @@ fn dt<S: Real, G: LieGroup<S>, const D: usize>(t: &G::Tangent) -> [f64; D] {
 ///
 /// Generic over the `Jac` and not over a group, so a hand case can read a block of a composite
 /// Jacobian — a factor's — which belongs to no group of the composite's dimension.
-fn dense<S: Real, T: Tangent<S>, J: Jac<S, T>, const D: usize>(j: &J) -> [[S; D]; D] {
+fn dense<J: Jac, const D: usize>(j: &J) -> [[J::Scalar; D]; D] {
     crate::reference::dense_oriented(j, 1, D)
 }
 
 /// [`dense`] as bits, so a hand case tells `+0` from `-0` and sees a NaN.
-pub(crate) fn dense_bits<T: Tangent<f64>, J: Jac<f64, T>, const D: usize>(j: &J) -> [[u64; D]; D] {
-    dense::<f64, T, J, D>(j).map(|c| c.map(f64::to_bits))
+pub(crate) fn dense_bits<J: Jac<Scalar = f64>, const D: usize>(j: &J) -> [[u64; D]; D] {
+    dense::<J, D>(j).map(|c| c.map(f64::to_bits))
 }
 
 /// [`dense`] of a group's Jacobian as `f64`, with the dimension tie asserted.
-fn dj<S: Real, G: LieGroup<S>, const D: usize>(j: &G::Jac) -> [[f64; D]; D] {
-    const { assert!(D == G::DOF && D == <G::Tangent as Tangent<S>>::DOF) };
-    dense::<S, G::Tangent, G::Jac, D>(j).map(|col| col.map(S::value_f64))
+fn dj<G: LieGroup, const D: usize>(j: &G::Jac) -> [[f64; D]; D] {
+    const { assert!(D == G::DOF && D == G::Tangent::DOF) };
+    dense::<G::Jac, D>(j).map(|col| col.map(G::Scalar::value_f64))
 }
 
-fn terr<S: Real, G: LieGroup<S>, const D: usize>(a: &G::Tangent, b: &G::Tangent) -> f64 {
-    e::<S>(&dt::<S, G, D>(a), &dt::<S, G, D>(b))
+fn terr<G: LieGroup, const D: usize>(a: &G::Tangent, b: &G::Tangent) -> f64 {
+    e::<G::Scalar>(&dt::<G, D>(a), &dt::<G, D>(b))
 }
 
-fn jerr<S: Real, G: LieGroup<S>, const D: usize>(a: &G::Jac, b: &G::Jac) -> f64 {
-    e::<S>(
-        dj::<S, G, D>(a).as_flattened(),
-        dj::<S, G, D>(b).as_flattened(),
-    )
+fn jerr<G: LieGroup, const D: usize>(a: &G::Jac, b: &G::Jac) -> f64 {
+    e::<G::Scalar>(dj::<G, D>(a).as_flattened(), dj::<G, D>(b).as_flattened())
 }
 
 /// `‖Log(a ⊖_R b)‖` over `max(‖Log b‖, 1)`.
-fn gerr<S: Real, G: LieGroup<S>, const D: usize>(a: &G, b: &G) -> f64 {
+fn gerr<G: LieGroup, const D: usize>(a: &G, b: &G) -> f64 {
     // Unlike `e`, the numerator and the denominator are independent quantities: a NaN in `Log b`
     // does not reach `Log(b⁻¹ a)`, so only `den` keeps it from being scaled away.
-    let (d, r) = (dt::<S, G, D>(&a.rminus(b)), dt::<S, G, D>(&b.log()));
-    norm(&d) / den(&r) / unit::<S>()
+    let (d, r) = (dt::<G, D>(&a.rminus(b)), dt::<G, D>(&b.log()));
+    norm(&d) / den(&r) / unit::<G::Scalar>()
 }
 
 /// `(x y) z = x (y z)`, `1 x = x 1 = x`, `x x⁻¹ = x⁻¹ x = 1`.
-pub(crate) fn group_axioms<S: Real, G: LieGroup<S>, const D: usize>(x: G, y: G, z: G) -> f64 {
+pub(crate) fn group_axioms<G: LieGroup, const D: usize>(x: G, y: G, z: G) -> f64 {
     let id = G::identity();
     let pairs = [
         ((x * y) * z, x * (y * z)),
@@ -177,67 +177,54 @@ pub(crate) fn group_axioms<S: Real, G: LieGroup<S>, const D: usize>(x: G, y: G, 
     ];
     pairs
         .iter()
-        .fold(0.0, |w, (a, b)| worst(w, gerr::<S, G, D>(a, b)))
+        .fold(0.0, |w, (a, b)| worst(w, gerr::<G, D>(a, b)))
 }
 
 /// `Log(Exp τ) = τ` for `θ < π`, and the backward error `Exp(Log x) ⊖ x` of `Log`.
-pub(crate) fn exp_log_roundtrip<S: Real, G: LieGroup<S>, const D: usize>(
-    tau: &G::Tangent,
-    x: &G,
-) -> f64 {
+pub(crate) fn exp_log_roundtrip<G: LieGroup, const D: usize>(tau: &G::Tangent, x: &G) -> f64 {
     worst(
-        terr::<S, G, D>(&G::exp(tau).log(), tau),
-        gerr::<S, G, D>(&G::exp(&x.log()), x),
+        terr::<G, D>(&G::exp(tau).log(), tau),
+        gerr::<G, D>(&G::exp(&x.log()), x),
     )
 }
 
 /// `x Exp(τ) x⁻¹ = Exp(Ad_x τ)`.
-pub(crate) fn adjoint_identity<S: Real, G: LieGroup<S>, const D: usize>(
-    x: &G,
-    tau: &G::Tangent,
-) -> f64 {
-    gerr::<S, G, D>(
+pub(crate) fn adjoint_identity<G: LieGroup, const D: usize>(x: &G, tau: &G::Tangent) -> f64 {
+    gerr::<G, D>(
         &(*x * G::exp(tau) * x.inverse()),
         &G::exp(&x.adjoint().apply(tau)),
     )
 }
 
 /// `J_l = Ad_Exp(τ) J_r`, `J_r J_r⁻¹ = J_l J_l⁻¹ = I`.
-pub(crate) fn jl_is_ad_jr<S: Real, G: LieGroup<S>, const D: usize>(tau: &G::Tangent) -> f64 {
+pub(crate) fn jl_is_ad_jr<G: LieGroup, const D: usize>(tau: &G::Tangent) -> f64 {
     let (jr, jl) = (G::jr(tau), G::jl(tau));
-    let id = <G::Jac as Jac<S, G::Tangent>>::identity();
+    let id = G::Jac::identity();
     [
         (jl, G::exp(tau).adjoint().mul(&jr)),
         (jr.mul(&G::jr_inv(tau)), id),
         (jl.mul(&G::jl_inv(tau)), id),
     ]
     .iter()
-    .fold(0.0, |w, (a, b)| worst(w, jerr::<S, G, D>(a, b)))
+    .fold(0.0, |w, (a, b)| worst(w, jerr::<G, D>(a, b)))
 }
 
 /// The worst error of two Jacobians of a pair.
-fn perr<S: Real, G: LieGroup<S>, const D: usize>(
-    a: &(G::Jac, G::Jac),
-    b: &(G::Jac, G::Jac),
-) -> f64 {
-    worst(jerr::<S, G, D>(&a.0, &b.0), jerr::<S, G, D>(&a.1, &b.1))
+fn perr<G: LieGroup, const D: usize>(a: &(G::Jac, G::Jac), b: &(G::Jac, G::Jac)) -> f64 {
+    worst(jerr::<G, D>(&a.0, &b.0), jerr::<G, D>(&a.1, &b.1))
 }
 
 /// `Side::*` is the `r*`/`l*` method of its side, for `plus`, `minus` and both `*_jacobians`.
-pub(crate) fn side_delegation<S: Real, G: LieGroup<S>, const D: usize>(
-    x: &G,
-    y: &G,
-    tau: &G::Tangent,
-) -> f64 {
+pub(crate) fn side_delegation<G: LieGroup, const D: usize>(x: &G, y: &G, tau: &G::Tangent) -> f64 {
     [
-        gerr::<S, G, D>(&Right::plus(x, tau), &x.rplus(tau)),
-        gerr::<S, G, D>(&Left::plus(x, tau), &x.lplus(tau)),
-        terr::<S, G, D>(&Right::minus(y, x), &y.rminus(x)),
-        terr::<S, G, D>(&Left::minus(y, x), &y.lminus(x)),
-        perr::<S, G, D>(&Right::plus_jacobians(x, tau), &x.rplus_jacobians(tau)),
-        perr::<S, G, D>(&Left::plus_jacobians(x, tau), &x.lplus_jacobians(tau)),
-        perr::<S, G, D>(&Right::minus_jacobians(y, x), &y.rminus_jacobians(x)),
-        perr::<S, G, D>(&Left::minus_jacobians(y, x), &y.lminus_jacobians(x)),
+        gerr::<G, D>(&Right::plus(x, tau), &x.rplus(tau)),
+        gerr::<G, D>(&Left::plus(x, tau), &x.lplus(tau)),
+        terr::<G, D>(&Right::minus(y, x), &y.rminus(x)),
+        terr::<G, D>(&Left::minus(y, x), &y.lminus(x)),
+        perr::<G, D>(&Right::plus_jacobians(x, tau), &x.rplus_jacobians(tau)),
+        perr::<G, D>(&Left::plus_jacobians(x, tau), &x.lplus_jacobians(tau)),
+        perr::<G, D>(&Right::minus_jacobians(y, x), &y.rminus_jacobians(x)),
+        perr::<G, D>(&Left::minus_jacobians(y, x), &y.lminus_jacobians(x)),
     ]
     .into_iter()
     .fold(0.0, worst)
@@ -250,16 +237,12 @@ pub(crate) fn side_delegation<S: Real, G: LieGroup<S>, const D: usize>(
 /// # Domain
 ///
 /// `θ < π` for the tangents involved.
-pub(crate) fn plus_minus<S: Real, G: LieGroup<S>, const D: usize>(
-    x: &G,
-    y: &G,
-    tau: &G::Tangent,
-) -> f64 {
+pub(crate) fn plus_minus<G: LieGroup, const D: usize>(x: &G, y: &G, tau: &G::Tangent) -> f64 {
     [
-        terr::<S, G, D>(&x.rplus(tau).rminus(x), tau),
-        terr::<S, G, D>(&x.lplus(tau).lminus(x), tau),
-        terr::<S, G, D>(&y.lminus(x), &y.adjoint().apply(&y.rminus(x))),
-        gerr::<S, G, D>(&x.lplus(tau), &x.rplus(&x.inverse().adjoint().apply(tau))),
+        terr::<G, D>(&x.rplus(tau).rminus(x), tau),
+        terr::<G, D>(&x.lplus(tau).lminus(x), tau),
+        terr::<G, D>(&y.lminus(x), &y.adjoint().apply(&y.rminus(x))),
+        gerr::<G, D>(&x.lplus(tau), &x.rplus(&x.inverse().adjoint().apply(tau))),
     ]
     .into_iter()
     .fold(0.0, worst)
@@ -310,50 +293,46 @@ const VELOCITY_STEP_RECIP: f64 = 3.0;
 ///
 /// `θ(d) < π`, `θ(Ad_{h⁻¹} d) < π` (the same angle on every group that ships), and
 /// `θ((t + 1/3) d) < π` for the velocity leg.
-pub(crate) fn geodesic_legs<S: Real, G: LieGroup<S>, const D: usize>(
+pub(crate) fn geodesic_legs<G: LieGroup, const D: usize>(
     x0: &G,
     d: &G::Tangent,
     h: &G,
-    t: S,
+    t: G::Scalar,
 ) -> [f64; GEODESIC_LEGS.len()] {
     let x1 = x0.rplus(d);
-    let at = |a: &G, b: &G, s: S| G::geodesic(a, b, s);
-    let one = S::one();
+    let at = |a: &G, b: &G, s: G::Scalar| G::geodesic(a, b, s);
+    let one = G::Scalar::one();
     // One evaluation of the curve at `t` for the four legs that compare against it: recomputing
     // it was two thirds of the measurement's work.
     let here = at(x0, &x1, t);
-    let step = S::one() / S::lit(VELOCITY_STEP_RECIP);
+    let step = G::Scalar::one() / G::Scalar::lit(VELOCITY_STEP_RECIP);
     [
-        gerr::<S, G, D>(&at(x0, &x1, S::zero()), x0),
-        gerr::<S, G, D>(&at(x0, &x1, one), &x1),
-        gerr::<S, G, D>(&here, &at(&x1, x0, one - t)),
+        gerr::<G, D>(&at(x0, &x1, G::Scalar::zero()), x0),
+        gerr::<G, D>(&at(x0, &x1, one), &x1),
+        gerr::<G, D>(&here, &at(&x1, x0, one - t)),
         // GE.2(b) in finite form: the body displacement over a fixed parameter interval is
         // `step * velocity` wherever the interval starts. Comparing `geodesic_velocity` against
         // `rminus` instead would be a tautology -- `rminus` *is* its body, and `Product`'s
         // override is `rminus` per factor -- so it would read exactly `0` however wrong the
         // returned tangent was.
-        terr::<S, G, D>(
+        terr::<G, D>(
             &at(x0, &x1, t + step).rminus(&here),
             &G::geodesic_velocity(x0, &x1).scale(step),
         ),
-        gerr::<S, G, D>(&at(&(*h * *x0), &(*h * x1), t), &(*h * here)),
-        gerr::<S, G, D>(&at(&(*x0 * *h), &(x1 * *h), t), &(here * *h)),
+        gerr::<G, D>(&at(&(*h * *x0), &(*h * x1), t), &(*h * here)),
+        gerr::<G, D>(&at(&(*x0 * *h), &(x1 * *h), t), &(here * *h)),
         // D6's tie: a group that overrides `geodesic` is measured against the expression the
         // provided body is. Exactly `0` for a group that does not override, the two being the
         // same call -- which is what makes it free to carry everywhere.
-        gerr::<S, G, D>(&here, &crate::reference::geodesic(x0, &x1, t)),
+        gerr::<G, D>(&here, &crate::reference::geodesic(x0, &x1, t)),
     ]
 }
 
 /// The rows of `NUMERICS.md` §2.3, each against `Ad`, `J_r`, `J_l` and their inverses: `⊕`, `⊖`,
 /// `X Y` and `X⁻¹`, both sides. The rows are not compared with `Dual` differentiation here
 /// (`docs/PHASE3.md` §8).
-pub(crate) fn jacobian_rows<S: Real, G: LieGroup<S>, const D: usize>(
-    x: &G,
-    y: &G,
-    tau: &G::Tangent,
-) -> f64 {
-    let id = <G::Jac as Jac<S, G::Tangent>>::identity();
+pub(crate) fn jacobian_rows<G: LieGroup, const D: usize>(x: &G, y: &G, tau: &G::Tangent) -> f64 {
+    let id = G::Jac::identity();
     let ad_x = x.adjoint();
     let (ad_exp, ad_exp_inv) = (G::exp(tau).adjoint(), G::exp(&tau.neg()).adjoint());
     let (tr, tl) = (y.rminus(x), y.lminus(x));
@@ -377,10 +356,10 @@ pub(crate) fn jacobian_rows<S: Real, G: LieGroup<S>, const D: usize>(
     ];
     let w = pairs
         .iter()
-        .fold(0.0, |w, (a, b)| worst(w, perr::<S, G, D>(a, b)));
+        .fold(0.0, |w, (a, b)| worst(w, perr::<G, D>(a, b)));
     singles
         .iter()
-        .fold(w, |w, (a, b)| worst(w, jerr::<S, G, D>(a, b)))
+        .fold(w, |w, (a, b)| worst(w, jerr::<G, D>(a, b)))
 }
 
 /// The terms of the series in [`ad_consistency`]: `‖ad‖^40 / 40!` is below `1e-20` for `‖ad‖ <= 4`.
@@ -394,20 +373,19 @@ const SERIES: usize = 40;
 /// # Domain
 ///
 /// `‖ad_a‖ <= 4`.
-pub(crate) fn ad_consistency<S: Real, G: LieGroup<S>, const D: usize>(
+pub(crate) fn ad_consistency<G: LieGroup, const D: usize>(
     a: &G::Tangent,
     b: &G::Tangent,
     c: &G::Tangent,
 ) -> f64 {
-    type T<S, G> = <G as LieGroup<S>>::Tangent;
     let (ada, adb) = (G::ad(a), G::ad(b));
     let ab = ada.apply(b);
-    let zero = <T<S, G> as Tangent<S>>::zero();
+    let zero = G::Tangent::zero();
     // `p = ad_a^k c` and `f = 1 / k!`.
-    let (mut p, mut f) = (*c, S::one());
+    let (mut p, mut f) = (*c, G::Scalar::one());
     let (mut ex, mut jr, mut jl) = (zero, zero, zero);
     for k in 0..SERIES {
-        let f1 = f / S::lit((k + 1) as f64);
+        let f1 = f / G::Scalar::lit((k + 1) as f64);
         let (term, next) = (p.scale(f), p.scale(f1));
         ex = ex.add(&term);
         jl = jl.add(&next);
@@ -430,35 +408,32 @@ pub(crate) fn ad_consistency<S: Real, G: LieGroup<S>, const D: usize>(
         (G::jl(a).apply(c), jl),
     ]
     .iter()
-    .fold(0.0, |w, (x, y)| worst(w, terr::<S, G, D>(x, y)))
+    .fold(0.0, |w, (x, y)| worst(w, terr::<G, D>(x, y)))
 }
 
 /// The tangent operations against the dense arrays `write_dense` produces.
-pub(crate) fn tangent_dense_order<S: Real, G: LieGroup<S>, const D: usize>(
+pub(crate) fn tangent_dense_order<G: LieGroup, const D: usize>(
     a: &G::Tangent,
     b: &G::Tangent,
-    k: S,
+    k: G::Scalar,
 ) -> f64 {
-    type T<S, G> = <G as LieGroup<S>>::Tangent;
-    let (da, db) = (dt::<S, G, D>(a), dt::<S, G, D>(b));
+    let (da, db) = (dt::<G, D>(a), dt::<G, D>(b));
     let dot = (0..D).map(|i| da[i] * db[i]).sum::<f64>();
-    let mut buf = [S::zero(); D];
+    let mut buf = [G::Scalar::zero(); D];
     a.write_dense(&mut buf);
     [
-        (dt::<S, G, D>(&a.add(b)), array::from_fn(|i| da[i] + db[i])),
-        (dt::<S, G, D>(&a.sub(b)), array::from_fn(|i| da[i] - db[i])),
-        (dt::<S, G, D>(&a.neg()), da.map(|x| -x)),
-        (dt::<S, G, D>(&a.scale(k)), da.map(|x| x * k.value_f64())),
-        (dt::<S, G, D>(&<T<S, G> as Tangent<S>>::zero()), [0.0; D]),
-        (
-            dt::<S, G, D>(&<T<S, G> as Tangent<S>>::read_dense(&buf)),
-            da,
-        ),
+        (dt::<G, D>(&a.add(b)), array::from_fn(|i| da[i] + db[i])),
+        (dt::<G, D>(&a.sub(b)), array::from_fn(|i| da[i] - db[i])),
+        (dt::<G, D>(&a.neg()), da.map(|x| -x)),
+        (dt::<G, D>(&a.scale(k)), da.map(|x| x * k.value_f64())),
+        (dt::<G, D>(&G::Tangent::zero()), [0.0; D]),
+        (dt::<G, D>(&G::Tangent::read_dense(&buf)), da),
     ]
     .iter()
-    .fold(e::<S>(&[a.dot(b).value_f64()], &[dot]), |w, (x, y)| {
-        worst(w, e::<S>(x, y))
-    })
+    .fold(
+        e::<G::Scalar>(&[a.dot(b).value_f64()], &[dot]),
+        |w, (x, y)| worst(w, e::<G::Scalar>(x, y)),
+    )
 }
 
 /// The `Jac` operations against the dense matrices `write_dense` produces: `apply`,
@@ -468,41 +443,43 @@ pub(crate) fn tangent_dense_order<S: Real, G: LieGroup<S>, const D: usize>(
 /// # Domain
 ///
 /// `a` is invertible.
-pub(crate) fn jac_dense_order<S: Real, G: LieGroup<S>, const D: usize>(
+pub(crate) fn jac_dense_order<G: LieGroup, const D: usize>(
     a: &G::Jac,
     b: &G::Jac,
     t: &G::Tangent,
 ) -> f64 {
-    let (da, db, dv) = (dj::<S, G, D>(a), dj::<S, G, D>(b), dt::<S, G, D>(t));
+    let (da, db, dv) = (dj::<G, D>(a), dj::<G, D>(b), dt::<G, D>(t));
     let apply: [f64; D] = array::from_fn(|r| (0..D).map(|c| da[c][r] * dv[c]).sum());
     let transpose: [f64; D] = array::from_fn(|r| (0..D).map(|c| da[r][c] * dv[c]).sum());
     let prod: [[f64; D]; D] =
         array::from_fn(|c| array::from_fn(|r| (0..D).map(|k| da[k][r] * db[c][k]).sum()));
-    let id = <G::Jac as Jac<S, G::Tangent>>::identity();
+    let id = G::Jac::identity();
     let eye = array::from_fn(|c| array::from_fn(|r| if r == c { 1.0 } else { 0.0 }));
     let vec = [
-        (dt::<S, G, D>(&a.apply(t)), apply),
-        (dt::<S, G, D>(&a.apply_transpose(t)), transpose),
+        (dt::<G, D>(&a.apply(t)), apply),
+        (dt::<G, D>(&a.apply_transpose(t)), transpose),
     ];
     let mat = [
-        (dj::<S, G, D>(&a.mul(b)), prod),
-        (dj::<S, G, D>(&a.neg()), da.map(|c| c.map(|x| -x))),
-        (dj::<S, G, D>(&id), eye),
-        (dj::<S, G, D>(&a.mul(&a.inverse())), eye),
+        (dj::<G, D>(&a.mul(b)), prod),
+        (dj::<G, D>(&a.neg()), da.map(|c| c.map(|x| -x))),
+        (dj::<G, D>(&id), eye),
+        (dj::<G, D>(&a.mul(&a.inverse())), eye),
     ];
-    let w = vec.iter().fold(0.0, |w, (x, y)| worst(w, e::<S>(x, y)));
+    let w = vec
+        .iter()
+        .fold(0.0, |w, (x, y)| worst(w, e::<G::Scalar>(x, y)));
     mat.iter().fold(w, |w, (x, y)| {
-        worst(w, e::<S>(x.as_flattened(), y.as_flattened()))
+        worst(w, e::<G::Scalar>(x.as_flattened(), y.as_flattened()))
     })
 }
 
 /// `j.sandwich(cov)` against `J Σ Jᵀ` formed densely in `f64` from `write_dense`.
-pub(crate) fn sandwich_matches_dense<S: Real, G: LieGroup<S>, const D: usize>(
+pub(crate) fn sandwich_matches_dense<G: LieGroup, const D: usize>(
     j: &G::Jac,
-    cov: &Matrix<S, D, D>,
+    cov: &Matrix<G::Scalar, D, D>,
 ) -> f64 {
     let c: [[f64; D]; D] = array::from_fn(|i| array::from_fn(|k| cov.get(i, k).value_f64()));
-    let (d, got) = (dj::<S, G, D>(j), j.sandwich(cov));
+    let (d, got) = (dj::<G, D>(j), j.sandwich(cov));
     let want: [[f64; D]; D] = array::from_fn(|i| {
         array::from_fn(|k| {
             (0..D)
@@ -511,7 +488,7 @@ pub(crate) fn sandwich_matches_dense<S: Real, G: LieGroup<S>, const D: usize>(
         })
     });
     let got: [[f64; D]; D] = array::from_fn(|i| array::from_fn(|k| got.get(i, k).value_f64()));
-    e::<S>(got.as_flattened(), want.as_flattened())
+    e::<G::Scalar>(got.as_flattened(), want.as_flattened())
 }
 
 /// The entries `+0` in every lane of both `a` and `b`, read as the structural zeros of a `Jac`
@@ -548,18 +525,17 @@ pub(crate) fn entrywise<S: Lanes, const D: usize>(
 /// # Domain
 ///
 /// Every stored entry of `a` and `b` is nonzero, so [`structural`] finds the structural zeros.
-pub(crate) fn jac_add_and_scale_match_dense<S, T, J, const D: usize>(a: &J, b: &J, k: S) -> bool
+pub(crate) fn jac_add_and_scale_match_dense<J, const D: usize>(a: &J, b: &J, k: J::Scalar) -> bool
 where
-    S: Lanes,
-    T: Tangent<S>,
-    J: Jac<S, T>,
+    J: Jac,
+    J::Scalar: Lanes,
 {
-    let (da, db) = (dense::<S, T, J, D>(a), dense::<S, T, J, D>(b));
+    let (da, db) = (dense::<J, D>(a), dense::<J, D>(b));
     let zeros = structural(&da, &db);
     let sum = array::from_fn(|i| array::from_fn(|r| da[i][r] + db[i][r]));
     let scaled = array::from_fn(|i| array::from_fn(|r| da[i][r] * k));
-    entrywise(&dense::<S, T, J, D>(&a.add(b)), &sum, &[[false; D]; D])
-        && entrywise(&dense::<S, T, J, D>(&a.scale(k)), &scaled, &zeros)
+    entrywise(&dense::<J, D>(&a.add(b)), &sum, &[[false; D]; D])
+        && entrywise(&dense::<J, D>(&a.scale(k)), &scaled, &zeros)
 }
 
 /// A scale factor: uniform on `[-2, 2)`, or one of the values whose `+0 · k` is not `+0`.
@@ -597,22 +573,21 @@ pub(crate) fn factor() -> impl Strategy<Value = f64> {
 /// because the two sides compute different expressions — the closed form is one formula and this is
 /// a difference of two `Log`s divided by nothing, so the comparison carries `Log`'s conditioning
 /// near a half turn.
-pub(crate) fn jacobians_match_dual<S: Real, G: LieGroup<Dual<S, D>>, const D: usize>(
+pub(crate) fn jacobians_match_dual<S: Real, G: LieGroup<Scalar = Dual<S, D>>, const D: usize>(
     a: &[f64; D],
     b: &[f64; D],
     c: &[f64; D],
 ) -> f64 {
-    type T<S, G> = <G as LieGroup<S>>::Tangent;
-    let lift = |v: &[f64; D]| -> T<Dual<S, D>, G> {
-        <T<Dual<S, D>, G> as Tangent<Dual<S, D>>>::read_dense(&v.map(|x| Dual::constant(S::lit(x))))
+    let lift = |v: &[f64; D]| -> G::Tangent {
+        G::Tangent::read_dense(&v.map(|x| Dual::constant(S::lit(x))))
     };
     // `δ`, seeded: lane `i` is `∂/∂δ_i`, and the value is `0`, so every element below is its own
     // unperturbed self in the value lane.
     let seeds: [Dual<S, D>; D] = array::from_fn(|i| Dual::variable(S::zero(), i));
-    let delta = <T<Dual<S, D>, G> as Tangent<Dual<S, D>>>::read_dense(&seeds);
+    let delta = G::Tangent::read_dense(&seeds);
     let (x, y, tau) = (G::exp(&lift(a)), G::exp(&lift(b)), lift(c));
     // The `D x D` in a tangent's derivative lanes, column-major as `dj` reads a `Jac`.
-    let lanes = |t: &T<Dual<S, D>, G>| -> [[f64; D]; D] {
+    let lanes = |t: &G::Tangent| -> [[f64; D]; D] {
         let mut buf = [Dual::constant(S::zero()); D];
         t.write_dense(&mut buf);
         array::from_fn(|col| array::from_fn(|row| buf[row].d[col].value_f64()))
@@ -622,7 +597,7 @@ pub(crate) fn jacobians_match_dual<S: Real, G: LieGroup<Dual<S, D>>, const D: us
     let left_of = |moved: &G, base: &G| lanes(&moved.lminus(base));
     let mut worst = 0.0_f64;
     let mut check = |closed: &G::Jac, got: [[f64; D]; D]| {
-        let want = dj::<Dual<S, D>, G, D>(closed);
+        let want = dj::<G, D>(closed);
         worst = crate::laws::worst(
             worst,
             e::<Dual<S, D>>(want.as_flattened(), got.as_flattened()),
@@ -683,32 +658,33 @@ pub(crate) fn jacobians_match_dual<S: Real, G: LieGroup<Dual<S, D>>, const D: us
 /// (`0124`): `∂/∂y` against `compose_jacobians(x⁻¹, y)`'s second, and `∂/∂x` against the dense
 /// chain of its first with `inverse_jacobian(x)`, each entry summed left to right from its first
 /// term at `S`. Both sides; the worst in `u` ([`e`]).
-pub(crate) fn inv_mul_jacobians_match_reference<S: Real, G: LieGroup<S>, const D: usize>(
-    y: &G,
-    x: &G,
-) -> f64 {
-    fn side<S: Real, G: LieGroup<S>, Sd: Side, const D: usize>(y: &G, x: &G) -> f64 {
-        const { assert!(D == G::DOF && D == <G::Tangent as Tangent<S>>::DOF) };
-        let rm = |j: &G::Jac| crate::reference::dense::<S, G::Tangent, G::Jac, D>(j);
-        let f = |m: [[S; D]; D]| m.map(|r| r.map(S::value_f64));
+pub(crate) fn inv_mul_jacobians_match_reference<G: LieGroup, const D: usize>(y: &G, x: &G) -> f64 {
+    fn side<G: LieGroup, Sd: Side, const D: usize>(y: &G, x: &G) -> f64 {
+        const { assert!(D == G::DOF && D == G::Tangent::DOF) };
+        let rm = |j: &G::Jac| crate::reference::dense::<G::Jac, D>(j);
+        let f = |m: [[G::Scalar; D]; D]| m.map(|r| r.map(G::Scalar::value_f64));
         let (dy, dx) = y.inv_mul_jacobians::<Sd>(x);
         let (cx, cy) = x.inverse().compose_jacobians::<Sd>(y);
         let (a, b) = (rm(&cx), rm(&x.inverse_jacobian::<Sd>()));
-        let chain: [[S; D]; D] = array::from_fn(|r| {
+        let chain: [[G::Scalar; D]; D] = array::from_fn(|r| {
             array::from_fn(|c| (1..D).fold(a[r][0] * b[0][c], |acc, k| acc + a[r][k] * b[k][c]))
         });
         worst(
-            e::<S>(f(rm(&dy)).as_flattened(), f(rm(&cy)).as_flattened()),
-            e::<S>(f(rm(&dx)).as_flattened(), f(chain).as_flattened()),
+            e::<G::Scalar>(f(rm(&dy)).as_flattened(), f(rm(&cy)).as_flattened()),
+            e::<G::Scalar>(f(rm(&dx)).as_flattened(), f(chain).as_flattened()),
         )
     }
-    worst(side::<S, G, Right, D>(y, x), side::<S, G, Left, D>(y, x))
+    worst(side::<G, Right, D>(y, x), side::<G, Left, D>(y, x))
 }
 
 /// [`LieGroup::inv_mul_jacobians`] against `Dual<S, D>` differentiation of `x⁻¹ y`, the
 /// composition and not `inv_mul`, as [`jacobians_match_dual`] differentiates every other row:
 /// `y ⊕ δ` and `x ⊕ δ` on each side, read through `Log` of the correction on that side (`0124`).
-pub(crate) fn inv_mul_jacobians_match_dual<S: Real, G: LieGroup<Dual<S, D>>, const D: usize>(
+pub(crate) fn inv_mul_jacobians_match_dual<
+    S: Real,
+    G: LieGroup<Scalar = Dual<S, D>>,
+    const D: usize,
+>(
     a: &[f64; D],
     b: &[f64; D],
 ) -> f64 {
@@ -717,7 +693,7 @@ pub(crate) fn inv_mul_jacobians_match_dual<S: Real, G: LieGroup<Dual<S, D>>, con
     let delta = seeded::<S, G::Tangent, D>();
     let f = x.inverse() * y;
     let check = |closed: &G::Jac, got: &G::Tangent| {
-        let want = dense_value::<S, G::Tangent, G::Jac, D>(closed);
+        let want = dense_value::<S, G::Jac, D>(closed);
         let got = lanes::<S, G::Tangent, D>(got);
         e::<Dual<S, D>>(want.as_flattened(), got.as_flattened())
     };
@@ -735,16 +711,12 @@ pub(crate) fn inv_mul_jacobians_match_dual<S: Real, G: LieGroup<Dual<S, D>>, con
 
 /// Every method of `G` at the tangents `a`, `b`, as value parts: run over `f64` and over
 /// `Dual<f64, D>`, the two must agree to the bit (`dual_value_is_plain_value`).
-pub(crate) fn probe<S: Real, G: LieGroup<S>, const D: usize>(
-    a: &[S; D],
-    b: &[S; D],
-    k: S,
+pub(crate) fn probe<G: LieGroup, const D: usize>(
+    a: &[G::Scalar; D],
+    b: &[G::Scalar; D],
+    k: G::Scalar,
 ) -> Vec<f64> {
-    type T<S, G> = <G as LieGroup<S>>::Tangent;
-    let (ta, tb) = (
-        <T<S, G> as Tangent<S>>::read_dense(a),
-        <T<S, G> as Tangent<S>>::read_dense(b),
-    );
+    let (ta, tb) = (G::Tangent::read_dense(a), G::Tangent::read_dense(b));
     let (x, y) = (G::exp(&ta), G::exp(&tb));
     let (ja, jb) = (G::jr(&ta), G::adjoint(&y));
     let cov = Matrix::from_cols([helicoid_linalg::Vector(*a); D]);
@@ -764,14 +736,14 @@ pub(crate) fn probe<S: Real, G: LieGroup<S>, const D: usize>(
         ta.sub(&tb),
         ta.neg(),
         ta.scale(k),
-        <T<S, G> as Tangent<S>>::zero(),
+        G::Tangent::zero(),
         ja.apply(&tb),
         jb.apply_transpose(&tb),
     ];
     let mut j = Vec::from([x.adjoint(), G::ad(&ta), ja, G::jr_inv(&ta), G::jl(&ta)]);
     // `Jac::inverse`'s domain is an invertible matrix: `Ad_Y` is one for every `Y`, and `J_r` is
     // where `θ < 2π`, which a tangent of `sin`s keeps (`θ ≤ √3`); at `θ ~ 1e63` it reads `nnᵗ`.
-    let jc = G::jr(&<T<S, G> as Tangent<S>>::read_dense(&a.map(|x| x.sin())));
+    let jc = G::jr(&G::Tangent::read_dense(&a.map(|x| x.sin())));
     j.extend([
         G::jl_inv(&ta),
         ja.mul(&jb),
@@ -779,7 +751,7 @@ pub(crate) fn probe<S: Real, G: LieGroup<S>, const D: usize>(
         jb.inverse(),
         jb.neg(),
     ]);
-    j.push(<G::Jac as Jac<S, G::Tangent>>::identity());
+    j.push(G::Jac::identity());
     for (p, q) in [
         x.rplus_jacobians(&tb),
         x.lplus_jacobians(&tb),
@@ -792,14 +764,14 @@ pub(crate) fn probe<S: Real, G: LieGroup<S>, const D: usize>(
     }
     j.extend([x.inverse_jacobian::<Right>(), x.inverse_jacobian::<Left>()]);
     for v in g {
-        out.extend(dt::<S, G, D>(&v.log()));
+        out.extend(dt::<G, D>(&v.log()));
     }
     for v in &t {
-        out.extend(dt::<S, G, D>(v));
+        out.extend(dt::<G, D>(v));
     }
     out.push(ta.dot(&tb).value_f64());
     for v in &j {
-        out.extend(dj::<S, G, D>(v).as_flattened());
+        out.extend(dj::<G, D>(v).as_flattened());
     }
     let s = ja.sandwich::<D>(&cov);
     out.extend((0..D * D).map(|i| s.get(i % D, i / D).value_f64()));
@@ -858,6 +830,9 @@ impl Rng {
         z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
         z ^ (z >> 31)
     }
+    pub(crate) fn unit(&mut self) -> f64 {
+        (self.next() >> 11) as f64 / (1_u64 << 53) as f64
+    }
     pub(crate) fn unif(&mut self) -> f64 {
         (self.next() >> 11) as f64 / 2_f64.powi(52) - 1.0
     }
@@ -913,6 +888,19 @@ pub(crate) fn cov<S: Sample, const D: usize>(
     }))
 }
 
+/// Asserts `‖a − b‖_∞ ≤ tol` and equal lengths.
+pub(crate) fn close(a: &[f64], b: &[f64], tol: f64) {
+    let err = a
+        .iter()
+        .zip(b)
+        .map(|(x, y)| (x - y).abs())
+        .fold(0.0, f64::max);
+    assert!(
+        a.len() == b.len() && err <= tol,
+        "{a:?} vs {b:?} (tol {tol})"
+    );
+}
+
 /// `so3::chordal_mean`'s equivariance (`0122` decision 6): the mean of `{Q Rᵢ Q'}` is `Q R̄ Q'`
 /// and `λ` is unchanged. The worst of `gerr` between the two means and `e` between the two `λ`.
 pub(crate) fn chordal_equivariance<S: Real>(
@@ -924,7 +912,7 @@ pub(crate) fn chordal_equivariance<S: Real>(
     let moved = samples.iter().map(|&(x, w)| (q * x * q2, w));
     let (rm, lm) = crate::so3::chordal_mean(moved);
     worst(
-        gerr::<S, crate::SO3<S>, 3>(&rm, &(q * r * q2)),
+        gerr::<crate::SO3<S>, 3>(&rm, &(q * r * q2)),
         e::<S>(&lm.0.map(S::value_f64), &l.0.map(S::value_f64)),
     )
 }
@@ -934,7 +922,7 @@ pub(crate) fn chordal_equivariance<S: Real>(
 pub(crate) fn chordal_idempotence<S: Real>(r: crate::SO3<S>, w: S, n: usize) -> f64 {
     let (m, l) = crate::so3::chordal_mean(core::iter::repeat_n((r, w), n));
     worst(
-        gerr::<S, crate::SO3<S>, 3>(&m, &r),
+        gerr::<crate::SO3<S>, 3>(&m, &r),
         e::<S>(&l.0.map(S::value_f64), &[1.0; 3]),
     )
 }
@@ -956,7 +944,7 @@ pub(crate) fn chordal_weight_scaling<S: Real>(samples: &[(crate::SO3<S>, S)], k:
         return 0.0;
     }
     worst(
-        gerr::<S, crate::SO3<S>, 3>(&b.0, &a.0),
+        gerr::<crate::SO3<S>, 3>(&b.0, &a.0),
         e::<S>(&b.1 .0.map(S::value_f64), &a.1 .0.map(S::value_f64)),
     )
 }
@@ -1004,74 +992,74 @@ macro_rules! laws_for {
         mod $m {
             use super::*;
             use $crate::laws::{self, cov, sample, tangent, within, Sample};
-            use $crate::LieGroup;
+            use $crate::{LieGroup, Manifold};
             use proptest::prelude::*;
 
             type S = $S;
             type Gp = $G<S>;
             const D: usize = $D;
 
-            fn t(v: &[f64; D]) -> <Gp as LieGroup<S>>::Tangent {
-                tangent::<S, Gp, D>(v)
+            fn t(v: &[f64; D]) -> <Gp as Manifold>::Tangent {
+                tangent::<Gp, D>(v)
             }
             fn g(v: &[f64; D]) -> Gp {
                 Gp::exp(&t(v))
             }
-            fn j(v: &[f64; D]) -> <Gp as LieGroup<S>>::Jac {
+            fn j(v: &[f64; D]) -> <Gp as LieGroup>::Jac {
                 $jac::<S>(v)
             }
 
             proptest! {
                 #[test]
                 fn group_axioms(a in sample::<D>(), b in sample::<D>(), c in sample::<D>()) {
-                    within(laws::group_axioms::<S, Gp, D>(g(&a), g(&b), g(&c)), $B.axioms)?;
+                    within(laws::group_axioms::<Gp, D>(g(&a), g(&b), g(&c)), $B.axioms)?;
                 }
                 #[test]
                 fn exp_log_roundtrip(a in sample::<D>(), b in sample::<D>()) {
-                    within(laws::exp_log_roundtrip::<S, Gp, D>(&t(&a), &g(&b)), $B.exp_log)?;
+                    within(laws::exp_log_roundtrip::<Gp, D>(&t(&a), &g(&b)), $B.exp_log)?;
                 }
                 #[test]
                 fn adjoint_identity(a in sample::<D>(), b in sample::<D>()) {
-                    within(laws::adjoint_identity::<S, Gp, D>(&g(&a), &t(&b)), $B.adjoint)?;
+                    within(laws::adjoint_identity::<Gp, D>(&g(&a), &t(&b)), $B.adjoint)?;
                 }
                 #[test]
                 fn jl_is_ad_jr(a in sample::<D>()) {
-                    within(laws::jl_is_ad_jr::<S, Gp, D>(&t(&a)), $B.jl_ad_jr)?;
+                    within(laws::jl_is_ad_jr::<Gp, D>(&t(&a)), $B.jl_ad_jr)?;
                 }
                 #[test]
                 fn plus_minus(a in sample::<D>(), b in sample::<D>(), c in sample::<D>()) {
-                    within(laws::plus_minus::<S, Gp, D>(&g(&a), &g(&b), &t(&c)), $B.plus_minus)?;
+                    within(laws::plus_minus::<Gp, D>(&g(&a), &g(&b), &t(&c)), $B.plus_minus)?;
                 }
                 #[test]
                 fn jacobian_rows(a in sample::<D>(), b in sample::<D>(), c in sample::<D>()) {
-                    within(laws::jacobian_rows::<S, Gp, D>(&g(&a), &g(&b), &t(&c)), $B.rows)?;
+                    within(laws::jacobian_rows::<Gp, D>(&g(&a), &g(&b), &t(&c)), $B.rows)?;
                 }
                 #[test]
                 fn ad_consistency(a in sample::<D>(), b in sample::<D>(), c in sample::<D>()) {
-                    within(laws::ad_consistency::<S, Gp, D>(&t(&a), &t(&b), &t(&c)), $B.ad)?;
+                    within(laws::ad_consistency::<Gp, D>(&t(&a), &t(&b), &t(&c)), $B.ad)?;
                 }
                 #[test]
                 fn side_delegation(a in sample::<D>(), b in sample::<D>(), c in sample::<D>()) {
-                    within(laws::side_delegation::<S, Gp, D>(&g(&a), &g(&b), &t(&c)), $B.sides)?;
+                    within(laws::side_delegation::<Gp, D>(&g(&a), &g(&b), &t(&c)), $B.sides)?;
                 }
                 #[test]
                 fn tangent_dense_order(a in sample::<D>(), b in sample::<D>(), c in sample::<D>()) {
                     let k = S::sample(c[0], 0);
-                    within(laws::tangent_dense_order::<S, Gp, D>(&t(&a), &t(&b), k), $B.tangent_order)?;
+                    within(laws::tangent_dense_order::<Gp, D>(&t(&a), &t(&b), k), $B.tangent_order)?;
                 }
                 #[test]
                 fn jac_dense_order(a in sample::<D>(), b in sample::<D>(), c in sample::<D>()) {
-                    within(laws::jac_dense_order::<S, Gp, D>(&j(&a), &j(&b), &t(&c)), $B.jac_order)?;
+                    within(laws::jac_dense_order::<Gp, D>(&j(&a), &j(&b), &t(&c)), $B.jac_order)?;
                 }
                 #[test]
                 fn sandwich_matches_dense(a in sample::<D>(), b in sample::<D>(), c in sample::<D>()) {
-                    let s = laws::sandwich_matches_dense::<S, Gp, D>(&j(&a), &cov::<S, D>(&a, &b, &c));
+                    let s = laws::sandwich_matches_dense::<Gp, D>(&j(&a), &cov::<S, D>(&a, &b, &c));
                     within(s, $B.sandwich)?;
                 }
                 #[test]
                 fn geodesic(a in sample::<D>(), b in sample::<D>(), c in sample::<D>()) {
                     let at = S::sample(c[0], 0);
-                    let legs = laws::geodesic_legs::<S, Gp, D>(&g(&a), &t(&b), &g(&c), at);
+                    let legs = laws::geodesic_legs::<Gp, D>(&g(&a), &t(&b), &g(&c), at);
                     for ((name, v), bound) in
                         laws::GEODESIC_LEGS.iter().zip(legs).zip($B.geodesic)
                     {
@@ -1094,7 +1082,7 @@ macro_rules! laws_for {
                     // the measurement has to sample what the bound bounds.
                     let (a, b, c) = (rng.shaped::<D>(), rng.shaped::<D>(), rng.shaped::<D>());
                     let s = S::sample(c[0], 0);
-                    let legs = laws::geodesic_legs::<S, Gp, D>(&g(&a), &t(&b), &g(&c), s);
+                    let legs = laws::geodesic_legs::<Gp, D>(&g(&a), &t(&b), &g(&c), s);
                     for (acc, v) in w.iter_mut().zip(legs) {
                         *acc = laws::worst(*acc, v);
                     }
@@ -1137,7 +1125,7 @@ macro_rules! laws_for {
                 k in proptest::num::f64::ANY,
             ) {
                 type D3 = helicoid_linalg::Dual<f64, $D>;
-                let plain = $crate::laws::probe::<f64, $G<f64>, $D>(&a, &b, k);
+                let plain = $crate::laws::probe::<$G<f64>, $D>(&a, &b, k);
                 for poison in [false, true] {
                     let lift = |v: &[f64; $D]| -> [D3; $D] {
                         // The three poison lanes cycle over `DOF`; at `DOF = 3` this is the array.
@@ -1151,7 +1139,7 @@ macro_rules! laws_for {
                             helicoid_linalg::Dual::variable(v[i], i)
                         })
                     };
-                    let dual = $crate::laws::probe::<D3, $G<D3>, $D>(
+                    let dual = $crate::laws::probe::<$G<D3>, $D>(
                         &lift(&a), &lift(&b), D3::constant(k));
                     proptest::prop_assert_eq!(plain.len(), dual.len());
                     for (p, d) in plain.iter().zip(&dual) {
@@ -1181,63 +1169,57 @@ pub(crate) const CHART_LEGS: [&str; 4] = [
 /// CH.2's round trips at a base `x`: `retract(0) = x`, `local(retract(δ)) = δ` (`θ < π`),
 /// `retract(local(y)) = y` (every `y`, CH.4(a)), `local(x) = 0`. Points are compared by [`gerr`],
 /// tangents by [`terr`].
-pub(crate) fn chart_legs<S, G, C, const D: usize>(x: &G, delta: &G::Tangent, y: &G) -> [f64; 4]
+pub(crate) fn chart_legs<G, C, const D: usize>(x: &G, delta: &G::Tangent, y: &G) -> [f64; 4]
 where
-    S: Real,
-    G: LieGroup<S>,
-    C: Chart<S, G, Tangent = G::Tangent>,
+    G: LieGroup,
+    C: Chart<Point = G, Scalar = G::Scalar, Tangent = G::Tangent>,
 {
     let c = C::at(x);
-    let zero = <G::Tangent as Tangent<S>>::zero();
+    let zero = G::Tangent::zero();
     [
-        gerr::<S, G, D>(&c.retract(&zero), x),
-        terr::<S, G, D>(&c.local(&c.retract(delta)), delta),
-        gerr::<S, G, D>(&c.retract(&c.local(y)), y),
-        terr::<S, G, D>(&c.local(x), &zero),
+        gerr::<G, D>(&c.retract(&zero), x),
+        terr::<G, D>(&c.local(&c.retract(delta)), delta),
+        gerr::<G, D>(&c.retract(&c.local(y)), y),
+        terr::<G, D>(&c.local(x), &zero),
     ]
 }
 
 /// Whether `local_with_jacobian(y)` is `(local(y), local_jacobian(y))` to the bit, the contract of
 /// every override (`0060` decision 3): a fused path is a cost, never a value.
-pub(crate) fn local_with_jacobian_is_the_two_calls<S, G, C, const D: usize>(x: &G, y: &G) -> bool
+pub(crate) fn local_with_jacobian_is_the_two_calls<G, C, const D: usize>(x: &G, y: &G) -> bool
 where
-    S: Real,
-    G: LieGroup<S>,
-    C: Chart<S, G, Tangent = G::Tangent>,
+    G: LieGroup,
+    C: Chart<Point = G, Scalar = G::Scalar, Tangent = G::Tangent>,
 {
     let c = C::at(x);
     let (t, j) = c.local_with_jacobian(y);
     let bits = |v: [f64; D]| v.map(f64::to_bits);
-    let jbits = |m: &C::Jac| {
-        dense::<S, G::Tangent, C::Jac, D>(m).map(|col| col.map(|e| e.value_f64().to_bits()))
-    };
-    bits(dt::<S, G, D>(&t)) == bits(dt::<S, G, D>(&c.local(y)))
+    let jbits = |m: &C::Jac| dense::<C::Jac, D>(m).map(|col| col.map(|e| e.value_f64().to_bits()));
+    bits(dt::<G, D>(&t)) == bits(dt::<G, D>(&c.local(y)))
         && jbits(&j) == jbits(&c.local_jacobian(y))
 }
 
 /// The tangent whose dense components are `v`, each a `Dual` constant.
-fn lift_dual<S: Real, T: Tangent<Dual<S, D>>, const D: usize>(v: &[f64; D]) -> T {
+fn lift_dual<S: Real, T: Tangent<Scalar = Dual<S, D>>, const D: usize>(v: &[f64; D]) -> T {
     T::read_dense(&v.map(|x| Dual::constant(S::lit(x))))
 }
 
 /// The tangent `η` whose lane `i` is `∂/∂η_i`, valued `0`.
-fn seeded<S: Real, T: Tangent<Dual<S, D>>, const D: usize>() -> T {
+fn seeded<S: Real, T: Tangent<Scalar = Dual<S, D>>, const D: usize>() -> T {
     let seeds: [Dual<S, D>; D] = array::from_fn(|i| Dual::variable(S::zero(), i));
     T::read_dense(&seeds)
 }
 
 /// The `D x D` in a tangent's derivative lanes, column-major as [`dense`] reads a `Jac`.
-fn lanes<S: Real, T: Tangent<Dual<S, D>>, const D: usize>(t: &T) -> [[f64; D]; D] {
+fn lanes<S: Real, T: Tangent<Scalar = Dual<S, D>>, const D: usize>(t: &T) -> [[f64; D]; D] {
     let mut buf = [Dual::constant(S::zero()); D];
     t.write_dense(&mut buf);
     array::from_fn(|col| array::from_fn(|row| buf[row].d[col].value_f64()))
 }
 
 /// The value lanes of a chart Jacobian as a dense `f64` matrix, column-major.
-fn dense_value<S: Real, T: Tangent<Dual<S, D>>, J: Jac<Dual<S, D>, T>, const D: usize>(
-    j: &J,
-) -> [[f64; D]; D] {
-    dense::<Dual<S, D>, T, J, D>(j).map(|col| col.map(|x| x.value_f64()))
+fn dense_value<S: Real, J: Jac<Scalar = Dual<S, D>>, const D: usize>(j: &J) -> [[f64; D]; D] {
+    dense::<J, D>(j).map(|col| col.map(|x| x.value_f64()))
 }
 
 /// `a b` for column-major `D x D` matrices (`m[c][r]`).
@@ -1256,8 +1238,8 @@ pub(crate) fn chart_jacobians_match_dual<S, G, C, const D: usize>(
 ) -> f64
 where
     S: Real,
-    G: LieGroup<Dual<S, D>>,
-    C: Chart<Dual<S, D>, G, Tangent = G::Tangent>,
+    G: LieGroup<Scalar = Dual<S, D>>,
+    C: Chart<Point = G, Scalar = Dual<S, D>, Tangent = G::Tangent>,
 {
     let x = G::exp(&lift_dual::<S, G::Tangent, D>(a));
     let (delta, other) = (
@@ -1270,8 +1252,8 @@ where
     let rj = lanes::<S, G::Tangent, D>(&C::at(&y).local(&chart.retract(&delta.add(&eta))));
     let y2 = chart.retract(&other);
     let lj = lanes::<S, G::Tangent, D>(&chart.local(&C::at(&y2).retract(&eta)));
-    let want_rj = dense_value::<S, G::Tangent, C::Jac, D>(&chart.retract_jacobian(&delta));
-    let want_lj = dense_value::<S, G::Tangent, C::Jac, D>(&chart.local_jacobian(&y2));
+    let want_rj = dense_value::<S, C::Jac, D>(&chart.retract_jacobian(&delta));
+    let want_lj = dense_value::<S, C::Jac, D>(&chart.local_jacobian(&y2));
     worst(
         e::<Dual<S, D>>(want_rj.as_flattened(), rj.as_flattened()),
         e::<Dual<S, D>>(want_lj.as_flattened(), lj.as_flattened()),
@@ -1285,9 +1267,9 @@ pub(crate) fn transition_dual<S, G, C1, C2, const D: usize>(
 ) -> [[f64; D]; D]
 where
     S: Real,
-    G: LieGroup<Dual<S, D>>,
-    C1: Chart<Dual<S, D>, G, Tangent = G::Tangent>,
-    C2: Chart<Dual<S, D>, G, Tangent = G::Tangent>,
+    G: LieGroup<Scalar = Dual<S, D>>,
+    C1: Chart<Point = G, Scalar = Dual<S, D>, Tangent = G::Tangent>,
+    C2: Chart<Point = G, Scalar = Dual<S, D>, Tangent = G::Tangent>,
 {
     let eta = seeded::<S, G::Tangent, D>();
     lanes::<S, G::Tangent, D>(&C2::at(x).local(&C1::at(x).retract(&delta.add(&eta))))
@@ -1301,15 +1283,15 @@ pub(crate) fn transition_matches<S, G, C1, C2, J, const D: usize>(
 ) -> f64
 where
     S: Real,
-    G: LieGroup<Dual<S, D>>,
-    C1: Chart<Dual<S, D>, G, Tangent = G::Tangent>,
-    C2: Chart<Dual<S, D>, G, Tangent = G::Tangent>,
-    J: Jac<Dual<S, D>, G::Tangent>,
+    G: LieGroup<Scalar = Dual<S, D>>,
+    C1: Chart<Point = G, Scalar = Dual<S, D>, Tangent = G::Tangent>,
+    C2: Chart<Point = G, Scalar = Dual<S, D>, Tangent = G::Tangent>,
+    J: Jac<Scalar = Dual<S, D>, Tangent = G::Tangent>,
 {
     let x = G::exp(&lift_dual::<S, G::Tangent, D>(a));
-    let zero = <G::Tangent as Tangent<Dual<S, D>>>::zero();
+    let zero = G::Tangent::zero();
     let got = transition_dual::<S, G, C1, C2, D>(&x, &zero);
-    let want = dense_value::<S, G::Tangent, J, D>(&closed(&x));
+    let want = dense_value::<S, J, D>(&closed(&x));
     e::<Dual<S, D>>(want.as_flattened(), got.as_flattened())
 }
 
@@ -1320,22 +1302,22 @@ where
 pub(crate) fn change_of_chart<S, G, C1, C2, const D: usize>(a: &[f64; D], b: &[f64; D]) -> f64
 where
     S: Real,
-    G: LieGroup<Dual<S, D>>,
-    C1: Chart<Dual<S, D>, G, Tangent = G::Tangent>,
-    C2: Chart<Dual<S, D>, G, Tangent = G::Tangent>,
+    G: LieGroup<Scalar = Dual<S, D>>,
+    C1: Chart<Point = G, Scalar = Dual<S, D>, Tangent = G::Tangent>,
+    C2: Chart<Point = G, Scalar = Dual<S, D>, Tangent = G::Tangent>,
 {
     let x = G::exp(&lift_dual::<S, G::Tangent, D>(a));
     let delta = lift_dual::<S, G::Tangent, D>(b);
-    let zero = <G::Tangent as Tangent<Dual<S, D>>>::zero();
+    let zero = G::Tangent::zero();
     let (c1, c2) = (C1::at(&x), C2::at(&x));
     let y = c1.retract(&delta);
     let dphi = transition_dual::<S, G, C1, C2, D>(&x, &delta);
     let psi = transition_dual::<S, G, C1, C2, D>(&y, &zero);
     let phi = c2.local(&y);
-    let rj1 = dense_value::<S, G::Tangent, C1::Jac, D>(&c1.retract_jacobian(&delta));
-    let rj2 = dense_value::<S, G::Tangent, C2::Jac, D>(&c2.retract_jacobian(&phi));
-    let lj1 = dense_value::<S, G::Tangent, C1::Jac, D>(&c1.local_jacobian(&y));
-    let lj2 = dense_value::<S, G::Tangent, C2::Jac, D>(&c2.local_jacobian(&y));
+    let rj1 = dense_value::<S, C1::Jac, D>(&c1.retract_jacobian(&delta));
+    let rj2 = dense_value::<S, C2::Jac, D>(&c2.retract_jacobian(&phi));
+    let lj1 = dense_value::<S, C1::Jac, D>(&c1.local_jacobian(&y));
+    let lj2 = dense_value::<S, C2::Jac, D>(&c2.local_jacobian(&y));
     worst(
         e::<Dual<S, D>>(
             matmul(&rj2, &dphi).as_flattened(),
@@ -1375,7 +1357,7 @@ pub(crate) fn frame_equivariance<S: Real>(q: SO3<S>, x: Vec3<S>, z: Vec3<S>) -> 
     if !(valid.all() && valid_q.all()) {
         return 0.0;
     }
-    let d = dt::<S, SO3<S>, 3>(&rq.rminus(&(q * r)));
+    let d = dt::<SO3<S>, 3>(&rq.rminus(&(q * r)));
     norm(&d) * sin.value_f64() / unit::<S>()
 }
 

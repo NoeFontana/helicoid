@@ -123,7 +123,7 @@ pub fn chordal_mean<S: Real>(samples: impl IntoIterator<Item = (SO3<S>, S)>) -> 
 /// # Domain
 ///
 /// [`LieGroup::geodesic`]'s.
-pub fn geodesic<S: Real, G: LieGroup<S>>(x0: &G, x1: &G, t: S) -> G {
+pub fn geodesic<G: LieGroup>(x0: &G, x1: &G, t: G::Scalar) -> G {
     x0.rplus(&x1.rminus(x0).scale(t))
 }
 
@@ -145,7 +145,7 @@ pub fn so3_inv_act_jacobian<S: Real, Sd: Side>(
         "so3_inv_act_jacobian: the view is not 3 x 3"
     );
     let a = r.inverse().act_jacobians::<Sd>(v).0;
-    let b = dense::<S, _, Mat3<S>, 3>(&r.inverse_jacobian::<Sd>());
+    let b = dense::<Mat3<S>, 3>(&r.inverse_jacobian::<Sd>());
     product_into(&a, &b, out);
 }
 
@@ -167,7 +167,7 @@ pub fn se3_inv_act_jacobian<S: Real, Sd: Side>(
         "se3_inv_act_jacobian: the view is not 3 x 6"
     );
     let a = x.inverse().act_jacobians::<Sd>(p).0;
-    let b = dense::<S, _, SEn3Jac<S, 1>, 6>(&x.inverse_jacobian::<Sd>());
+    let b = dense::<SEn3Jac<S, 1>, 6>(&x.inverse_jacobian::<Sd>());
     product_into(&a, &b, out);
 }
 
@@ -235,12 +235,12 @@ pub fn renormalize<S: Real>(q: &Quat<S>) -> Quat<S> {
 /// strides and not a constructor, because `StridedMut`'s lifetime is a parameter of the type, so
 /// `row_major` is early-bound and cannot be passed as a `for<'a>` callback. One body, so the poison
 /// has one place to be kept rather than two to be kept in step.
-pub(crate) fn dense_oriented<S: Real, T: Tangent<S>, J: Jac<S, T>, const D: usize>(
+pub(crate) fn dense_oriented<J: Jac, const D: usize>(
     j: &J,
     rs: usize,
     cs: usize,
-) -> [[S; D]; D] {
-    let mut m = [[S::zero() / S::zero(); D]; D];
+) -> [[J::Scalar; D]; D] {
+    let mut m = [[J::Scalar::zero() / J::Scalar::zero(); D]; D];
     j.write_dense(&mut StridedMut::with_strides(
         m.as_flattened_mut(),
         D,
@@ -252,7 +252,7 @@ pub(crate) fn dense_oriented<S: Real, T: Tangent<S>, J: Jac<S, T>, const D: usiz
 }
 
 /// [`dense_oriented`] row-major (`m[r][c]`), the orientation every twin here reads.
-pub(crate) fn dense<S: Real, T: Tangent<S>, J: Jac<S, T>, const D: usize>(j: &J) -> [[S; D]; D] {
+pub(crate) fn dense<J: Jac, const D: usize>(j: &J) -> [[J::Scalar; D]; D] {
     dense_oriented(j, D, 1)
 }
 
@@ -293,17 +293,13 @@ pub fn sen3jac_mul<S: Real, const N: usize, const D: usize>(
         out.rows() == D && out.cols() == D,
         "sen3jac_mul: the view is not D x D"
     );
-    mul_dense::<S, _, _, D>(a, b, out);
+    mul_dense::<SEn3Jac<S, N>, D>(a, b, out);
 }
 
 /// The dense product of two `Jac`s, row by column, summed left to right: the body of every
 /// `*jac_mul` twin.
-fn mul_dense<S: Real, T: Tangent<S>, J: Jac<S, T>, const D: usize>(
-    a: &J,
-    b: &J,
-    out: &mut StridedMut<'_, S>,
-) {
-    let (x, y) = (dense::<S, _, _, D>(a), dense::<S, _, _, D>(b));
+fn mul_dense<J: Jac, const D: usize>(a: &J, b: &J, out: &mut StridedMut<'_, J::Scalar>) {
+    let (x, y) = (dense::<J, D>(a), dense::<J, D>(b));
     for (r, row) in x.iter().enumerate() {
         for c in 0..D {
             out.set(r, c, sum(row.iter().zip(&y).map(|(a, yk)| *a * yk[c])));
@@ -329,7 +325,7 @@ pub fn sen3jac_add<S: Real, const N: usize, const D: usize>(
         out.rows() == D && out.cols() == D,
         "sen3jac_add: the view is not D x D"
     );
-    add_dense::<S, _, _, D>(a, b, out);
+    add_dense::<SEn3Jac<S, N>, D>(a, b, out);
 }
 
 /// The twin of [`SEn3Jac::scale`](Jac::scale): the dense `dense(j) k`, entry by entry, structural
@@ -352,16 +348,12 @@ pub fn sen3jac_scale<S: Real, const N: usize, const D: usize>(
         out.rows() == D && out.cols() == D,
         "sen3jac_scale: the view is not D x D"
     );
-    scale_dense::<S, _, _, D>(j, k, out);
+    scale_dense::<SEn3Jac<S, N>, D>(j, k, out);
 }
 
 /// The dense entrywise sum of two `Jac`s: the body of every `*jac_add` twin.
-fn add_dense<S: Real, T: Tangent<S>, J: Jac<S, T>, const D: usize>(
-    a: &J,
-    b: &J,
-    out: &mut StridedMut<'_, S>,
-) {
-    let (x, y) = (dense::<S, _, _, D>(a), dense::<S, _, _, D>(b));
+fn add_dense<J: Jac, const D: usize>(a: &J, b: &J, out: &mut StridedMut<'_, J::Scalar>) {
+    let (x, y) = (dense::<J, D>(a), dense::<J, D>(b));
     for (r, (xr, yr)) in x.iter().zip(&y).enumerate() {
         for (c, (u, v)) in xr.iter().zip(yr).enumerate() {
             out.set(r, c, *u + *v);
@@ -371,12 +363,8 @@ fn add_dense<S: Real, T: Tangent<S>, J: Jac<S, T>, const D: usize>(
 
 /// The dense entrywise `x k` of a `Jac`, in `Matrix::scale`'s operand order: the body of every
 /// `*jac_scale` twin.
-fn scale_dense<S: Real, T: Tangent<S>, J: Jac<S, T>, const D: usize>(
-    j: &J,
-    k: S,
-    out: &mut StridedMut<'_, S>,
-) {
-    let x = dense::<S, _, _, D>(j);
+fn scale_dense<J: Jac, const D: usize>(j: &J, k: J::Scalar, out: &mut StridedMut<'_, J::Scalar>) {
+    let x = dense::<J, D>(j);
     for (r, row) in x.iter().enumerate() {
         for (c, v) in row.iter().enumerate() {
             out.set(r, c, *v * k);
@@ -429,18 +417,23 @@ pub fn sen3jac_inverse<S: Real, const N: usize, const D: usize>(
         out.rows() == D && out.cols() == D,
         "sen3jac_inverse: the view is not D x D"
     );
-    inverse_dense::<S, _, _, D>(j, out);
+    inverse_dense::<SEn3Jac<S, N>, D>(j, out);
 }
 
 /// Gauss–Jordan with partial pivoting on the dense matrix: the body of every `*jac_inverse` twin.
-fn inverse_dense<S: Real, T: Tangent<S>, J: Jac<S, T>, const D: usize>(
-    j: &J,
-    out: &mut StridedMut<'_, S>,
-) {
-    let mut m = dense::<S, _, _, D>(j);
+fn inverse_dense<J: Jac, const D: usize>(j: &J, out: &mut StridedMut<'_, J::Scalar>) {
+    let mut m = dense::<J, D>(j);
     for r in 0..D {
         for c in 0..D {
-            out.set(r, c, if r == c { S::one() } else { S::zero() });
+            out.set(
+                r,
+                c,
+                if r == c {
+                    J::Scalar::one()
+                } else {
+                    J::Scalar::zero()
+                },
+            );
         }
     }
     for k in 0..D {
@@ -448,17 +441,20 @@ fn inverse_dense<S: Real, T: Tangent<S>, J: Jac<S, T>, const D: usize>(
             let swap = m[k][k].abs().lt(m[r][k].abs());
             let (head, tail) = m.split_at_mut(r);
             for (p, q) in head[k].iter_mut().zip(tail[0].iter_mut()) {
-                (*p, *q) = (S::select(swap, *q, *p), S::select(swap, *p, *q));
+                (*p, *q) = (
+                    J::Scalar::select(swap, *q, *p),
+                    J::Scalar::select(swap, *p, *q),
+                );
             }
             for c in 0..D {
                 let (p, q) = (out.get(k, c), out.get(r, c));
-                out.set(k, c, S::select(swap, q, p));
-                out.set(r, c, S::select(swap, p, q));
+                out.set(k, c, J::Scalar::select(swap, q, p));
+                out.set(r, c, J::Scalar::select(swap, p, q));
             }
         }
         let pivot = m[k][k];
         debug_assert!(
-            S::zero().lt(pivot.abs()).all(),
+            J::Scalar::zero().lt(pivot.abs()).all(),
             "reference: a zero or NaN pivot"
         );
         for x in &mut m[k] {
@@ -504,16 +500,12 @@ pub fn sen3jac_apply<S: Real, const N: usize, const D: usize>(
         x.len() == D && out.len() == D,
         "sen3jac_apply: an operand is not D long"
     );
-    apply_dense::<S, _, _, D>(j, x, out);
+    apply_dense::<SEn3Jac<S, N>, D>(j, x, out);
 }
 
 /// `J x` on the dense matrix, each row summed left to right.
-fn apply_dense<S: Real, T: Tangent<S>, J: Jac<S, T>, const D: usize>(
-    j: &J,
-    x: &[S],
-    out: &mut [S],
-) {
-    let m = dense::<S, _, _, D>(j);
+fn apply_dense<J: Jac, const D: usize>(j: &J, x: &[J::Scalar], out: &mut [J::Scalar]) {
+    let m = dense::<J, D>(j);
     for (o, row) in out.iter_mut().zip(&m) {
         *o = sum(row.iter().zip(x).map(|(a, b)| *a * *b));
     }
@@ -541,16 +533,12 @@ pub fn sen3jac_apply_transpose<S: Real, const N: usize, const D: usize>(
         x.len() == D && out.len() == D,
         "sen3jac_apply_transpose: an operand is not D long"
     );
-    apply_transpose_dense::<S, _, _, D>(j, x, out);
+    apply_transpose_dense::<SEn3Jac<S, N>, D>(j, x, out);
 }
 
 /// `Jᵀ x` on the dense matrix, each column summed top to bottom.
-fn apply_transpose_dense<S: Real, T: Tangent<S>, J: Jac<S, T>, const D: usize>(
-    j: &J,
-    x: &[S],
-    out: &mut [S],
-) {
-    let m = dense::<S, _, _, D>(j);
+fn apply_transpose_dense<J: Jac, const D: usize>(j: &J, x: &[J::Scalar], out: &mut [J::Scalar]) {
+    let m = dense::<J, D>(j);
     for (r, o) in (0..D).zip(out.iter_mut()) {
         *o = sum(m.iter().zip(x).map(|(row, b)| row[r] * *b));
     }
@@ -600,7 +588,7 @@ pub fn sen3jac_sandwich<S: Real, const N: usize, const D: usize>(
         out.rows() == D && out.cols() == D,
         "sen3jac_sandwich: the view is not D x D"
     );
-    sandwich_dense(&dense::<S, _, _, D>(j), cov, out);
+    sandwich_dense(&dense::<SEn3Jac<S, N>, D>(j), cov, out);
 }
 
 /// The twin of [`ProductJac::sandwich`](Jac::sandwich): the dense `dense(j) Σ dense(j)ᵀ`, every
@@ -622,7 +610,7 @@ pub fn sen3jac_sandwich<S: Real, const N: usize, const D: usize>(
 /// let j: ProductJac<RnJac<f64, 2>, RnJac<f64, 3>> = Jac::identity();
 /// let (mut out, cov) = ([0.0; 36], Matrix::<f64, 6, 6>::identity());
 /// let mut view = StridedMut::col_major(&mut out, 6, 6);
-/// reference::productjac_sandwich::<f64, _, _, _, _, 6>(&j, &cov, &mut view);
+/// reference::productjac_sandwich::<_, _, 6>(&j, &cov, &mut view);
 /// ```
 ///
 /// Positive control:
@@ -633,26 +621,23 @@ pub fn sen3jac_sandwich<S: Real, const N: usize, const D: usize>(
 /// let j: ProductJac<RnJac<f64, 2>, RnJac<f64, 3>> = Jac::identity();
 /// let (mut out, cov) = ([0.0; 25], Matrix::<f64, 5, 5>::identity());
 /// let mut view = StridedMut::col_major(&mut out, 5, 5);
-/// reference::productjac_sandwich::<f64, _, _, _, _, 5>(&j, &cov, &mut view);
+/// reference::productjac_sandwich::<_, _, 5>(&j, &cov, &mut view);
 /// assert_eq!(out[0].to_bits(), 1.0_f64.to_bits());
 /// ```
-pub fn productjac_sandwich<S, TA, TB, JA, JB, const D: usize>(
+pub fn productjac_sandwich<JA, JB, const D: usize>(
     j: &ProductJac<JA, JB>,
-    cov: &Matrix<S, D, D>,
-    out: &mut StridedMut<'_, S>,
+    cov: &Matrix<JA::Scalar, D, D>,
+    out: &mut StridedMut<'_, JA::Scalar>,
 ) where
-    S: Real,
-    TA: Tangent<S>,
-    TB: Tangent<S>,
-    JA: Jac<S, TA>,
-    JB: Jac<S, TB>,
+    JA: Jac,
+    JB: Jac<Scalar = JA::Scalar>,
 {
-    const { assert!(D == <(TA, TB) as Tangent<S>>::DOF) };
+    const { assert!(D == <(JA::Tangent, JB::Tangent) as Tangent>::DOF) };
     debug_assert!(
         out.rows() == D && out.cols() == D,
         "productjac_sandwich: the view is not D x D"
     );
-    sandwich_dense(&dense::<S, (TA, TB), ProductJac<JA, JB>, D>(j), cov, out);
+    sandwich_dense(&dense::<ProductJac<JA, JB>, D>(j), cov, out);
 }
 
 /// The twin of [`Gaussian::between`] (`NUMERICS.md` §14, `0124`): `J Σ Jᵀ` with the dense
@@ -668,17 +653,16 @@ pub fn productjac_sandwich<S, TA, TB, JA, JB, const D: usize>(
 /// `D2 == 2 D == 2 G::DOF` (a build-time assertion) and `out` is `D x D`, checked by
 /// `debug_assert!`; a smaller view panics in the strided access, the one documented panic class
 /// (D11).
-pub fn gaussian_between<S, G, Sd, const D: usize, const D2: usize>(
-    joint: &Gaussian<S, Product<G, G>, Sd, D2>,
-    out: &mut StridedMut<'_, S>,
+pub fn gaussian_between<G, Sd, const D: usize, const D2: usize>(
+    joint: &Gaussian<Product<G, G>, Sd, D2>,
+    out: &mut StridedMut<'_, G::Scalar>,
 ) where
-    S: Real,
-    G: LieGroup<S>,
+    G: LieGroup,
     Sd: Side,
 {
     let (a, b) = joint.mean.parts();
     let (jb, ja) = b.inv_mul_jacobians::<Sd>(a);
-    joint_sandwich::<S, G, D, D2>(&ja, &jb, joint.cov(), out);
+    joint_sandwich::<G, D, D2>(&ja, &jb, joint.cov(), out);
 }
 
 /// The twin of [`Gaussian::compose`] (`NUMERICS.md` §14, `0124`): [`gaussian_between`]'s dense
@@ -688,33 +672,32 @@ pub fn gaussian_between<S, G, Sd, const D: usize, const D2: usize>(
 /// # Domain
 ///
 /// As [`gaussian_between`].
-pub fn gaussian_compose<S, G, Sd, const D: usize, const D2: usize>(
-    joint: &Gaussian<S, Product<G, G>, Sd, D2>,
-    out: &mut StridedMut<'_, S>,
+pub fn gaussian_compose<G, Sd, const D: usize, const D2: usize>(
+    joint: &Gaussian<Product<G, G>, Sd, D2>,
+    out: &mut StridedMut<'_, G::Scalar>,
 ) where
-    S: Real,
-    G: LieGroup<S>,
+    G: LieGroup,
     Sd: Side,
 {
     let (a, b) = joint.mean.parts();
     let (ja, jb) = a.compose_jacobians::<Sd>(b);
-    joint_sandwich::<S, G, D, D2>(&ja, &jb, joint.cov(), out);
+    joint_sandwich::<G, D, D2>(&ja, &jb, joint.cov(), out);
 }
 
 /// `[J_a J_b] Σ [J_a J_b]ᵀ`, dense, summed as [`gaussian_between`] states: the body of both joint
 /// twins.
-fn joint_sandwich<S: Real, G: LieGroup<S>, const D: usize, const D2: usize>(
+fn joint_sandwich<G: LieGroup, const D: usize, const D2: usize>(
     ja: &G::Jac,
     jb: &G::Jac,
-    cov: &Matrix<S, D2, D2>,
-    out: &mut StridedMut<'_, S>,
+    cov: &Matrix<G::Scalar, D2, D2>,
+    out: &mut StridedMut<'_, G::Scalar>,
 ) {
-    const { assert!(D2 == 2 * D && D == <G as LieGroup<S>>::DOF) };
+    const { assert!(D2 == 2 * D && D == G::DOF) };
     debug_assert!(
         out.rows() == D && out.cols() == D,
         "joint_sandwich: the view is not D x D"
     );
-    let mut j = [[S::zero() / S::zero(); D2]; D];
+    let mut j = [[G::Scalar::zero() / G::Scalar::zero(); D2]; D];
     let mut view = StridedMut::with_strides(j.as_flattened_mut(), D, D2, D2, 1);
     ja.write_dense(&mut view.block(0, 0, D, D));
     jb.write_dense(&mut view.block(0, D, D, D));
@@ -737,7 +720,7 @@ pub fn sim3jac_mul<S: Real>(a: &Sim3Jac<S>, b: &Sim3Jac<S>, out: &mut StridedMut
         out.rows() == 7 && out.cols() == 7,
         "sim3jac_mul: the view is not 7 x 7"
     );
-    mul_dense::<S, _, _, 7>(a, b, out);
+    mul_dense::<Sim3Jac<S>, 7>(a, b, out);
 }
 
 /// [`sen3jac_add`]'s twin for [`Sim3Jac`]: the dense `7 x 7` entrywise sum (`NUMERICS.md` §14,
@@ -751,7 +734,7 @@ pub fn sim3jac_add<S: Real>(a: &Sim3Jac<S>, b: &Sim3Jac<S>, out: &mut StridedMut
         out.rows() == 7 && out.cols() == 7,
         "sim3jac_add: the view is not 7 x 7"
     );
-    add_dense::<S, _, _, 7>(a, b, out);
+    add_dense::<Sim3Jac<S>, 7>(a, b, out);
 }
 
 /// [`sen3jac_scale`]'s twin for [`Sim3Jac`]: the dense `7 x 7` entrywise `x k`, structural zeros
@@ -765,7 +748,7 @@ pub fn sim3jac_scale<S: Real>(j: &Sim3Jac<S>, k: S, out: &mut StridedMut<'_, S>)
         out.rows() == 7 && out.cols() == 7,
         "sim3jac_scale: the view is not 7 x 7"
     );
-    scale_dense::<S, _, _, 7>(j, k, out);
+    scale_dense::<Sim3Jac<S>, 7>(j, k, out);
 }
 
 /// The dense Gauss–Jordan inverse of a [`Sim3Jac`], the twin of
@@ -779,7 +762,7 @@ pub fn sim3jac_inverse<S: Real>(j: &Sim3Jac<S>, out: &mut StridedMut<'_, S>) {
         out.rows() == 7 && out.cols() == 7,
         "sim3jac_inverse: the view is not 7 x 7"
     );
-    inverse_dense::<S, _, _, 7>(j, out);
+    inverse_dense::<Sim3Jac<S>, 7>(j, out);
 }
 
 /// The dense `J x` of a [`Sim3Jac`] (`NUMERICS.md` §14).
@@ -792,7 +775,7 @@ pub fn sim3jac_apply<S: Real>(j: &Sim3Jac<S>, x: &[S], out: &mut [S]) {
         x.len() == 7 && out.len() == 7,
         "sim3jac_apply: an operand is not 7 long"
     );
-    apply_dense::<S, _, _, 7>(j, x, out);
+    apply_dense::<Sim3Jac<S>, 7>(j, x, out);
 }
 
 /// The dense `Jᵀ x` of a [`Sim3Jac`] (`NUMERICS.md` §14).
@@ -805,7 +788,7 @@ pub fn sim3jac_apply_transpose<S: Real>(j: &Sim3Jac<S>, x: &[S], out: &mut [S]) 
         x.len() == 7 && out.len() == 7,
         "sim3jac_apply_transpose: an operand is not 7 long"
     );
-    apply_transpose_dense::<S, _, _, 7>(j, x, out);
+    apply_transpose_dense::<Sim3Jac<S>, 7>(j, x, out);
 }
 
 /// The dense `J Σ Jᵀ` of a [`Sim3Jac`] (`NUMERICS.md` §14).
@@ -822,5 +805,5 @@ pub fn sim3jac_sandwich<S: Real>(
         out.rows() == 7 && out.cols() == 7,
         "sim3jac_sandwich: the view is not 7 x 7"
     );
-    sandwich_dense(&dense::<S, _, _, 7>(j), cov, out);
+    sandwich_dense(&dense::<Sim3Jac<S>, 7>(j), cov, out);
 }

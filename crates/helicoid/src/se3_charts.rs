@@ -1,4 +1,4 @@
-//! The three SE(3) charts (`docs/PHASE5.md` §1.3, `0012` decision 4, `0060`).
+//! The three SE(3) charts (`docs/PHASE5.md` §1.3, `0012` decision 4, `0060`, `0128`).
 //!
 //! | Chart | `retract(δ = [φ; ρ])` | `local(Y)` |
 //! |---|---|---|
@@ -22,14 +22,11 @@ pub type Screw<S> = RightChart<SE3<S>>;
 ///
 /// [`Decoupled`]'s and [`WorldTranslation`]'s `Jac` (CH.5), and [`SE3::chart_transition`]'s
 /// result. A newtype over `ProductJac<Mat3, Mat3>` with the same blocks, dense layout and bits,
-/// implementing `Jac<S, Twist<S>>` only: a second `Jac` impl on the `ProductJac` would make every
-/// concrete `inverse`, `mul` or `write_dense` call ambiguous (E0283, `0060` decision 6).
+/// implementing `Jac<Tangent = Twist<S>>` only: a second `Jac` impl on the `ProductJac` would make
+/// every concrete `inverse`, `mul` or `write_dense` call ambiguous (E0283, `0060` decision 6).
 #[derive(Clone, Copy, Debug)]
 #[repr(transparent)]
 pub struct TwistBlockJac<S>(ProductJac<Mat3<S>, Mat3<S>>);
-
-/// The pair impl every operation but `apply` delegates to.
-type Pair<S> = (SO3Tangent<S>, SO3Tangent<S>);
 
 impl<S: Real> TwistBlockJac<S> {
     /// `diag(rotation, translation)`.
@@ -56,14 +53,16 @@ impl<S: Real> Blend<S> for TwistBlockJac<S> {
     }
 }
 
-impl<S: Real> Jac<S, Twist<S>> for TwistBlockJac<S> {
+impl<S: Real> Jac for TwistBlockJac<S> {
+    type Scalar = S;
+    type Tangent = Twist<S>;
     #[inline]
     fn identity() -> Self {
-        Self(<ProductJac<Mat3<S>, Mat3<S>> as Jac<S, Pair<S>>>::identity())
+        Self(ProductJac::<Mat3<S>, Mat3<S>>::identity())
     }
     #[inline]
     fn mul(&self, o: &Self) -> Self {
-        Self(Jac::<S, Pair<S>>::mul(&self.0, &o.0))
+        Self(self.0.mul(&o.0))
     }
     /// Each block by `Mat3::inverse_adj`, with `Mat3`'s `Jac` domain: both blocks invertible.
     ///
@@ -77,19 +76,19 @@ impl<S: Real> Jac<S, Twist<S>> for TwistBlockJac<S> {
     /// [`from_blocks`]: TwistBlockJac::from_blocks
     #[inline]
     fn inverse(&self) -> Self {
-        Self(Jac::<S, Pair<S>>::inverse(&self.0))
+        Self(self.0.inverse())
     }
     #[inline]
     fn neg(&self) -> Self {
-        Self(Jac::<S, Pair<S>>::neg(&self.0))
+        Self(self.0.neg())
     }
     #[inline]
     fn add(&self, o: &Self) -> Self {
-        Self(Jac::<S, Pair<S>>::add(&self.0, &o.0))
+        Self(self.0.add(&o.0))
     }
     #[inline]
     fn scale(&self, k: S) -> Self {
-        Self(Jac::<S, Pair<S>>::scale(&self.0, k))
+        Self(self.0.scale(k))
     }
     #[inline]
     fn apply(&self, t: &Twist<S>) -> Twist<S> {
@@ -108,12 +107,12 @@ impl<S: Real> Jac<S, Twist<S>> for TwistBlockJac<S> {
     /// `Twist`'s dense order is `[φ; ρ]`, the pair's `[A; B]`: the pair's layout, unchanged.
     #[inline]
     fn write_dense(&self, out: &mut StridedMut<'_, S>) {
-        Jac::<S, Pair<S>>::write_dense(&self.0, out);
+        self.0.write_dense(out);
     }
     #[inline]
     fn sandwich<const D: usize>(&self, cov: &Matrix<S, D, D>) -> Matrix<S, D, D> {
-        const { assert!(D == <Twist<S> as Tangent<S>>::DOF) };
-        Jac::<S, Pair<S>>::sandwich(&self.0, cov)
+        const { assert!(D == Twist::<S>::DOF) };
+        self.0.sandwich(cov)
     }
 }
 
@@ -131,7 +130,7 @@ impl<S: Real> Jac<S, Twist<S>> for TwistBlockJac<S> {
 ///
 /// type Pose = WithChart<SE3<f64>, Decoupled<f64>>;
 /// let x = Pose::new(SE3::from_rt(SO3::identity(), Vector([1.0, 2.0, 3.0])));
-/// let chart = <Pose as Manifold<f64>>::Chart::at(&x);
+/// let chart = <Pose as Manifold>::Chart::at(&x);
 /// let step = Twist { phi: Vector([0.0, 0.0, 0.1]), rho: [Vector([0.5, 0.0, 0.0])] };
 /// let next: Pose = chart.retract(&step);
 /// let back = chart.local(&next);
@@ -142,7 +141,7 @@ impl<S: Real> Jac<S, Twist<S>> for TwistBlockJac<S> {
 /// let _world_cov = to_world.sandwich::<6>(&cov);
 /// ```
 #[derive(Clone, Copy, Debug)]
-pub struct Decoupled<S: Real>(SE3<S>);
+pub struct Decoupled<S>(SE3<S>);
 
 /// `(R Exp φ, t + ρ)`: the translation tangent in the world frame, the chart of
 /// `Product<SO3, R3>`.
@@ -150,7 +149,21 @@ pub struct Decoupled<S: Real>(SE3<S>);
 /// `retract_jacobian(δ) = diag(J_r(φ), I)`, `local_jacobian(Y) = diag(J_r⁻¹(φ_Y), I)` (CH.5); the
 /// domains are [`Decoupled`]'s.
 #[derive(Clone, Copy, Debug)]
-pub struct WorldTranslation<S: Real>(SE3<S>);
+pub struct WorldTranslation<S>(SE3<S>);
+
+impl<S: Real> Blend<S> for Decoupled<S> {
+    #[inline]
+    fn blend(m: S::Mask, t: Self, f: Self) -> Self {
+        Self(SE3::blend(m, t.0, f.0))
+    }
+}
+
+impl<S: Real> Blend<S> for WorldTranslation<S> {
+    #[inline]
+    fn blend(m: S::Mask, t: Self, f: Self) -> Self {
+        Self(SE3::blend(m, t.0, f.0))
+    }
+}
 
 /// `WorldTranslation`'s `φ` and `Rᵀ R_Y`: its translation is a plain difference, so it takes the
 /// rotation alone rather than `inv_mul`'s rotated difference.
@@ -160,7 +173,9 @@ fn rotation_local<S: Real>(x: &SE3<S>, y: &SE3<S>) -> (SO3Tangent<S>, SO3<S>) {
     (rel.log(), rel)
 }
 
-impl<S: Real> Chart<S, SE3<S>> for Decoupled<S> {
+impl<S: Real> Chart for Decoupled<S> {
+    type Point = SE3<S>;
+    type Scalar = S;
     type Tangent = Twist<S>;
     type Jac = TwistBlockJac<S>;
     #[inline]
@@ -217,7 +232,9 @@ impl<S: Real> Chart<S, SE3<S>> for Decoupled<S> {
     }
 }
 
-impl<S: Real> Chart<S, SE3<S>> for WorldTranslation<S> {
+impl<S: Real> Chart for WorldTranslation<S> {
+    type Point = SE3<S>;
+    type Scalar = S;
     type Tangent = Twist<S>;
     type Jac = TwistBlockJac<S>;
     #[inline]
@@ -278,23 +295,23 @@ impl<S: Real> sealed::Sealed for WorldTranslation<S> {}
 
 /// The three SE(3) charts, and in which frame each expresses `ρ`.
 ///
-/// **Sealed** (`0060` decision 7): `Screw`, `Decoupled` and `WorldTranslation` are the only
+/// **Sealed** (`0060` decision 7, `0128`): `Screw`, `Decoupled` and `WorldTranslation` are the only
 /// implementations, and a fourth chart is a record (`0012` decision 4). `LeftChart<SE3>` is not
 /// one: its transition is `Ad_X`, not a frame change of `ρ` (CH.6).
-pub trait Se3Chart<S: Real>: sealed::Sealed + Chart<S, SE3<S>, Tangent = Twist<S>> {
+pub trait Se3Chart: sealed::Sealed + Chart {
     /// `ρ` is a world-frame translation (`WorldTranslation`) rather than a body-frame one.
     const WORLD_TRANSLATION: bool;
 }
 
-impl<S: Real> Se3Chart<S> for Screw<S> {
+impl<S: Real> Se3Chart for Screw<S> {
     const WORLD_TRANSLATION: bool = false;
 }
 
-impl<S: Real> Se3Chart<S> for Decoupled<S> {
+impl<S: Real> Se3Chart for Decoupled<S> {
     const WORLD_TRANSLATION: bool = false;
 }
 
-impl<S: Real> Se3Chart<S> for WorldTranslation<S> {
+impl<S: Real> Se3Chart for WorldTranslation<S> {
     const WORLD_TRANSLATION: bool = true;
 }
 
@@ -307,7 +324,9 @@ impl<S: Real> SE3<S> {
     /// (CH.6). `Screw` and `Decoupled` agree there but not beyond: their trial points differ by up
     /// to `θ/2 ‖ρ‖` (CH.7).
     #[inline]
-    pub fn chart_transition<From: Se3Chart<S>, To: Se3Chart<S>>(&self) -> TwistBlockJac<S> {
+    pub fn chart_transition<From: Se3Chart<Scalar = S>, To: Se3Chart<Scalar = S>>(
+        &self,
+    ) -> TwistBlockJac<S> {
         let translation = match (From::WORLD_TRANSLATION, To::WORLD_TRANSLATION) {
             (false, true) => self.rotation().to_matrix(),
             (true, false) => self.rotation().to_matrix().transpose(),

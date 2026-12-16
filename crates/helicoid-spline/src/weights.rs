@@ -1,6 +1,6 @@
 //! The cumulative weights `λ`, `λ̇`, `λ̈`, `λ⃛` at one segment parameter (`NUMERICS.md` §21).
 
-use helicoid_linalg::{Mask, Real};
+use helicoid_linalg::{Blend, Mask, Real};
 
 use crate::order::{Order, Tables, ValidOrder};
 
@@ -21,6 +21,18 @@ pub struct Weights<S, const K: usize, const D: usize> {
     /// `λ⃛_j = h⁻³ d³λ_j/du³`; zero when `D < 3`, and at `K < 4`, where the curve is at most
     /// quadratic and the row is not formed (`0120`).
     pub dddot: [S; K],
+}
+
+impl<S: Real, const K: usize, const D: usize> Blend<S> for Weights<S, K, D> {
+    #[inline]
+    fn blend(m: S::Mask, t: Self, f: Self) -> Self {
+        Self {
+            lambda: <[S; K]>::blend(m, t.lambda, f.lambda),
+            dot: <[S; K]>::blend(m, t.dot, f.dot),
+            ddot: <[S; K]>::blend(m, t.ddot, f.ddot),
+            dddot: <[S; K]>::blend(m, t.dddot, f.dddot),
+        }
+    }
 }
 
 impl<S: Real, const K: usize, const D: usize> Weights<S, K, D>

@@ -26,9 +26,9 @@ use helicoid_linalg::{Blend, Matrix, Real, StridedMut, Vector};
 /// R3). So a `Product` is built from a tangent and read back as one:
 ///
 /// ```
-/// use helicoid::{LieGroup, Product, Rn, Tangent};
+/// use helicoid::{LieGroup, Manifold, Product, Rn, Tangent};
 /// type P = Product<Rn<f64, 2>, Rn<f64, 3>>;
-/// type T = <P as LieGroup<f64>>::Tangent;
+/// type T = <P as Manifold>::Tangent;
 /// let a = P::exp(&T::read_dense(&[1.0, 2.0, 3.0, 4.0, 5.0]));
 /// let mut out = [0.0; 5];
 /// (a * a).log().write_dense(&mut out);
@@ -38,9 +38,9 @@ use helicoid_linalg::{Blend, Matrix, Real, StridedMut, Vector};
 /// There is no `Add` or `Sub`, on the group or on its tangent; this does not compile:
 ///
 /// ```compile_fail,E0369
-/// use helicoid::{LieGroup, Product, Rn, Tangent};
+/// use helicoid::{LieGroup, Manifold, Product, Rn, Tangent};
 /// type P = Product<Rn<f64, 2>, Rn<f64, 3>>;
-/// type T = <P as LieGroup<f64>>::Tangent;
+/// type T = <P as Manifold>::Tangent;
 /// let a = P::exp(&T::read_dense(&[1.0; 5]));
 /// let _ = a + a;
 /// ```
@@ -116,7 +116,8 @@ impl<S: Real, JA: Blend<S>, JB: Blend<S>> Blend<S> for ProductJac<JA, JB> {
 }
 
 // The tangent of a product is the pair; `Blend` for pairs is `helicoid-linalg`'s.
-impl<S: Real, TA: Tangent<S>, TB: Tangent<S>> Tangent<S> for (TA, TB) {
+impl<TA: Tangent, TB: Tangent<Scalar = TA::Scalar>> Tangent for (TA, TB) {
+    type Scalar = TA::Scalar;
     const DOF: usize = TA::DOF + TB::DOF;
     #[inline]
     fn zero() -> Self {
@@ -135,21 +136,18 @@ impl<S: Real, TA: Tangent<S>, TB: Tangent<S>> Tangent<S> for (TA, TB) {
         (self.0.neg(), self.1.neg())
     }
     #[inline]
-    fn scale(&self, k: S) -> Self {
+    fn scale(&self, k: TA::Scalar) -> Self {
         (self.0.scale(k), self.1.scale(k))
     }
     /// `A`'s accumulation threaded into `B`'s, so the sum is the flat index-order one over the
     /// concatenated dense order at any nesting depth, with no buffer (`0025`).
     #[inline]
-    fn dot_acc(&self, o: &Self, acc: S) -> S {
+    fn dot_acc(&self, o: &Self, acc: TA::Scalar) -> TA::Scalar {
         self.1.dot_acc(&o.1, self.0.dot_acc(&o.0, acc))
     }
     #[inline]
-    fn write_dense(&self, out: &mut [S]) {
-        debug_assert!(
-            out.len() == <Self as Tangent<S>>::DOF,
-            "Tangent::write_dense: wrong length"
-        );
+    fn write_dense(&self, out: &mut [TA::Scalar]) {
+        debug_assert!(out.len() == Self::DOF, "Tangent::write_dense: wrong length");
         // `min` so that the split point is provably in range: `split_at_mut` then carries no
         // panic branch, and a short `out` reaches `A` alone, which writes what fits.
         let (a, b) = out.split_at_mut(TA::DOF.min(out.len()));
@@ -157,11 +155,8 @@ impl<S: Real, TA: Tangent<S>, TB: Tangent<S>> Tangent<S> for (TA, TB) {
         self.1.write_dense(b);
     }
     #[inline]
-    fn read_dense(src: &[S]) -> Self {
-        debug_assert!(
-            src.len() == <Self as Tangent<S>>::DOF,
-            "Tangent::read_dense: wrong length"
-        );
+    fn read_dense(src: &[TA::Scalar]) -> Self {
+        debug_assert!(src.len() == Self::DOF, "Tangent::read_dense: wrong length");
         // A short `src` leaves each factor to poison what it is missing, so the NaN of `0025`
         // reaches the caller from the pair as well.
         let (a, b) = src.split_at(TA::DOF.min(src.len()));
@@ -169,36 +164,32 @@ impl<S: Real, TA: Tangent<S>, TB: Tangent<S>> Tangent<S> for (TA, TB) {
     }
 }
 
-/// `diag(J_A, J_B)` acting on a `D`-vector split at `TA::DOF`.
+/// `diag(J_A, J_B)` acting on a `D`-vector split at `JA::Tangent::DOF`.
 #[inline]
-fn apply_flat<S, TA, TB, JA, JB, const D: usize>(
+fn apply_flat<JA, JB, const D: usize>(
     j: &ProductJac<JA, JB>,
-    v: &Vector<S, D>,
-) -> Vector<S, D>
+    v: &Vector<JA::Scalar, D>,
+) -> Vector<JA::Scalar, D>
 where
-    S: Real,
-    TA: Tangent<S>,
-    TB: Tangent<S>,
-    JA: Jac<S, TA>,
-    JB: Jac<S, TB>,
+    JA: Jac,
+    JB: Jac<Scalar = JA::Scalar>,
 {
-    let mut out = [S::zero(); D];
-    let n = TA::DOF.min(D);
+    let mut out = [JA::Scalar::zero(); D];
+    let n = JA::Tangent::DOF.min(D);
     let (va, vb) = v.0.split_at(n);
     let (oa, ob) = out.split_at_mut(n);
-    j.0.apply(&TA::read_dense(va)).write_dense(oa);
-    j.1.apply(&TB::read_dense(vb)).write_dense(ob);
+    j.0.apply(&JA::Tangent::read_dense(va)).write_dense(oa);
+    j.1.apply(&JB::Tangent::read_dense(vb)).write_dense(ob);
     Vector(out)
 }
 
-impl<S, TA, TB, JA, JB> Jac<S, (TA, TB)> for ProductJac<JA, JB>
+impl<JA, JB> Jac for ProductJac<JA, JB>
 where
-    S: Real,
-    TA: Tangent<S>,
-    TB: Tangent<S>,
-    JA: Jac<S, TA>,
-    JB: Jac<S, TB>,
+    JA: Jac,
+    JB: Jac<Scalar = JA::Scalar>,
 {
+    type Scalar = JA::Scalar;
+    type Tangent = (JA::Tangent, JB::Tangent);
     #[inline]
     fn identity() -> Self {
         Self(JA::identity(), JB::identity())
@@ -225,15 +216,15 @@ where
         Self(self.0.add(&o.0), self.1.add(&o.1))
     }
     #[inline]
-    fn scale(&self, k: S) -> Self {
+    fn scale(&self, k: JA::Scalar) -> Self {
         Self(self.0.scale(k), self.1.scale(k))
     }
     #[inline]
-    fn apply(&self, t: &(TA, TB)) -> (TA, TB) {
+    fn apply(&self, t: &Self::Tangent) -> Self::Tangent {
         (self.0.apply(&t.0), self.1.apply(&t.1))
     }
     #[inline]
-    fn apply_transpose(&self, t: &(TA, TB)) -> (TA, TB) {
+    fn apply_transpose(&self, t: &Self::Tangent) -> Self::Tangent {
         (self.0.apply_transpose(&t.0), self.1.apply_transpose(&t.1))
     }
     /// Writes `diag(J_A, J_B)`, the two off-diagonal blocks as `+0`.
@@ -244,9 +235,9 @@ where
     /// strided access, the one documented panic class (D11), and a larger one writes the top-left
     /// `DOF x DOF` and leaves the rest.
     #[inline]
-    fn write_dense(&self, out: &mut StridedMut<'_, S>) {
-        let (da, db) = (TA::DOF, TB::DOF);
-        let dof = <(TA, TB) as Tangent<S>>::DOF;
+    fn write_dense(&self, out: &mut StridedMut<'_, JA::Scalar>) {
+        let (da, db) = (JA::Tangent::DOF, JB::Tangent::DOF);
+        let dof = Self::Tangent::DOF;
         debug_assert!(
             out.rows() == dof && out.cols() == dof,
             "Jac::write_dense: the view is not DOF x DOF"
@@ -257,12 +248,12 @@ where
         // (`dof = 12`), measured in release on x86_64. A nested product pays the sweep per level.
         for c in da..dof {
             for r in 0..da {
-                out.set(r, c, S::zero());
+                out.set(r, c, JA::Scalar::zero());
             }
         }
         for c in 0..da {
             for r in da..dof {
-                out.set(r, c, S::zero());
+                out.set(r, c, JA::Scalar::zero());
             }
         }
         self.0.write_dense(&mut out.block(0, 0, da, da));
@@ -270,8 +261,8 @@ where
     }
     /// `J Σ Jᵀ` from the factors' `apply` alone: `M = J Σ` column by column, then `M Jᵀ` row by
     /// row, so `Σ` need not be symmetric and the result is not symmetrized. The factors' own
-    /// `sandwich` takes a square block of a covariance whose size is `TA::DOF`, and stable Rust
-    /// cannot build one from a generic `D`.
+    /// `sandwich` takes a square block of a covariance whose size is `JA::Tangent::DOF`, and stable
+    /// Rust cannot build one from a generic `D`.
     ///
     /// `D` must be `DOF`, asserted at monomorphization (`cargo build` and `cargo test`, not
     /// `cargo check`):
@@ -292,31 +283,27 @@ where
     /// let _ = j.sandwich::<5>(&Matrix::<f64, 5, 5>::identity());
     /// ```
     #[inline]
-    fn sandwich<const D: usize>(&self, cov: &Matrix<S, D, D>) -> Matrix<S, D, D> {
-        const { assert!(D == <(TA, TB) as Tangent<S>>::DOF) };
+    fn sandwich<const D: usize>(&self, cov: &Matrix<JA::Scalar, D, D>) -> Matrix<JA::Scalar, D, D> {
+        const { assert!(D == <(JA::Tangent, JB::Tangent) as Tangent>::DOF) };
         let m = Matrix::from_cols(array::from_fn(|c| {
-            apply_flat::<S, TA, TB, JA, JB, D>(self, &cov.col(c))
+            apply_flat::<JA, JB, D>(self, &cov.col(c))
         }));
         // Row `r` of `M Jᵀ` is `J` applied to row `r` of `M`, since `(M Jᵀ)[r][k] = Σ_q J[k][q]
         // M[r][q]`. `from_rows` of those vectors is the result; `from_cols` of them is `J Mᵀ` and
         // needs a `transpose` to come back, which is the same scalars moved again.
-        Matrix::from_rows(array::from_fn(|r| {
-            apply_flat::<S, TA, TB, JA, JB, D>(self, &m.row(r))
-        }))
+        Matrix::from_rows(array::from_fn(|r| apply_flat::<JA, JB, D>(self, &m.row(r))))
     }
 }
 
 // Every method, the provided ones included, is the factors' method, so a factor that overrides a
 // provided method is what the product uses (`SEn3::inv_mul`, `0124`) and each row of `NUMERICS.md`
 // §2.3 is the factors' rows side by side.
-impl<S: Real, A: LieGroup<S>, B: LieGroup<S>> LieGroup<S> for Product<A, B> {
-    type Tangent = (A::Tangent, B::Tangent);
+impl<A: LieGroup, B: LieGroup<Scalar = A::Scalar>> LieGroup for Product<A, B> {
     type Jac = ProductJac<A::Jac, B::Jac>;
-    const DOF: usize = <A as LieGroup<S>>::DOF + <B as LieGroup<S>>::DOF;
 
     #[inline]
     fn identity() -> Self {
-        const { tie_dof::<S, Self>() };
+        const { tie_dof::<Self>() };
         Self(A::identity(), B::identity())
     }
     #[inline]
@@ -386,7 +373,7 @@ impl<S: Real, A: LieGroup<S>, B: LieGroup<S>> LieGroup<S> for Product<A, B> {
     /// the gap against GE.5(b)'s closed form `R_0 M_s t_H`, so it cannot pass on an unrelated
     /// defect (`docs/maths/geodesics.md` GE.5, `0045` item 4).
     #[inline]
-    fn geodesic(x0: &Self, x1: &Self, t: S) -> Self {
+    fn geodesic(x0: &Self, x1: &Self, t: A::Scalar) -> Self {
         Self(A::geodesic(&x0.0, &x1.0, t), B::geodesic(&x0.1, &x1.1, t))
     }
     #[inline]

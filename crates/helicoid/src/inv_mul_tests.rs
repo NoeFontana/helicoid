@@ -16,8 +16,11 @@ type Se23<S> = SEn3<S, 2>;
 type Rn3<S> = Rn<S, 3>;
 type Se3So3<S> = Product<SEn3<S, 1>, SO3<S>>;
 
-fn el<S: Sample, G: LieGroup<S>, const D: usize>(v: &[f64; D]) -> G {
-    G::exp(&laws::tangent::<S, G, D>(v))
+fn el<G: LieGroup, const D: usize>(v: &[f64; D]) -> G
+where
+    G::Scalar: Sample,
+{
+    G::exp(&laws::tangent::<G, D>(v))
 }
 
 /// The bits of an `SEn3`'s quaternion and columns.
@@ -85,9 +88,9 @@ macro_rules! inv_mul_for {
                     a in laws::sample::<$D>(),
                     b in laws::sample::<$D>(),
                 ) {
-                    laws::within(laws::inv_mul_jacobians_match_reference::<f64, $G<f64>, $D>(
+                    laws::within(laws::inv_mul_jacobians_match_reference::<$G<f64>, $D>(
                         &el(&a), &el(&b)), TWIN)?;
-                    laws::within(laws::inv_mul_jacobians_match_reference::<f32, $G<f32>, $D>(
+                    laws::within(laws::inv_mul_jacobians_match_reference::<$G<f32>, $D>(
                         &el(&a), &el(&b)), TWIN)?;
                 }
                 #[test]
@@ -112,14 +115,8 @@ macro_rules! inv_mul_for {
                 for _ in 0..1_000_000 {
                     let (a, b) = (rng.shaped::<$D>(), rng.shaped::<$D>());
                     let got = [
-                        laws::inv_mul_jacobians_match_reference::<f64, $G<f64>, $D>(
-                            &el(&a),
-                            &el(&b),
-                        ),
-                        laws::inv_mul_jacobians_match_reference::<f32, $G<f32>, $D>(
-                            &el(&a),
-                            &el(&b),
-                        ),
+                        laws::inv_mul_jacobians_match_reference::<$G<f64>, $D>(&el(&a), &el(&b)),
+                        laws::inv_mul_jacobians_match_reference::<$G<f32>, $D>(&el(&a), &el(&b)),
                         laws::inv_mul_jacobians_match_dual::<f64, $G<Dual<f64, $D>>, $D>(&a, &b),
                     ];
                     for (acc, v) in w.iter_mut().zip(got) {

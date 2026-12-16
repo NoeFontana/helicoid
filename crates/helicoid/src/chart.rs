@@ -1,5 +1,5 @@
 //! Charts: a retraction and its local inverse, frozen at a base (`docs/PHASE5.md` §1, `0012`,
-//! `0060`).
+//! `0060`, `0128`).
 //!
 //! A chart at `X` is the pair `retract: δ ↦ Y` and `local: Y ↦ δ`, with `local(retract(δ)) = δ`
 //! for `δ` in `U₀ = {θ < π}` (`docs/maths/charts.md` CH.1). Its two Jacobians read the perturbed
@@ -8,36 +8,44 @@
 //! `∂ local_X(retract_Y(η)) / ∂η`, so `local_jacobian(retract(δ)) = retract_jacobian(δ)⁻¹`
 //! (CH.2(b)).
 //!
-//! Every `LieGroup` is a [`Manifold`] whose chart is [`RightChart`]. There is one impl per group
-//! and no blanket over `LieGroup`: beside [`WithChart`]'s impl a blanket is E0119, since a
-//! downstream crate may implement `LieGroup<ItsReal>` for a `WithChart` (`0060` decision 4).
+//! Every `LieGroup` is a [`Manifold`] (`0128`). Each group has its own `Manifold` impl and there is
+//! no blanket over `LieGroup`: beside [`WithChart`]'s impl a blanket is E0119, since a downstream
+//! crate may implement `LieGroup` for a `WithChart` (`0060` decision 4).
 
-use crate::{LieGroup, Product, Rn, SEn3, Sim3, Tangent, SO3};
+use crate::{
+    Jac, LieGroup, Product, ProductJac, Rn, RnTangent, SEn3, SEn3Tangent, SO3Tangent, Sim3,
+    Sim3Tangent, Tangent, SO3,
+};
 use core::{fmt, marker::PhantomData};
 use helicoid_linalg::{Blend, Real};
 
-/// A chart of `M`, frozen at a base by [`at`](Chart::at) (`docs/PHASE5.md` §1.1).
+/// A chart of [`Point`](Chart::Point), frozen at a base by [`at`](Chart::at) (`docs/PHASE5.md`
+/// §1.1, `0128`).
 ///
 /// `retract`, `local` and their Jacobians use only what `at` froze: a chart never recomputes its
 /// frame from the point it is applied to (`0012` decision 1).
-pub trait Chart<S: Real, M>: Copy {
+pub trait Chart: Copy {
+    /// The manifold point type this chart parameterizes.
+    type Point;
+    /// The scalar type.
+    type Scalar: Real;
     /// The chart's coordinates.
-    type Tangent: Tangent<S>;
+    type Tangent: Tangent<Scalar = Self::Scalar>;
     /// The Jacobians of [`retract`](Chart::retract) and [`local`](Chart::local), on those
     /// coordinates.
-    type Jac: crate::Jac<S, Self::Tangent>;
+    type Jac: Jac<Scalar = Self::Scalar, Tangent = Self::Tangent>;
     /// The chart at `base`.
-    fn at(base: &M) -> Self;
+    fn at(base: &Self::Point) -> Self;
     /// The base it was frozen at.
-    fn base(&self) -> M;
+    fn base(&self) -> Self::Point;
     /// The point at coordinates `delta`.
-    fn retract(&self, delta: &Self::Tangent) -> M;
+    fn retract(&self, delta: &Self::Tangent) -> Self::Point;
     /// The coordinates of `other`.
     ///
     /// # Domain
     ///
     /// Each chart states its own; `local(retract(δ)) = δ` holds on `θ < π` (CH.2).
-    fn local(&self, other: &M) -> Self::Tangent;
+    fn local(&self, other: &Self::Point) -> Self::Tangent;
     /// `∂ local_Y(retract(δ + η)) / ∂η` at `η = 0`, `Y = retract(δ)` (CH.1). A formula defined for
     /// every `δ`, invertible on `θ < π`.
     fn retract_jacobian(&self, delta: &Self::Tangent) -> Self::Jac;
@@ -47,7 +55,7 @@ pub trait Chart<S: Real, M>: Copy {
     /// # Domain
     ///
     /// That of [`local`](Chart::local), and each chart states what its inverse Jacobian needs.
-    fn local_jacobian(&self, other: &M) -> Self::Jac;
+    fn local_jacobian(&self, other: &Self::Point) -> Self::Jac;
     /// `(local(other), local_jacobian(other))`, the pair every residual in a chart needs: a
     /// Gauss–Newton step evaluates both at each measurement.
     ///
@@ -59,33 +67,32 @@ pub trait Chart<S: Real, M>: Copy {
     ///
     /// That of [`local_jacobian`](Chart::local_jacobian).
     #[inline]
-    fn local_with_jacobian(&self, other: &M) -> (Self::Tangent, Self::Jac) {
+    fn local_with_jacobian(&self, other: &Self::Point) -> (Self::Tangent, Self::Jac) {
         (self.local(other), self.local_jacobian(other))
     }
 }
 
-/// A space a solver linearizes in its default chart (`docs/PHASE5.md` §1.1).
+/// A space a solver linearizes in its default chart (`docs/PHASE5.md` §1.1, `0128`).
 ///
-/// `Tangent` and `DOF` share their names with [`LieGroup`]'s, as §1.1 specifies, and on every group
-/// they are the same type and value. Where both traits are in reach the bare names are ambiguous:
-/// `SE3::<f64>::DOF` is E0034 with both imported, and `G::Tangent` is E0221 under a bound
-/// `G: LieGroup<S> + Manifold<S>`. Name the trait:
+/// Every [`LieGroup`] is a `Manifold` (`LieGroup: Manifold`). Where both traits are in scope,
+/// `G::Tangent`, `G::Scalar`, and `G::DOF` resolve unambiguously to the single declaration here:
 ///
 /// ```
 /// use helicoid::{LieGroup, Manifold, SE3};
 ///
-/// fn dims<G: LieGroup<f64> + Manifold<f64>>(t: &<G as Manifold<f64>>::Tangent) -> usize {
+/// fn dims<G: LieGroup>(t: &G::Tangent) -> usize {
 ///     let _ = t;
-///     <G as Manifold<f64>>::DOF
+///     G::DOF
 /// }
-/// assert_eq!(dims::<SE3<f64>>(&<SE3<f64> as LieGroup<f64>>::log(&SE3::identity())), 6);
-/// assert_eq!(<SE3<f64> as LieGroup<f64>>::DOF, <SE3<f64> as Manifold<f64>>::DOF);
+/// assert_eq!(dims::<SE3<f64>>(&SE3::identity().log()), 6);
 /// ```
-pub trait Manifold<S: Real>: Copy + Blend<S> {
+pub trait Manifold: Copy + Blend<Self::Scalar> {
+    /// The scalar type.
+    type Scalar: Real;
     /// The coordinates of [`Chart`](Manifold::Chart).
-    type Tangent: Tangent<S>;
+    type Tangent: Tangent<Scalar = Self::Scalar>;
     /// The chart a solver linearizes in by default.
-    type Chart: Chart<S, Self, Tangent = Self::Tangent>;
+    type Chart: Chart<Point = Self, Scalar = Self::Scalar, Tangent = Self::Tangent>;
     /// The dimension, `Tangent::DOF`.
     const DOF: usize;
 }
@@ -103,7 +110,23 @@ pub struct RightChart<G>(G);
 #[derive(Clone, Copy, Debug)]
 pub struct LeftChart<G>(G);
 
-impl<S: Real, G: LieGroup<S>> Chart<S, G> for RightChart<G> {
+impl<S: Real, G: Blend<S>> Blend<S> for RightChart<G> {
+    #[inline]
+    fn blend(m: S::Mask, t: Self, f: Self) -> Self {
+        Self(G::blend(m, t.0, f.0))
+    }
+}
+
+impl<S: Real, G: Blend<S>> Blend<S> for LeftChart<G> {
+    #[inline]
+    fn blend(m: S::Mask, t: Self, f: Self) -> Self {
+        Self(G::blend(m, t.0, f.0))
+    }
+}
+
+impl<G: LieGroup> Chart for RightChart<G> {
+    type Point = G;
+    type Scalar = G::Scalar;
     type Tangent = G::Tangent;
     type Jac = G::Jac;
     #[inline]
@@ -137,7 +160,9 @@ impl<S: Real, G: LieGroup<S>> Chart<S, G> for RightChart<G> {
     }
 }
 
-impl<S: Real, G: LieGroup<S>> Chart<S, G> for LeftChart<G> {
+impl<G: LieGroup> Chart for LeftChart<G> {
+    type Point = G;
+    type Scalar = G::Scalar;
     type Tangent = G::Tangent;
     type Jac = G::Jac;
     #[inline]
@@ -215,23 +240,32 @@ impl<S: Real, M: Blend<S>, C> Blend<S> for WithChart<M, C> {
 #[repr(transparent)]
 pub struct Lifted<C>(C);
 
-impl<S: Real, M: Copy, C: Chart<S, M>> Chart<S, WithChart<M, C>> for Lifted<C> {
+impl<S: Real, C: Blend<S>> Blend<S> for Lifted<C> {
+    #[inline]
+    fn blend(m: S::Mask, t: Self, f: Self) -> Self {
+        Self(C::blend(m, t.0, f.0))
+    }
+}
+
+impl<C: Chart> Chart for Lifted<C> {
+    type Point = WithChart<C::Point, C>;
+    type Scalar = C::Scalar;
     type Tangent = C::Tangent;
     type Jac = C::Jac;
     #[inline]
-    fn at(base: &WithChart<M, C>) -> Self {
+    fn at(base: &WithChart<C::Point, C>) -> Self {
         Self(C::at(&base.0))
     }
     #[inline]
-    fn base(&self) -> WithChart<M, C> {
+    fn base(&self) -> WithChart<C::Point, C> {
         WithChart::new(self.0.base())
     }
     #[inline]
-    fn retract(&self, delta: &C::Tangent) -> WithChart<M, C> {
+    fn retract(&self, delta: &C::Tangent) -> WithChart<C::Point, C> {
         WithChart::new(self.0.retract(delta))
     }
     #[inline]
-    fn local(&self, other: &WithChart<M, C>) -> C::Tangent {
+    fn local(&self, other: &WithChart<C::Point, C>) -> C::Tangent {
         self.0.local(&other.0)
     }
     #[inline]
@@ -239,50 +273,112 @@ impl<S: Real, M: Copy, C: Chart<S, M>> Chart<S, WithChart<M, C>> for Lifted<C> {
         self.0.retract_jacobian(delta)
     }
     #[inline]
-    fn local_jacobian(&self, other: &WithChart<M, C>) -> C::Jac {
+    fn local_jacobian(&self, other: &WithChart<C::Point, C>) -> C::Jac {
         self.0.local_jacobian(&other.0)
     }
     #[inline]
-    fn local_with_jacobian(&self, other: &WithChart<M, C>) -> (C::Tangent, C::Jac) {
+    fn local_with_jacobian(&self, other: &WithChart<C::Point, C>) -> (C::Tangent, C::Jac) {
         self.0.local_with_jacobian(&other.0)
     }
 }
 
-impl<S: Real, M: Copy + Blend<S>, C: Chart<S, M>> Manifold<S> for WithChart<M, C> {
+impl<M: Copy + Blend<C::Scalar>, C: Chart<Point = M>> Manifold for WithChart<M, C> {
+    type Scalar = C::Scalar;
     type Tangent = C::Tangent;
     type Chart = Lifted<C>;
-    const DOF: usize = <C::Tangent as Tangent<S>>::DOF;
+    const DOF: usize = C::Tangent::DOF;
+}
+
+/// The chart of a [`Product`] built from the charts `CA` and `CB` of its two factors (`0128`).
+#[derive(Clone, Copy, Debug)]
+pub struct ProductChart<CA, CB>(CA, CB);
+
+impl<S: Real, CA: Blend<S>, CB: Blend<S>> Blend<S> for ProductChart<CA, CB> {
+    #[inline]
+    fn blend(m: S::Mask, t: Self, f: Self) -> Self {
+        Self(CA::blend(m, t.0, f.0), CB::blend(m, t.1, f.1))
+    }
+}
+
+impl<CA: Chart, CB: Chart<Scalar = CA::Scalar>> Chart for ProductChart<CA, CB> {
+    type Point = Product<CA::Point, CB::Point>;
+    type Scalar = CA::Scalar;
+    type Tangent = (CA::Tangent, CB::Tangent);
+    type Jac = ProductJac<CA::Jac, CB::Jac>;
+
+    #[inline]
+    fn at(base: &Self::Point) -> Self {
+        let (a, b) = base.parts();
+        Self(CA::at(a), CB::at(b))
+    }
+    #[inline]
+    fn base(&self) -> Self::Point {
+        Product::from_parts(self.0.base(), self.1.base())
+    }
+    #[inline]
+    fn retract(&self, delta: &Self::Tangent) -> Self::Point {
+        Product::from_parts(self.0.retract(&delta.0), self.1.retract(&delta.1))
+    }
+    #[inline]
+    fn local(&self, other: &Self::Point) -> Self::Tangent {
+        let (a, b) = other.parts();
+        (self.0.local(a), self.1.local(b))
+    }
+    #[inline]
+    fn retract_jacobian(&self, delta: &Self::Tangent) -> Self::Jac {
+        ProductJac(
+            self.0.retract_jacobian(&delta.0),
+            self.1.retract_jacobian(&delta.1),
+        )
+    }
+    #[inline]
+    fn local_jacobian(&self, other: &Self::Point) -> Self::Jac {
+        let (a, b) = other.parts();
+        ProductJac(self.0.local_jacobian(a), self.1.local_jacobian(b))
+    }
+    #[inline]
+    fn local_with_jacobian(&self, other: &Self::Point) -> (Self::Tangent, Self::Jac) {
+        let (a, b) = other.parts();
+        let (ta, ja) = self.0.local_with_jacobian(a);
+        let (tb, jb) = self.1.local_with_jacobian(b);
+        ((ta, tb), ProductJac(ja, jb))
+    }
 }
 
 // One `Manifold` impl per group, `Chart = RightChart<Self>`, written out (`0060` decision 4): see
 // the module header for why there is no blanket. A group added later adds its impl here.
 
-impl<S: Real> Manifold<S> for SO3<S> {
-    type Tangent = <Self as LieGroup<S>>::Tangent;
+impl<S: Real> Manifold for SO3<S> {
+    type Scalar = S;
+    type Tangent = SO3Tangent<S>;
     type Chart = RightChart<Self>;
-    const DOF: usize = <Self as LieGroup<S>>::DOF;
+    const DOF: usize = 3;
 }
 
-impl<S: Real, const N: usize> Manifold<S> for SEn3<S, N> {
-    type Tangent = <Self as LieGroup<S>>::Tangent;
+impl<S: Real, const N: usize> Manifold for SEn3<S, N> {
+    type Scalar = S;
+    type Tangent = SEn3Tangent<S, N>;
     type Chart = RightChart<Self>;
-    const DOF: usize = <Self as LieGroup<S>>::DOF;
+    const DOF: usize = 3 + 3 * N;
 }
 
-impl<S: Real, const N: usize> Manifold<S> for Rn<S, N> {
-    type Tangent = <Self as LieGroup<S>>::Tangent;
+impl<S: Real, const N: usize> Manifold for Rn<S, N> {
+    type Scalar = S;
+    type Tangent = RnTangent<S, N>;
     type Chart = RightChart<Self>;
-    const DOF: usize = <Self as LieGroup<S>>::DOF;
+    const DOF: usize = N;
 }
 
-impl<S: Real, A: LieGroup<S>, B: LieGroup<S>> Manifold<S> for Product<A, B> {
-    type Tangent = <Self as LieGroup<S>>::Tangent;
-    type Chart = RightChart<Self>;
-    const DOF: usize = <Self as LieGroup<S>>::DOF;
+impl<A: Manifold, B: Manifold<Scalar = A::Scalar>> Manifold for Product<A, B> {
+    type Scalar = A::Scalar;
+    type Tangent = (A::Tangent, B::Tangent);
+    type Chart = ProductChart<A::Chart, B::Chart>;
+    const DOF: usize = A::DOF + B::DOF;
 }
 
-impl<S: Real> Manifold<S> for Sim3<S> {
-    type Tangent = <Self as LieGroup<S>>::Tangent;
+impl<S: Real> Manifold for Sim3<S> {
+    type Scalar = S;
+    type Tangent = Sim3Tangent<S>;
     type Chart = RightChart<Self>;
-    const DOF: usize = <Self as LieGroup<S>>::DOF;
+    const DOF: usize = 7;
 }

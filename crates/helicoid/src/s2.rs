@@ -9,7 +9,7 @@ use crate::chart::{Chart, Manifold};
 use crate::coeffs::{exp_coeffs, jr_coeffs, log_ratio};
 use crate::quat::unit_tolerance;
 use crate::rn::RnTangent;
-use crate::traits::{Jac, Tangent};
+use crate::traits::{debug_assert_invertible, Jac, Tangent};
 use core::array;
 use helicoid_linalg::{Blend, Mask, Mat2, Matrix, Real, StridedMut, Vec3, Vector};
 
@@ -109,6 +109,17 @@ pub struct S2Chart<S> {
     base: S2<S>,
     pub(crate) b1: Vec3<S>,
     pub(crate) b2: Vec3<S>,
+}
+
+impl<S: Real> Blend<S> for S2Chart<S> {
+    #[inline]
+    fn blend(m: S::Mask, t: Self, f: Self) -> Self {
+        Self {
+            base: S2::blend(m, t.base, f.base),
+            b1: Vec3::blend(m, t.b1, f.b1),
+            b2: Vec3::blend(m, t.b2, f.b2),
+        }
+    }
 }
 
 /// `ς`: `+1` unless `n_z < 0`, a comparison, so `±0` and NaN give `+1` (`0063` decision 1).
@@ -241,7 +252,9 @@ struct LogParts<S> {
     p: Vec3<S>,
 }
 
-impl<S: Real> Chart<S, S2<S>> for S2Chart<S> {
+impl<S: Real> Chart for S2Chart<S> {
+    type Point = S2<S>;
+    type Scalar = S;
     type Tangent = RnTangent<S, 2>;
     type Jac = Mat2<S>;
     /// The basis at `base`, its one computation (`NUMERICS.md` §8).
@@ -328,7 +341,8 @@ impl<S: Real> Chart<S, S2<S>> for S2Chart<S> {
 
 /// S² linearizes in its Householder chart; its coordinates are an [`RnTangent<S, 2>`]
 /// (`0067`).
-impl<S: Real> Manifold<S> for S2<S> {
+impl<S: Real> Manifold for S2<S> {
+    type Scalar = S;
     type Tangent = RnTangent<S, 2>;
     type Chart = S2Chart<S>;
     const DOF: usize = 2;
@@ -336,7 +350,9 @@ impl<S: Real> Manifold<S> for S2<S> {
 
 /// The dense Jacobian of [`S2Chart`] (`docs/PHASE5.md` §1.4): S² has no group structure for a
 /// structured type to exploit.
-impl<S: Real> Jac<S, RnTangent<S, 2>> for Mat2<S> {
+impl<S: Real> Jac for Mat2<S> {
+    type Scalar = S;
+    type Tangent = RnTangent<S, 2>;
     #[inline]
     fn identity() -> Self {
         Matrix::identity()
@@ -350,16 +366,12 @@ impl<S: Real> Jac<S, RnTangent<S, 2>> for Mat2<S> {
     ///
     /// # Domain
     ///
-    /// `det != 0`, checked by `debug_assert!` ("no lane has `det = 0`", so a NaN matrix returns
-    /// NaN); `retract_jacobian` at `‖δ‖ = π` is singular. A release build divides and returns
-    /// `±inf` or NaN (D11).
+    /// The computed `det` is nonzero and finite, checked by `debug_assert!`; `retract_jacobian` at
+    /// `‖δ‖ = π` is singular. A release build divides and returns `±inf`, zero, or NaN (D11).
     #[inline]
     fn inverse(&self) -> Self {
         let (inv, det) = self.inverse_adj();
-        debug_assert!(
-            !det.abs().le(S::zero()).any(),
-            "Jac::inverse: singular 2 x 2"
-        );
+        debug_assert_invertible(det, "Jac::inverse: 2 x 2 det is zero or infinite");
         inv
     }
     #[inline]
@@ -399,7 +411,7 @@ impl<S: Real> Jac<S, RnTangent<S, 2>> for Mat2<S> {
     }
     #[inline]
     fn sandwich<const D: usize>(&self, cov: &Matrix<S, D, D>) -> Matrix<S, D, D> {
-        const { assert!(D == <RnTangent<S, 2> as Tangent<S>>::DOF) };
+        const { assert!(D == RnTangent::<S, 2>::DOF) };
         // `D == 2`, so `cov` is a `Mat2` read entry by entry, and `(J Σ) Jᵀ` is `Mat3`'s order.
         let c = Matrix::from_cols([0, 1].map(|j| Vector([cov.get(0, j), cov.get(1, j)])));
         let m = (*self * c) * self.transpose();
