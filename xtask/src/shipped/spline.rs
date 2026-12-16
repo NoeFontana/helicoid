@@ -10,7 +10,7 @@ use helicoid::{Jac, LieGroup, Quat, Right, Rn, SEn3, Tangent, SE3, SO3};
 use helicoid_linalg::{Real, StridedMut, Vector};
 use helicoid_spline::{derivative_gram, JacSegment, Order, Segment, ValidOrder, Weights};
 
-use super::{lookup, scalars};
+use super::{cols_out, lookup, scalars};
 use crate::conformance::corpus::Record;
 use crate::conformance::subject::Output;
 
@@ -204,22 +204,17 @@ fn gram<S: Real + Into<f64>>(record: &Record) -> Option<Vec<(&'static str, Vec<f
     let k = scalars::<S>(record, "k")?.first()?.value_f64();
     let r = scalars::<S>(record, "r")?.first()?.value_f64();
     let inv_h = *scalars::<S>(record, "inv_h")?.first()?;
-    fn cols<S: Real + Into<f64>, const K: usize>(m: helicoid_linalg::Matrix<S, K, K>) -> Vec<f64> {
-        (0..K)
-            .flat_map(|t| (0..K).map(move |s| m.get(s, t).into()))
-            .collect()
-    }
     let g = match (k as usize, r as usize) {
-        (2, 1) => cols(derivative_gram::<S, 2, 1>(inv_h)),
-        (2, 2) => cols(derivative_gram::<S, 2, 2>(inv_h)),
-        (3, 1) => cols(derivative_gram::<S, 3, 1>(inv_h)),
-        (3, 2) => cols(derivative_gram::<S, 3, 2>(inv_h)),
-        (4, 1) => cols(derivative_gram::<S, 4, 1>(inv_h)),
-        (4, 2) => cols(derivative_gram::<S, 4, 2>(inv_h)),
-        (5, 1) => cols(derivative_gram::<S, 5, 1>(inv_h)),
-        (5, 2) => cols(derivative_gram::<S, 5, 2>(inv_h)),
-        (6, 1) => cols(derivative_gram::<S, 6, 1>(inv_h)),
-        (6, 2) => cols(derivative_gram::<S, 6, 2>(inv_h)),
+        (2, 1) => cols_out(&derivative_gram::<S, 2, 1>(inv_h)),
+        (2, 2) => cols_out(&derivative_gram::<S, 2, 2>(inv_h)),
+        (3, 1) => cols_out(&derivative_gram::<S, 3, 1>(inv_h)),
+        (3, 2) => cols_out(&derivative_gram::<S, 3, 2>(inv_h)),
+        (4, 1) => cols_out(&derivative_gram::<S, 4, 1>(inv_h)),
+        (4, 2) => cols_out(&derivative_gram::<S, 4, 2>(inv_h)),
+        (5, 1) => cols_out(&derivative_gram::<S, 5, 1>(inv_h)),
+        (5, 2) => cols_out(&derivative_gram::<S, 5, 2>(inv_h)),
+        (6, 1) => cols_out(&derivative_gram::<S, 6, 1>(inv_h)),
+        (6, 2) => cols_out(&derivative_gram::<S, 6, 2>(inv_h)),
         _ => return None,
     };
     Some(vec![("g", g)])

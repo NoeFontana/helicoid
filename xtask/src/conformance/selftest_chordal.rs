@@ -8,80 +8,26 @@
 //!   stratum, at both precisions: the conditioning without `d` on `det:neg`, the summed quaternions
 //!   on `qsign`. Its other strata are printed and not judged.
 
-use std::fmt::Write;
 use std::path::Path;
 
-use helicoid_linalg::Precision;
-
-use super::corpus::{self, F32_SUFFIX};
-use super::evaluate;
-use super::report::Row;
-use super::selftest::Report;
-use super::subject::{Registered, Subject};
+use super::corpus::F32_SUFFIX;
+use super::selftest::{check_planted, PlantedSpec, Report};
 use crate::seeded::chordal::{Chordal, Planted, ID};
 
-/// How far above the clean maximum a planted one must read, as `selftest_spline`'s.
-const FACTOR: f64 = 1024.0;
-
-/// The rows of `subject` over the id at `precision`.
-fn rows(dir: &Path, subject: Box<dyn Subject>, precision: Precision) -> Result<Vec<Row>, String> {
-    let entries: Vec<_> = corpus::manifest(dir)?
-        .into_iter()
-        .filter(|e| e.fn_id == ID)
-        .collect();
-    if entries.is_empty() {
-        return Err(format!("no corpus file for `{ID}`"));
-    }
-    let registered = [Registered {
-        version: "self-test".into(),
-        version_f32: "self-test".into(),
-        no_f32: None,
-        subject,
-        planted: true,
-    }];
-    Ok(evaluate(dir, &entries, &registered, precision)?.remove(0))
-}
-
 pub(super) fn check(dir: &Path) -> Result<Report, String> {
-    let mut text = String::from("0122: the clean seeded chordal mean, max u per stratum\n");
-    let mut failures = Vec::new();
-    for precision in [Precision::F64, Precision::F32] {
-        let clean = rows(dir, Box::new(Chordal(None)), precision)?;
-        let cells: Vec<String> = clean
-            .iter()
-            .map(|r| format!("{} {:.3}", r.stratum, r.max_u))
-            .collect();
-        let _ = writeln!(text, "  {ID} ({precision:?}): {}", cells.join(", "));
-        for r in &clean {
-            if !r.max_u.is_finite() || r.nonfinite > 0 {
-                failures.push(format!(
-                    "seeded:chordal: {} reads {} ({} non-finite)",
-                    r.stratum, r.max_u, r.nonfinite
-                ));
-            }
-        }
-        for planted in Planted::ALL {
-            let got = rows(dir, Box::new(Chordal(Some(planted))), precision)?;
-            for (c, p) in clean.iter().zip(&got) {
-                let (stratum, cm, pm) = (&c.stratum, c.max_u, p.max_u);
-                let judged = stratum.trim_end_matches(F32_SUFFIX) == planted.site();
-                let _ = writeln!(
-                    text,
-                    "  {} {stratum} ({precision:?}): clean {cm:.3}, planted {pm:.3e}{}",
-                    planted.name(),
-                    if judged { "" } else { " (not judged)" }
-                );
-                let above = !pm.is_finite() || p.nonfinite > 0 || pm > FACTOR * cm.max(1.0);
-                if judged && !above {
-                    failures.push(format!(
-                        "{}: not detected on {ID} {stratum} ({pm} against {cm})",
-                        planted.name()
-                    ));
-                }
-            }
-        }
-    }
-    Ok(Report { text, failures })
+    check_planted(
+        dir,
+        "0122: the clean seeded chordal mean, max u per stratum",
+        ID,
+        "seeded:chordal",
+        || Box::new(Chordal(None)),
+        &Planted::ALL,
+        &PlantedSpec {
+            name: Planted::name,
+            judged: |p, s| s.trim_end_matches(F32_SUFFIX) == p.site(),
+            subject: |p| Box::new(Chordal(Some(p))),
+        },
+    )
 }
 
 #[cfg(test)]

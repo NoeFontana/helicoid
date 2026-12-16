@@ -33,7 +33,7 @@ use super::corpus::{self, Record};
 use super::evaluate;
 use super::metric::{self, Score};
 use super::report::Row;
-use super::selftest::{worst, Report};
+use super::selftest::{bits, worst, Report};
 use super::subject::{Output, Registered};
 use crate::seeded::{takes_series_arm, Defect, Seeded};
 
@@ -115,11 +115,6 @@ impl Half {
 }
 
 fn same_bits(a: &Output, b: &Output) -> bool {
-    let bits = |o: &Output| -> Vec<(String, Vec<u64>)> {
-        let field =
-            |(k, v): (&String, &Vec<f64>)| (k.clone(), v.iter().map(|x| x.to_bits()).collect());
-        o.iter().map(field).collect()
-    };
     bits(a) == bits(b)
 }
 

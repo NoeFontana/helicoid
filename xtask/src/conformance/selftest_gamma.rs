@@ -15,22 +15,19 @@ use std::path::Path;
 use helicoid::{Jac, LieGroup, Tangent, SO3};
 use helicoid_linalg::{Mat3, Precision, Real, StridedMut};
 
-use super::corpus::{self, exact_f32, Record};
-use super::evaluate;
+use super::corpus::{self, Record};
 use super::metric::unit_bits;
-use super::selftest::Report;
-use super::subject::{Output, Registered, Subject};
-use crate::shipped::Helicoid;
+use super::selftest::{eval_rows, Report, FACTOR};
+use super::subject::{Output, Subject};
+use crate::shipped::{scalars, Helicoid};
 
-/// How far above the clean maximum a planted one must read, as `selftest_linalg`'s.
-const FACTOR: f64 = 1024.0;
 /// The smallest `θ`, in `u`, at which the defect must be seen: `θ/3` is then `4096 u`, `FACTOR`
 /// times a clean maximum of `4 u`.
 const VISIBLE: f64 = 3.0 * FACTOR * 4.0;
 
 /// `so3::gamma1(φ) − ½I` at `S`, `φ` read exactly; nothing for any other id.
 fn planted<S: Real + Into<f64>>(record: &Record) -> Output {
-    let Some(phi) = phi_of(record).and_then(|p| exact::<S>(&p)) else {
+    let Some(phi) = scalars::<S>(record, "phi").filter(|p| p.len() == 3) else {
         return Output::new();
     };
     let tau = <SO3<S> as LieGroup<S>>::Tangent::read_dense(&phi);
@@ -45,14 +42,6 @@ fn planted<S: Real + Into<f64>>(record: &Record) -> Output {
 
 fn phi_of(record: &Record) -> Option<[f64; 3]> {
     record.input("phi")?.first_chunk::<3>().copied()
-}
-
-fn exact<S: Real>(phi: &[f64; 3]) -> Option<[S; 3]> {
-    let one = |x: f64| match S::PRECISION {
-        Precision::F64 => Some(S::lit(x)),
-        Precision::F32 => exact_f32(x).map(|x| S::lit(f64::from(x))),
-    };
-    Some([one(phi[0])?, one(phi[1])?, one(phi[2])?])
 }
 
 /// The shipped subject with `Γ₂` answered from `Γ₁`'s coefficients.
@@ -81,18 +70,7 @@ fn maxima(
     subject: Box<dyn Subject>,
     precision: Precision,
 ) -> Result<Vec<(String, f64)>, String> {
-    let entries: Vec<_> = corpus::manifest(dir)?
-        .into_iter()
-        .filter(|e| e.fn_id == "so3_gamma2")
-        .collect();
-    let registered = [Registered {
-        version: "self-test".into(),
-        version_f32: "self-test".into(),
-        no_f32: None,
-        subject,
-        planted: true,
-    }];
-    let rows = evaluate(dir, &entries, &registered, precision)?.remove(0);
+    let rows = eval_rows(dir, "so3_gamma2", subject, precision)?;
     Ok(rows.into_iter().map(|r| (r.stratum, r.max_u)).collect())
 }
 

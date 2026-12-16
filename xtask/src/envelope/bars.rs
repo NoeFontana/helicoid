@@ -423,13 +423,10 @@ pub(super) fn judge_excepting(
                             }
                         }
                     }
-                    // Which oracle won decides what the failure can mean, so it is said here and
-                    // not left to a reader with a script (`0036`, draft).
-                    // An oracle whose backend is not declared is left unclassified: saying
-                    // "only a host-`std` oracle beats this" of it would be a claim with nothing
-                    // behind it.
-                    let host_std = crate::conformance::oracle_backend(&o.name)
-                        == Some(crate::conformance::Backend::HostStd);
+                    // Every registered oracle runs on the host's `std`; an unknown oracle name is
+                    // left unclassified rather than claiming "only a host-`std` oracle beats this"
+                    // with nothing behind it.
+                    let host_std = crate::conformance::is_known_oracle(&o.name);
                     let why = if !host_std {
                         ""
                     } else {

@@ -115,9 +115,3 @@ macro_rules! libm_scalar {
 
 libm_scalar!(f64, libm::atan2);
 libm_scalar!(f32, libm::atan2f);
-
-impl From<f64> for Libm<f64> {
-    fn from(x: f64) -> Self {
-        Libm(x)
-    }
-}

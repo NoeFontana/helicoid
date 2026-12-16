@@ -105,12 +105,7 @@ mod tests {
     /// `n` values in `[1, 2)`, each the `splitmix64` hash of `(seed, index)`: independent
     /// streams for neighbouring seeds.
     fn errors(n: usize, seed: u64) -> Vec<f64> {
-        let mix = |mut z: u64| {
-            z = z.wrapping_add(0x9E37_79B9_7F4A_7C15);
-            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-            z ^ (z >> 31)
-        };
+        let mix = |mut z: u64| crate::conformance::testkit::splitmix(&mut z);
         (0..n as u64)
             .map(|i| 1.0 + (mix(mix(seed) ^ i) >> 11) as f64 / (1_u64 << 53) as f64)
             .collect()

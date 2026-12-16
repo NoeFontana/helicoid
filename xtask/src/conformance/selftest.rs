@@ -50,13 +50,112 @@ use helicoid_linalg::Precision;
 
 use super::metric::{COEFF_D_BRANCH, COEFF_VALUE};
 use super::report::Row;
-use super::subject::Registered;
+use super::subject::{Output, Registered, Subject};
 use super::{
-    corpus, evaluate_by, selftest_chordal, selftest_envelope, selftest_frame, selftest_gamma,
-    selftest_linalg, selftest_s2, selftest_se3, selftest_sim3, selftest_so3, selftest_spline,
+    corpus, evaluate, evaluate_by, selftest_chordal, selftest_envelope, selftest_frame,
+    selftest_gamma, selftest_linalg, selftest_s2, selftest_se3, selftest_sim3, selftest_so3,
+    selftest_spline,
 };
 use crate::seeded::{Coeff, Defect, Seeded};
 use crate::thresholds::{Ranker, Ranking};
+
+/// How far above the clean maximum a planted defect must read across the `0056`+ self-tests.
+pub(super) const FACTOR: f64 = 1024.0;
+
+/// Every output field as its IEEE-754 bit patterns, for exact comparison.
+pub(crate) fn bits(o: &Output) -> Vec<(String, Vec<u64>)> {
+    o.iter()
+        .map(|(k, v)| (k.clone(), v.iter().map(|x| x.to_bits()).collect()))
+        .collect()
+}
+
+/// Evaluates `subject` over `fn_id`'s corpus records at `precision`.
+pub(super) fn eval_rows(
+    dir: &Path,
+    fn_id: &str,
+    subject: Box<dyn Subject>,
+    precision: Precision,
+) -> Result<Vec<Row>, String> {
+    let entries: Vec<_> = corpus::manifest(dir)?
+        .into_iter()
+        .filter(|e| e.fn_id == fn_id)
+        .collect();
+    if entries.is_empty() {
+        return Err(format!("no corpus file for `{fn_id}`"));
+    }
+    let registered = [Registered {
+        version: "self-test".into(),
+        version_f32: "self-test".into(),
+        no_f32: None,
+        subject,
+        planted: true,
+    }];
+    Ok(evaluate(dir, &entries, &registered, precision)?.remove(0))
+}
+
+/// Whether `planted` exceeds [`FACTOR`] times `clean`'s maximum (at least 1), or is non-finite.
+pub(super) fn exceeds_factor(clean: &Row, planted: &Row) -> bool {
+    !planted.max_u.is_finite()
+        || planted.nonfinite > 0
+        || planted.max_u > FACTOR * clean.max_u.max(1.0)
+}
+
+/// How [`check_planted`] instantiates and judges each planted defect of a single-id self-test.
+pub(super) struct PlantedSpec<P> {
+    pub(super) name: fn(P) -> &'static str,
+    pub(super) judged: fn(P, &str) -> bool,
+    pub(super) subject: fn(P) -> Box<dyn Subject>,
+}
+
+/// Runs the shared clean-vs-planted loop over `fn_id` at both precisions (`selftest_chordal`,
+/// `selftest_frame`).
+pub(super) fn check_planted<P: Copy>(
+    dir: &Path,
+    header: &str,
+    fn_id: &str,
+    clean_name: &str,
+    clean_subject: impl Fn() -> Box<dyn Subject>,
+    planted: &[P],
+    spec: &PlantedSpec<P>,
+) -> Result<Report, String> {
+    let mut text = format!("{header}\n");
+    let mut failures = Vec::new();
+    for precision in [Precision::F64, Precision::F32] {
+        let clean = eval_rows(dir, fn_id, clean_subject(), precision)?;
+        let cells: Vec<String> = clean
+            .iter()
+            .map(|r| format!("{} {:.3}", r.stratum, r.max_u))
+            .collect();
+        let _ = writeln!(text, "  {fn_id} ({precision:?}): {}", cells.join(", "));
+        for r in &clean {
+            if !r.max_u.is_finite() || r.nonfinite > 0 {
+                failures.push(format!(
+                    "{clean_name}: {} reads {} ({} non-finite)",
+                    r.stratum, r.max_u, r.nonfinite
+                ));
+            }
+        }
+        for &p in planted {
+            let name = (spec.name)(p);
+            let got = eval_rows(dir, fn_id, (spec.subject)(p), precision)?;
+            for (c, g) in clean.iter().zip(&got) {
+                let (stratum, cm, pm) = (&c.stratum, c.max_u, g.max_u);
+                let judged = (spec.judged)(p, stratum);
+                let _ = writeln!(
+                    text,
+                    "  {name} {stratum} ({precision:?}): clean {cm:.3}, planted {pm:.3e}{}",
+                    if judged { "" } else { " (not judged)" }
+                );
+                if judged && !exceeds_factor(c, g) {
+                    failures.push(format!(
+                        "{name}: not detected on {fn_id} {stratum} ({pm} against {cm})"
+                    ));
+                }
+            }
+        }
+    }
+    Ok(Report { text, failures })
+}
 
 /// The exponent `p` of `θ^-p` that the `b` defect's curve must fit, inclusive (§10).
 const WINDOW: (f64, f64) = (1.8, 2.2);

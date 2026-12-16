@@ -1,14 +1,21 @@
-//! Test-only: a seeded generator, hand-built records, and the subjects the harness checks itself
-//! with. None of these is ever registered (`subject::registry`), so no envelope row can read them.
+//! Seeded RNG (`splitmix`), plus test-only hand-built records and harness check subjects. None
+//! of the test subjects is ever registered (`subject::registry`), so no envelope row can read them.
 
+#[cfg(test)]
 use std::collections::BTreeMap;
+#[cfg(test)]
 use std::path::PathBuf;
 
+#[cfg(test)]
 use helicoid_linalg::Precision;
 
+#[cfg(test)]
 use super::corpus::{Record, Tensor};
+#[cfg(test)]
 use super::metric::{self, Rule};
+#[cfg(test)]
 use super::number::Decimal;
+#[cfg(test)]
 use super::subject::{Output, Subject};
 
 /// splitmix64, the generator's stream (`docs/maths/error-analysis.md` EA.23).
@@ -21,8 +28,10 @@ pub(crate) fn splitmix(state: &mut u64) -> u64 {
 }
 
 /// A directory under the system temp dir, removed when the test ends.
+#[cfg(test)]
 pub(crate) struct Scratch(pub(crate) PathBuf);
 
+#[cfg(test)]
 impl Scratch {
     pub(crate) fn new(tag: &str) -> Self {
         let dir =
@@ -32,6 +41,7 @@ impl Scratch {
     }
 }
 
+#[cfg(test)]
 impl Drop for Scratch {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
@@ -39,6 +49,7 @@ impl Drop for Scratch {
 }
 
 /// A record with the given binary64 inputs and decimal reference strings.
+#[cfg(test)]
 pub(crate) fn record(
     inputs: &[(&str, &[f64])],
     reference: &[(&str, &[&str])],
@@ -67,11 +78,13 @@ pub(crate) fn record(
 
 /// The harness's oracle: the reference correctly rounded at the precision asked, then moved `ulps`
 /// places up there.
+#[cfg(test)]
 pub(crate) struct Perfect {
     name: &'static str,
     ulps: u32,
 }
 
+#[cfg(test)]
 impl Perfect {
     pub(crate) fn exact() -> Self {
         Self {
@@ -88,6 +101,7 @@ impl Perfect {
     }
 }
 
+#[cfg(test)]
 impl Subject for Perfect {
     fn name(&self) -> &str {
         self.name
@@ -157,12 +171,14 @@ impl Subject for Perfect {
 }
 
 /// A subject given by a closure over the record.
+#[cfg(test)]
 pub(super) struct Fixed {
     name: String,
     answer: Box<dyn Fn(&Record) -> Output>,
     only: Option<String>,
 }
 
+#[cfg(test)]
 impl Fixed {
     pub(super) fn new(name: &str, answer: impl Fn(&Record) -> Output + 'static) -> Self {
         Self {
@@ -179,6 +195,7 @@ impl Fixed {
     }
 }
 
+#[cfg(test)]
 impl Subject for Fixed {
     fn name(&self) -> &str {
         &self.name

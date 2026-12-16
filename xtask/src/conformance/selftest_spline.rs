@@ -13,20 +13,16 @@
 //! The clean evaluator's own maxima, over every spline id at both precisions, are printed first:
 //! they must be finite, and the Gram's 0.
 
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::Path;
 
 use helicoid_linalg::Precision;
 
-use super::corpus::{self, F32_SUFFIX};
-use super::evaluate;
+use super::corpus::F32_SUFFIX;
 use super::report::Row;
-use super::selftest::Report;
-use super::subject::{Registered, Subject};
+use super::selftest::{eval_rows, exceeds_factor, Report, FACTOR};
 use crate::seeded::spline::{Planted, Spline, IDS};
-
-/// How far above the clean maximum a planted one must read, as `selftest_gamma`'s.
-const FACTOR: f64 = 1024.0;
 
 /// What a defect must do, decision 5's table.
 enum Criterion {
@@ -57,30 +53,6 @@ fn excepted(except: &[&str], stratum: &str) -> bool {
         .any(|e| *e == stratum || *e == stratum.trim_end_matches(F32_SUFFIX))
 }
 
-/// The rows of `subject` over `fn_id` at `precision`.
-fn rows(
-    dir: &Path,
-    fn_id: &str,
-    subject: Box<dyn Subject>,
-    precision: Precision,
-) -> Result<Vec<Row>, String> {
-    let entries: Vec<_> = corpus::manifest(dir)?
-        .into_iter()
-        .filter(|e| e.fn_id == fn_id)
-        .collect();
-    if entries.is_empty() {
-        return Err(format!("no corpus file for `{fn_id}`"));
-    }
-    let registered = [Registered {
-        version: "self-test".into(),
-        version_f32: "self-test".into(),
-        no_f32: None,
-        subject,
-        planted: true,
-    }];
-    Ok(evaluate(dir, &entries, &registered, precision)?.remove(0))
-}
-
 /// The record's `inv_h` is the stratum's: `h:1` is the only Gram stratum at `h = 1`.
 fn at_unit_h(stratum: &str) -> bool {
     stratum.trim_end_matches(F32_SUFFIX) == "h:1"
@@ -90,9 +62,10 @@ pub(super) fn check(dir: &Path) -> Result<Report, String> {
     let precisions = [Precision::F64, Precision::F32];
     let mut text = String::from("0116, 0120: the clean seeded spline, max u per stratum\n");
     let mut failures = Vec::new();
+    let mut clean_cache: BTreeMap<(&'static str, usize), Vec<Row>> = BTreeMap::new();
     for fn_id in IDS {
-        for precision in precisions {
-            let clean = rows(dir, fn_id, Box::new(Spline(None)), precision)?;
+        for (p_idx, precision) in precisions.into_iter().enumerate() {
+            let clean = eval_rows(dir, fn_id, Box::new(Spline(None)), precision)?;
             let cells: Vec<String> = clean
                 .iter()
                 .map(|r| format!("{} {:.3}", r.stratum, r.max_u))
@@ -107,6 +80,7 @@ pub(super) fn check(dir: &Path) -> Result<Report, String> {
                     ));
                 }
             }
+            clean_cache.insert((fn_id, p_idx), clean);
         }
     }
     let _ = writeln!(
@@ -115,12 +89,12 @@ pub(super) fn check(dir: &Path) -> Result<Report, String> {
     );
     for planted in Planted::ALL {
         for &fn_id in planted.ids() {
-            for precision in precisions {
-                let clean = rows(dir, fn_id, Box::new(Spline(None)), precision)?;
-                let got = rows(dir, fn_id, Box::new(Spline(Some(planted))), precision)?;
+            for (p_idx, precision) in precisions.into_iter().enumerate() {
+                let clean = &clean_cache[&(fn_id, p_idx)];
+                let got = eval_rows(dir, fn_id, Box::new(Spline(Some(planted))), precision)?;
                 for (c, p) in clean.iter().zip(&got) {
                     let (stratum, cm, pm) = (&c.stratum, c.max_u, p.max_u);
-                    let above = !pm.is_finite() || p.nonfinite > 0 || pm > FACTOR * cm.max(1.0);
+                    let above = exceeds_factor(c, p);
                     let (judged, ok) = match criterion(planted) {
                         Criterion::Exceeds(except) if excepted(except, stratum) => (false, true),
                         Criterion::Exceeds(_) => (true, above),

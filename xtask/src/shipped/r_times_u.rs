@@ -68,13 +68,7 @@ pub(crate) fn registered() -> Registered {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::conformance::{corpus, corpus_dir};
-
-    fn bits(o: &Output) -> Vec<(String, Vec<u64>)> {
-        o.iter()
-            .map(|(k, v)| (k.clone(), v.iter().map(|x| x.to_bits()).collect()))
-            .collect()
-    }
+    use crate::conformance::{bits, corpus, corpus_dir};
 
     /// The control: the exact arm, the variable, is taken on a share of the records and moves
     /// about half of them (992 of 1988 when written), and both arms occur.

@@ -49,7 +49,7 @@ pub(crate) const SUFFIX: &str = ":host-std";
 /// `std` has no `sincos`, so [`Real::sin_cos`] is two calls where the `libm` crate's is one.
 /// That is the right shape for this comparison: sophus-rs, the oracle whose wins this twin is
 /// here to explain, is Rust `std` and calls `sin()` and `cos()` separately too
-/// (`conformance::Backend::HostStd`).
+/// (`conformance::is_known_oracle`).
 #[derive(Clone, Copy, Debug, PartialEq, PartialOrd)]
 pub(crate) struct Host(f64);
 

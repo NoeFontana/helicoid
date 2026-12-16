@@ -19,15 +19,11 @@ use std::path::Path;
 use helicoid::{Chart, S2Chart, S2};
 use helicoid_linalg::{Precision, Real, Vector};
 
-use super::corpus::{self, Record};
-use super::evaluate;
+use super::corpus::Record;
 use super::metric::unit_bits;
-use super::selftest::Report;
-use super::subject::{Output, Registered, Subject};
+use super::selftest::{eval_rows, Report, FACTOR};
+use super::subject::{Output, Subject};
 use crate::shipped::{s2_of, Helicoid, Sphere};
-
-/// How far above the clean maximum a planted one must read, as `selftest_gamma`'s.
-const FACTOR: f64 = 1024.0;
 
 /// The two plantings.
 #[derive(Clone, Copy)]
@@ -115,18 +111,7 @@ fn maxima(
     subject: Box<dyn Subject>,
     precision: Precision,
 ) -> Result<Vec<(String, f64)>, String> {
-    let entries: Vec<_> = corpus::manifest(dir)?
-        .into_iter()
-        .filter(|e| e.fn_id == fn_id)
-        .collect();
-    let registered = [Registered {
-        version: "self-test".into(),
-        version_f32: "self-test".into(),
-        no_f32: None,
-        subject,
-        planted: true,
-    }];
-    let rows = evaluate(dir, &entries, &registered, precision)?.remove(0);
+    let rows = eval_rows(dir, fn_id, subject, precision)?;
     Ok(rows.into_iter().map(|r| (r.stratum, r.max_u)).collect())
 }
 
