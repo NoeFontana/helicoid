@@ -20,12 +20,13 @@ bumps.
 
 - `draft` — open questions remain; **authorizes nothing**. `[drafts]` lint
   requires writing `draft` within three words of any citation in §0.0 status
-  tables, amendment banners, or Rust comments under `crates/` and `xtask/`.
+  tables, amendment banners, `docs/NUMERICS.md` / `docs/API.md` body prose, or
+  Rust comments under `crates/` and `xtask/`.
 - `draft (awaiting a decision)` — evidence is in, awaiting owner choice (`0040`).
 - `ready` — open questions resolved and implementation plan concrete; implement
-  per step, one PR per step.
-- `implemented` — shipped and PRs linked; frozen (only status/amendment banner
-  may change).
+  per step, one PR per step. Once `ready` and implemented (`**Implementation:**`
+  populated), the record is frozen: only `**Status:**`, `**Implementation:**`,
+  or a signed and dated amendment banner may change.
 - `superseded by NNNN` — replaced; keep the document in place.
 
 ## Authoring checklist

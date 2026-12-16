@@ -1,6 +1,6 @@
 # 0018: `libm`'s `arch` feature is bit-identical for exactly-rounded operations
 
-**Status:** implemented
+**Status:** ready
 **Owner:** @NoeFontana
 **Implementation:** #32 (ratification), #33 (enable).
 

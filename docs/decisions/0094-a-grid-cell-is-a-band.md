@@ -1,6 +1,6 @@
 # 0094: A grid cell is a band
 
-**Status:** draft
+**Status:** ready
 **Owner:** @NoeFontana
 **Implementation:** this record's PR
 

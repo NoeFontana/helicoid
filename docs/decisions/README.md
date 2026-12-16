@@ -142,10 +142,13 @@ grep -m1 -H '^\*\*Status:' docs/decisions/0*.md
 
 ## Lifecycle
 
-Four statuses on one document type; no folder moves.
+Three base statuses (`draft`, `ready`, `superseded by NNNN`) plus `draft (awaiting a decision)` on
+one document type; no folder moves. (`implemented` was retired in favour of `ready` with
+`**Implementation:**` filled in.)
 
 - **draft**: open questions present. **A draft authorises nothing**: no spec §0.0 row, amendment
-  banner, code comment or status table may cite one as settled (`just lint` checks this).
+  banner, `docs/NUMERICS.md` or `docs/API.md` prose, code comment or status table may cite one as
+  settled (`just lint` checks this).
 - **draft (awaiting a decision)**: the evidence is in and a choice is owed. A record whose
   *Decision* states options and a recommendation is in this state, not the one above, and says so
   (`0040` item 3).
@@ -153,10 +156,10 @@ Four statuses on one document type; no folder moves.
   is concrete. **A question the Decision does not depend on does not block**: it goes in *Further
   work*, which a `ready` record may have and an *Open questions* section may not duplicate
   (`0040` items 1 and 2). A measurement whose protocol another session can rerun is citable as
-  measured from `ready` on, whatever the record proposes (item 4).
-- **implemented**: code shipped, PRs linked, document frozen. A record is not edited to match the
-  code; a new record supersedes it. The only edits are the status line and an amendment banner
-  signed and dated by a later record.
+  measured from `ready` on, whatever the record proposes (item 4). Once `ready` and implemented
+  (PRs or commit recorded in `**Implementation:**`), the record is frozen: it is not edited to
+  match the code; a new record supersedes it, and the only edits allowed are `**Status:**`,
+  `**Implementation:**`, and an amendment banner signed and dated by a later record.
 - **superseded by NNNN**: replaced; the document stays in place.
 
 A `ready` record is the contract: the *Decision* is implemented as stated, each plan step lands as

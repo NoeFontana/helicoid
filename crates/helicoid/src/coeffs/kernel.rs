@@ -469,7 +469,7 @@ pub(crate) fn jr_coeffs_sinc<S: Real>(z: S) -> (S, S, S, S::Mask) {
 
 /// Whether `b` is on its exact arm at `θ² = z`: [`jr_coeffs_sinc`]'s `far`, without evaluating
 /// anything. For a caller that forms `1 − bθ² = sin θ/θ` another way where that arm runs
-/// (`0096`, draft), and so cannot type the switch (`0004`), as [`log_ratio_takes_short_arm`] is
+/// (`0096`), and so cannot type the switch (`0004`), as [`log_ratio_takes_short_arm`] is
 /// `0051`'s.
 pub(crate) fn b_takes_exact_arm<S: Real>(z: S) -> S::Mask {
     let b = table::<S, _>(B_F64.arm(), B_F32.arm());
@@ -524,7 +524,7 @@ pub(crate) fn jr_inv_coeff_dz<S: Real>(z: S) -> (S, S) {
 }
 
 /// `([a, b, b − 2d, e], sin θ/θ, far)` at `θ² = z`: `SEn3::jr`'s column in SE.8 remark (ii)'s five
-/// words and its diagonal `J_r(φ)` (`NUMERICS.md` §5.3, `0097`, draft), from [`jr_coeffs_sinc`] and
+/// words and its diagonal `J_r(φ)` (`NUMERICS.md` §5.3, `0097`), from [`jr_coeffs_sinc`] and
 /// [`q_coeffs`], each member its own group's to the bit. On `b`'s exact arm `b − 2d` is
 /// `(2a − sin θ/θ)/z` (CO.4), which near `π` is two terms of one sign where `b − 2d` loses a factor of
 /// about 2.5; below it the difference loses at most about 2.3 and the quotient cancels.

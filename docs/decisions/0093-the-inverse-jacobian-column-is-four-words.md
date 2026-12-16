@@ -1,6 +1,6 @@
 # 0093: The inverse Jacobian's column is four words
 
-**Status:** draft
+**Status:** ready
 **Owner:** @NoeFontana
 **Implementation:** this record's PR
 

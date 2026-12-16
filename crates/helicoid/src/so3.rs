@@ -378,7 +378,7 @@ impl<S: Real> SO3<S> {
     ///
     /// A unit `q`. The formula equals the rotation of `q/‖q‖` only there: it expands to
     /// `(1 − 2‖u‖²)v + 2w(u×v) + 2u(u·v)`, which is [`to_matrix`](Self::to_matrix)`() * v`, one map
-    /// on every `q` (`0092`, draft). Off the unit sphere the corpus's `so3_act` reference takes the
+    /// on every `q` (`0092`). Off the unit sphere the corpus's `so3_act` reference takes the
     /// **normalized** rotation: at the `q:nonunit` stratum (`η = ‖q‖² − 1 = 2^-45`) this formula
     /// scores `510.3 u` against it, `2·2^-45/u` exactly. This method is §3.3 as written and
     /// normalizes nothing: `0076` keeps it and excepts that stratum, the gap being `0058`'s

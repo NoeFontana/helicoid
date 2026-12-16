@@ -1,9 +1,10 @@
 //! Check 2: a `draft` decision record authorises nothing (`docs/decisions/README.md`, Lifecycle).
-//! Where a draft is cited in a spec status table (`## 0.0` or `## 0.`), a Rust comment under
-//! `crates/` or `xtask/`, or an amendment banner (a `>` block that says "amend"), the word
-//! `draft` must sit within three words of the citation. A line that names `tf_tree` cites that
-//! project's own record numbers and is skipped. No other context is inspected: prose elsewhere
-//! and `docs/PROJECT.md` §5.1 are out of scope for now.
+//! Where a draft is cited in a spec status table (`## 0.0` or `## 0.`), non-fenced body prose
+//! of `docs/NUMERICS.md` or `docs/API.md`, a Rust comment under `crates/` or `xtask/`, or an
+//! amendment banner (a `>` block that says "amend"), the word `draft` must sit within three words
+//! of the citation. A line that names `tf_tree` cites that project's own record numbers and is
+//! skipped. No other context is inspected: prose elsewhere and `docs/PROJECT.md` §5.1 are out of
+//! scope.
 
 use super::{comments, File, Violation};
 
@@ -121,18 +122,20 @@ fn contexts(f: &File) -> Vec<(usize, &str)> {
     if !f.path.ends_with(".md") {
         return Vec::new();
     }
+    let body_prose = f.path == "docs/NUMERICS.md" || f.path == "docs/API.md";
     let mut out = Vec::new();
     let mut status_level: Option<usize> = None;
     let (mut fenced, mut block, mut amends) = (false, Vec::new(), false);
     for (i, l) in f.text.lines().chain(std::iter::once("")).enumerate() {
         let t = l.trim_start();
-        // A banner is the whole contiguous `>` block that says "amend" anywhere.
+        // A banner is the whole contiguous `>` block that says "amend" anywhere (or any `>` block
+        // in `docs/NUMERICS.md` / `docs/API.md`).
         if t.starts_with('>') && !fenced {
             block.push((i + 1, l));
             amends |= t.to_lowercase().contains("amend");
             continue;
         }
-        if amends {
+        if amends || body_prose {
             out.append(&mut block);
         }
         (block, amends) = (Vec::new(), false);
@@ -141,6 +144,12 @@ fn contexts(f: &File) -> Vec<(usize, &str)> {
             continue;
         }
         if fenced {
+            continue;
+        }
+        if body_prose {
+            if !l.is_empty() {
+                out.push((i + 1, l));
+            }
             continue;
         }
         let level = t.bytes().take_while(|&c| c == b'#').count();
@@ -299,5 +308,24 @@ mod tests {
             File::new("docs/P.md", "## 0.0 S\n| a | 0050 |\n"),
         ];
         assert!(check(&files).is_empty());
+    }
+
+    #[test]
+    fn numerics_and_api_body_prose_are_checked_while_project_5_1_and_fences_are_not() {
+        let bad =
+            "Body prose citing 0013.\n> Quote citing 0013.\n```md\n0013 in fence\n```\n| row | 0013 |\n";
+        for path in ["docs/NUMERICS.md", "docs/API.md"] {
+            let v = lines(&[(path, bad)]);
+            assert_eq!(v.len(), 3, "{path}: {v:?}");
+            assert!(v[0].starts_with(&format!("{path}:1: ")), "{v:?}");
+            assert!(v[1].starts_with(&format!("{path}:2: ")), "{v:?}");
+            assert!(v[2].starts_with(&format!("{path}:6: ")), "{v:?}");
+
+            let ok = "Body prose citing 0013 (draft) and 0007.\nSee tf_tree 0013.\n";
+            assert!(lines(&[(path, ok)]).is_empty(), "{path}");
+        }
+        let project =
+            "### 5.1 Gated-work ledger\n\n| Area | Status |\n|---|---|\n| SIMD | 0013 |\n";
+        assert!(lines(&[("docs/PROJECT.md", project)]).is_empty());
     }
 }

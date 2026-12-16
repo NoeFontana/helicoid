@@ -1,6 +1,6 @@
 # 0001: Record architectural decisions in `docs/decisions/`
 
-**Status:** implemented
+**Status:** ready
 **Owner:** @NoeFontana
 **Implementation:** initial commit
 

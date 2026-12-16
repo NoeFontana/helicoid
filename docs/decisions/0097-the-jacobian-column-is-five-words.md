@@ -1,6 +1,6 @@
 # 0097: The Jacobian's column is five words
 
-**Status:** draft
+**Status:** ready
 **Owner:** @NoeFontana
 **Implementation:** this record's PR
 

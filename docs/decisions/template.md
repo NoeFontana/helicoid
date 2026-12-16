@@ -1,6 +1,6 @@
 # NNNN: <title>
 
-**Status:** draft | ready | implemented | superseded by NNNN
+**Status:** draft | draft (awaiting a decision) | ready | superseded by NNNN
 **Owner:** @handle
 **Implementation:** #PR-numbers (filled in as work lands)
 

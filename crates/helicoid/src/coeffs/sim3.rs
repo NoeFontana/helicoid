@@ -6,7 +6,7 @@
 //! the recurrences of SM.3 and SM.11(c) at per-sequence depths, so every scalar is truncated at
 //! total degree `< K` and the tail is a function of `r_Δ` alone; it covers `Δ = 0`, where it is the
 //! limits, without a division. `v₀` and `w₀` are summed by Horner in `σ`, and `K` is the depth of
-//! the arm's top tier, with three shallower ones below generated switches (`0099`, draft). Above, the **closed forms** of SM.5(b), SM.11(b)–(c) on `a, b, d`
+//! the arm's top tier, with three shallower ones below generated switches (`0099`). Above, the **closed forms** of SM.5(b), SM.11(b)–(c) on `a, b, d`
 //! and `sin θ/θ` from the kernel's swept arms, `v₁` by form b from `Δ_b`, `w₀ = g₂(σ)` and
 //! `v₀ = g₁(σ)` by their series in `σ` below `σ_w`, and for `σ > 0` the **scaled arrangement** of SM.7(g): every scalar is formed
 //! as `e^{-σ} c` from `expm1(-σ)` and `e^{-σ}`, then multiplied by `e^σ`, so nothing overflows
@@ -25,15 +25,15 @@ pub(crate) struct Sim3Switch<T> {
     pub(crate) series_below: T,
     /// `K`: the series' total degree is `< K`.
     pub(crate) series_terms: usize,
-    /// The short series arm below it, in `Δ` (`0099`, draft): the series at depth `short_terms`.
+    /// The short series arm below it, in `Δ` (`0099`): the series at depth `short_terms`.
     pub(crate) short_below: T,
     /// The short arm's depth, `≤ K`.
     pub(crate) short_terms: usize,
-    /// The middle series arm, `short_below ≤ Δ <` it, at depth `mid_terms` (`0099`, draft).
+    /// The middle series arm, `short_below ≤ Δ <` it, at depth `mid_terms` (`0099`).
     pub(crate) mid_below: T,
     /// The middle arm's depth, `≤ K`.
     pub(crate) mid_terms: usize,
-    /// The upper series arm, `mid_below ≤ Δ <` it, at depth `upper_terms` (`0099`, draft).
+    /// The upper series arm, `mid_below ≤ Δ <` it, at depth `upper_terms` (`0099`).
     pub(crate) upper_below: T,
     /// The upper arm's depth, `≤ K`.
     pub(crate) upper_terms: usize,
@@ -47,7 +47,7 @@ pub(crate) struct Sim3Switch<T> {
 
 /// The eight scalars: `v = [v₀, v₁, v₂]`, `w = [w₀, w₁, w₂]`, `dv = [∂_z v₁, ∂_z v₂]`; and
 /// `chi_delta = χΔ`, `χ = v₀ − zv₂` (SM.5(c)), `Δ = σ² + z`, which the closed arm forms without
-/// that cancellation. Its reader divides by `Δ` where it reads it (`0096`, draft).
+/// that cancellation. Its reader divides by `Δ` where it reads it (`0096`).
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Sim3Coeffs<S> {
     pub(crate) v: [S; 3],
@@ -169,7 +169,7 @@ fn series_at<S: Real, const FULL: bool, const PAIR: bool>(
     // `χΔ` takes this arm (`b`'s exact arm starts above `r_×²`); it is the definition.
     // `v₀ = g₁(σ)` and `w₀ = g₂(σ)` are polynomials in `σ` alone: by Horner, smallest term first,
     // where the recurrence's upward sum rounds each of its `K` additions at the sum's scale
-    // (`0099`, draft: `v₀` read 4.5 `u` at `σ = 0.3`, `θ = 10⁻⁸`).
+    // (`0099`: `v₀` read 4.5 `u` at `σ = 0.3`, `θ = 10⁻⁸`).
     let horner = |s: S| {
         (
             g_series(s, 1, k),
@@ -300,7 +300,7 @@ fn closed_from<S: Real, const FULL: bool>(
     let v1 = S::select(form_b, v1b, v1a);
     // `χΔ = Δ Re g₁(σ + iθ) = σ(e^σ cos θ − 1) + θe^σ sin θ` (SM.5(c)), with `e^σ cos θ − 1 =
     // m₁ − eza` and `σm₁ = σ²v₀`, scaled as the rest: the two non-negative terms first, then the
-    // one of `−σ`'s sign. `v₀ − zv₂` cancels to `sin θ/θ` at `σ = 0` near `π` (`0096`, draft).
+    // one of `−σ`'s sign. `v₀ − zv₂` cancels to `sin θ/θ` at `σ = 0` near `π` (`0096`).
     let chi_delta = (sigma * (sigma * v0) + e * (z * sinc)) - sigma * (e * (z * a));
     let mut c = Sim3Coeffs {
         v: [v0, v1, v2],
@@ -338,7 +338,7 @@ pub(crate) fn unscale<S: Real>(c: Sim3Coeffs<S>, sigma: S, scaled: S::Mask) -> S
     }
 }
 
-/// The series at `Δ` (`0099`, draft): the short, middle or upper arm's depth below their switches,
+/// The series at `Δ` (`0099`): the short, middle or upper arm's depth below their switches,
 /// `K` above, each a branch so that each depth is a constant its loop unrolls by (a selected depth
 /// read 5 ns slower at `f64` near the identity).
 #[inline]

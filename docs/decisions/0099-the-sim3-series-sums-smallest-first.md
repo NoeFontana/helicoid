@@ -1,6 +1,6 @@
 # 0099: The Sim(3) series sums smallest first
 
-**Status:** draft
+**Status:** ready
 **Owner:** @NoeFontana
 **Implementation:** this record's PR
 
