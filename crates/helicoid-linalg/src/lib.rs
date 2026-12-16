@@ -1,23 +1,21 @@
-//! The leaf of the `helicoid` workspace: the scalar model and fixed-size linear algebra.
+//! The leaf of the `helicoid` workspace: the scalar model and fixed-size linear algebra — `no_std`,
+//! no `alloc`, `#![forbid(unsafe_code)]`.
 //!
-//! Implemented so far: the scalar model (`docs/PHASE2.md` §2), i.e. [`Mask`], [`Real`], [`Blend`]
-//! and [`Precision`], with `f64` and `f32` as `Real` (mask `bool`, every transcendental through
-//! `libm` but `atan2`, which is the portable [`math::atan2`]/[`math::atan2f`]), forward-mode [`Dual`] numbers (§3), also a `Real`, and the fixed-size [`Vector`],
-//! [`Point`] and column-major [`Matrix`] with [`hat`]/[`vee`], [`Mat2::inverse_adj`], [`Mat3::inverse_adj`] and the
-//! Cholesky factorization [`chol`] with [`solve_lower`]/[`solve_upper`]/[`chol_solve`] (§4), the
-//! strided views [`Strided`]/[`StridedMut`] over caller memory (§5), and (§6) the real roots of a
-//! cubic, [`solve_cubic`], the eigendecomposition of a symmetric 3x3 matrix, [`eig3`] (its
-//! eigenvalues alone, [`eig3_values`]), and of a symmetric `N x N` one, `4 <= N <= 16`,
-//! [`eig_sym`], and the singular value decomposition of a 3x3 matrix,
-//! [`svd3`], with the nearest rotation, [`nearest_rotation`].
+//! Provides the [`Real`]/[`Mask`]/[`Blend`] scalar model (`f64`, `f32`, and forward-mode [`Dual`]
+//! numbers), column-major fixed-size [`Vector`], [`Point`] and [`Matrix`], [`Strided`] views, and
+//! small dense decompositions (`chol`, `solve_cubic`, `eig3`, `eig_sym` for `4 <= N <= 64`,
+//! `svd3`, `nearest_rotation`, `rq3`/`lq3`). Every transcendental routes through `libm` except
+//! `atan2`, which uses the portable kernel in [`math`]. See `docs/API.md` and `docs/PHASE2.md` §0.0
+//! for the full surface and status.
+//!
+//! # Conventions and interop
+//!
+//! Numeric code is written once, generic over `S: Real` (which deliberately omits `PartialOrd`);
+//! comparisons return `S::Mask` and control flow goes through [`Real::branch`] and [`Real::select`].
 //!
 //! The optional feature `mint` (off by default) adds `From`/`Into` between [`Vector`]/[`Point`]/
-//! [`Matrix`] and the `mint` types, for `f32` and `f64` (§7); it is the only interop, so
-//! nalgebra, glam and cgmath reach these types through `mint`. `mint` has no 4-D point, so
-//! `Point` converts at `N` = 2 and 3 only.
-//!
-//! Numeric code is written once, generic over `S: Real`; a comparison yields `S::Mask` and control
-//! flow goes through [`Real::branch`] and [`Real::select`].
+//! [`Matrix`] and the `mint` types for `f32` and `f64`; `Point` converts at `N` = 2 and 3 only
+//! (`mint` has no 4-D point).
 //!
 //! ```
 //! use helicoid_linalg::Real;

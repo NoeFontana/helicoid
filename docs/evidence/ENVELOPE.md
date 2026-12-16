@@ -2,4 +2,4 @@
 
 # The envelope
 
-Nothing is compared yet: no result rows exist for the candidate `helicoid` (its in-process subject is Phase 3, `PHASE3.md` §10), so no maximum stands against an oracle's and no baseline is blessed. `just envelope --bless` rewrites this page.
+Nothing is compared yet: no result rows are loaded for the candidate `helicoid` and no baseline has been blessed yet. `just envelope --bless` rewrites this page.

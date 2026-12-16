@@ -5,7 +5,7 @@ Machine-facing instructions (`CLAUDE.md` imports this via `@AGENTS.md`). Humans:
 
 ## Status & Docs
 
-Each spec's **§0.0 status table** outranks prose, `README.md`, and this file. `0.0.15` is published (`0.0.x` may break across releases until [`PHASE6.md`](./docs/PHASE6.md) §6). MSRV is **1.85** (D17, never above the lowest consumer MSRV).
+Each spec's **§0.0 status table** outranks prose, `README.md`, and this file. The current version is `[workspace.package].version` in `Cargo.toml` (`0.0.x` may break across releases until [`PHASE6.md`](./docs/PHASE6.md) §6). MSRV is **1.85** (D17, never above the lowest consumer MSRV).
 
 | Doc | Scope |
 |---|---|
@@ -19,9 +19,9 @@ Each spec's **§0.0 status table** outranks prose, `README.md`, and this file. `
 
 - **Conventions (`0002`):** Hamilton quaternions, **`w` first**, active; `a * b = T_a_x · T_x_b`; rotation-first tangents `[φ; ρ₁; …; ρ_N]` (`[ω; v]` for twist); right perturbation default, every perturbation names its side (`rplus`/`lplus`/`rminus`/`lminus`). No `Add`/`Sub` for ⊕/⊖.
 - **Scalar model (`0003`):** Generic over `S: Real` (`no PartialOrd` on purpose). Comparisons return `S::Mask`; branch via `S::branch`/`S::select` with safe arguments in exact arms.
-- **Measured numerics (`0004`):** `coeffs/generated.rs`, `xtask/src/seeded/generated.rs`, and `math/generated.rs` are generated (never hand-edited). Only `helicoid::coeffs` evaluates cancelling coefficients (`NUMERICS.md` §4). `Log` uses quaternion `atan2` (D5); no `acos` of a trace anywhere.
+- **Measured numerics (`0004`):** `crates/helicoid/src/coeffs/generated.rs`, `crates/helicoid/src/coeffs/generated_sim3.rs`, `xtask/src/seeded/generated.rs`, and `crates/helicoid-linalg/src/math/generated.rs` are generated (never hand-edited). Only `helicoid::coeffs` evaluates cancelling coefficients (`NUMERICS.md` §4). `Log` uses quaternion `atan2` (D5); no `acos` of a trace anywhere.
 - **Instrument & twins (`0006`, `0088`, D6):** No routine ships without a corpus stratum, oracle domination + baseline no-regress (per-stratum max, paired swap `p ≤ 0.001`), and its `NUMERICS.md` §14 twin + `*_matches_reference` proptest.
-- **Jacobians, budget & scope (`0005`, `0007`, D2, `0009`, `0011`, `0113`, `0012`, D16):** Structured `G::Jac` (`write_dense`/`sandwich` only). Library crates are `no_std`, no `alloc`, `#![forbid(unsafe_code)]`; deps are `libm` (+ optional `mint` in `-linalg`); `xtask`/oracle runners never enter library closures. No `Pod`/`Zeroable`/`serde`, no sensor models/solvers/preintegration, no SIMD `Real` (`0013` draft). Retractions are `Chart` types. Transcendentals go through `helicoid-linalg`'s `libm` kernel; no `mul_add`, `target-cpu`, or fast-math (bit-identical across `x86_64`, `aarch64`, `wasm32`).
+- **Jacobians, budget & scope (`0005`, `0007`, D2, `0009`, `0011`, `0113`, `0012`, D16):** Structured `G::Jac` (`write_dense`/`sandwich` only). Library crates are `no_std`, no `alloc`, `#![forbid(unsafe_code)]`; deps are `libm` (+ optional `mint` in `-linalg`); `xtask`/oracle runners never enter library closures. No `Pod`/`Zeroable`/`serde`, no sensor models/solvers/preintegration, no SIMD `Real` (`0013` draft). Retractions are `Chart` types. Transcendentals go through `helicoid-linalg`'s `libm` kernel except `atan2`, which uses `helicoid_linalg::math`'s portable kernel (`0105`); no `mul_add`, `target-cpu`, or fast-math (bit-identical across `x86_64`, `aarch64`, `wasm32`).
 - **Lints & citations:** `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `dbg_macro`, and `undocumented_unsafe_blocks` are denied; no panic on valid input (`debug_assert!` for stated domains, D11). Cite symbols, never `<file>.rs:<line>`. Never read/edit denied corpus/results/lockfiles (see `.claude/settings.json`); follow `.claude/rules/numerics.md` and `.claude/rules/oracles.md`.
 
 ## Commands

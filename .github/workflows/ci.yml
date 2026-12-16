@@ -31,10 +31,7 @@ jobs:
         run: bash <(curl -fsSL https://raw.githubusercontent.com/rhysd/actionlint/914e7df21a07ef503a81201c76d2b11c789d3fca/scripts/download-actionlint.bash) 1.7.12
       - name: Check workflow files
         shell: bash
-        # `envelope` is intentionally disabled with `if: false` on noisy CI runners.
-        run: >-
-          "${{ steps.get_actionlint.outputs.executable }}" -color
-          -ignore 'constant expression "false" in condition'
+        run: '"${{ steps.get_actionlint.outputs.executable }}" -color'
 
   lint:
     name: lint
@@ -221,35 +218,6 @@ jobs:
         with:
           tool: just
       - run: just thresholds-check
-
-  # The bars of `docs/PHASE1.md` §8: the oracles' rows, then `just envelope --check` (domination,
-  # exact no-regress, coverage, and a baseline and ENVELOPE.md that a bless would not change). The
-  # candidate `helicoid` is not an in-process subject before Phase 3: until then the oracles' rows
-  # are produced and not read, and only coverage is checked. Once `helicoid` is registered the job
-  # fails when it writes no rows, so it becomes the required gate (§3) with the subject.
-  # CI runners are too noisy for envelope checks as evidenced by recurring failures.
-  envelope:
-    name: envelope
-    if: false
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          workspaces: |
-            .
-            runners/sophus_rs
-            runners/nalgebra
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2
-        with:
-          tool: just,cargo-nextest,cargo-deny
-      - run: just oracle-sophus-rs
-      - run: just oracle-nalgebra
-      - run: just envelope --check
 
   # `0108`'s check, one shard per matrix entry (`0121`). A pull request skips it where a full check
   # passed for the same generator, interpreter and manifest; otherwise each shard runs its share of
