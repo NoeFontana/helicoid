@@ -46,7 +46,8 @@ RUN set -eu; \
 
 # The runner, against the installed library and under the same flags, with warnings denied; the
 # conversions' hand-computed tests run first and stop the build on a failure.
-COPY CMakeLists.txt convert.hpp hexfloat.hpp runner.cpp convert_test.cpp /src/
+COPY common/hexfloat.hpp common/protocol.hpp /src/
+COPY gtsam/CMakeLists.txt gtsam/convert.hpp gtsam/runner.cpp gtsam/convert_test.cpp /src/
 RUN set -eu; \
     cmake -S /src -B /tmp/runner-build -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_PREFIX_PATH=/opt/gtsam -DCMAKE_CXX_FLAGS="${CXXFLAGS_ORACLE}" \

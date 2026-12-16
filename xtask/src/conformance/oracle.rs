@@ -533,12 +533,14 @@ fn image_tag(name: &str) -> String {
     format!("helicoid-oracle-{name}")
 }
 
-/// `docker build --quiet` of `dir`'s `Dockerfile`, which prints the image id alone.
+/// `docker build --quiet` of `dir`'s `Dockerfile` with `docker/oracles` as its build context,
+/// which prints the image id alone.
 fn build_command(root: &Path, name: &str, dir: &str) -> Command {
     let mut command = Command::new("docker");
     command
-        .args(["build", "--quiet", "--tag", &image_tag(name)])
-        .arg(root.join(dir));
+        .args(["build", "--quiet", "--tag", &image_tag(name), "-f"])
+        .arg(root.join(dir).join("Dockerfile"))
+        .arg(root.join("docker/oracles"));
     command
 }
 
@@ -1061,25 +1063,36 @@ mod tests {
         Ok(())
     }
 
-    /// An image's build context is its own directory, so the container runners each hold a copy
-    /// of the hex-float codec (`0075`); a fix to one copy that missed another fails here.
+    /// Every container runner shares the single `docker/oracles/common` protocol and hex-float
+    /// codec rather than keeping per-oracle copies (`0075`).
     #[test]
     fn the_container_runners_share_one_hex_float_codec() -> Result<(), String> {
         let root = super::super::root()?;
-        let mut copies = RUNNERS.iter().filter_map(|r| match r.launch {
-            Launch::Container(dir) => Some(root.join(dir).join("hexfloat.hpp")),
-            Launch::Crate(_) => None,
-        });
-        let first = copies.next().ok_or("no container runner")?;
-        let read = |p: &Path| std::fs::read(p).map_err(|e| format!("{}: {e}", p.display()));
-        let codec = read(&first)?;
-        for copy in copies {
-            assert!(
-                read(&copy)? == codec,
-                "{} differs from {}",
-                copy.display(),
-                first.display()
-            );
+        let common = root.join("docker/oracles/common");
+        assert!(common.join("hexfloat.hpp").is_file());
+        assert!(common.join("protocol.hpp").is_file());
+        assert!(common.join("refused.cpp").is_file());
+        for runner in RUNNERS {
+            if let Launch::Container(dir) = runner.launch {
+                let oracle_dir = root.join(dir);
+                assert!(
+                    !oracle_dir.join("hexfloat.hpp").exists(),
+                    "{}: stray per-oracle hexfloat.hpp",
+                    runner.name
+                );
+                assert!(
+                    !oracle_dir.join("refused.cpp").exists(),
+                    "{}: stray per-oracle refused.cpp",
+                    runner.name
+                );
+                let dockerfile = std::fs::read_to_string(oracle_dir.join("Dockerfile"))
+                    .map_err(|e| format!("{dir}/Dockerfile: {e}"))?;
+                assert!(
+                    dockerfile.contains("common/hexfloat.hpp")
+                        && dockerfile.contains("common/protocol.hpp"),
+                    "{dir}/Dockerfile does not copy common headers"
+                );
+            }
         }
         Ok(())
     }
@@ -1149,7 +1162,9 @@ mod tests {
                 "--quiet",
                 "--tag",
                 "helicoid-oracle-sophus",
-                "/r/docker/oracles/sophus"
+                "-f",
+                "/r/docker/oracles/sophus/Dockerfile",
+                "/r/docker/oracles",
             ]
         );
         let mounts = [

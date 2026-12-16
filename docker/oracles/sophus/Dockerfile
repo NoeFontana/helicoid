@@ -26,7 +26,8 @@ RUN mkdir -p /opt/sophus \
 
 # No contraction into fused multiply-adds and no Eigen SIMD, so the oracle is the same scalar
 # program on every host; a failed `SOPHUS_ENSURE` throws (`refused.cpp`) instead of aborting.
-COPY convert.hpp hexfloat.hpp refused.cpp runner.cpp convert_test.cpp /src/
+COPY common/hexfloat.hpp common/protocol.hpp common/refused.cpp /src/
+COPY sophus/convert.hpp sophus/runner.cpp sophus/convert_test.cpp /src/
 RUN set -eu; \
     flags="-std=c++17 -O2 -Wall -Wextra -Wpedantic -Werror -ffp-contract=off \
       -DEIGEN_DONT_VECTORIZE -DSOPHUS_ENABLE_ENSURE_HANDLER \
