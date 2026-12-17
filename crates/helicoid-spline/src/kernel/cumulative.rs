@@ -234,14 +234,18 @@ impl<G: LieGroup> Imp<G> for Cumulative {
         let mut da = [zero_jac; K];
         let (mut t, mut c) = (id, zero_jac);
         for j in (1..K).rev() {
+            // At `j = K − 1`, `T = I` and `C = 0`: the products by them are skipped: the same values,
+            // up to the sign of a zero entry.
+            let last = j == K - 1;
+            let by_t = |m: &G::Jac| if last { *m } else { t.mul(m) };
             let jj = G::jr(&d[j].scale(w.lambda[j]));
-            dx[j] = t.mul(&jj).scale(w.lambda[j]);
+            dx[j] = by_t(&jj).scale(w.lambda[j]);
             if D >= 1 {
                 let pw = G::ad(&r_vel[j])
                     .mul(&jj)
                     .scale(w.lambda[j])
                     .add(&id.scale(w.dot[j]));
-                dv[j] = t.mul(&pw);
+                dv[j] = by_t(&pw);
                 if D >= 2 {
                     let ad_d = G::ad(&d[j]);
                     let pa = G::ad(&r_acc[j])
@@ -250,12 +254,21 @@ impl<G: LieGroup> Imp<G> for Cumulative {
                         .add(&id.scale(w.ddot[j]))
                         .add(&G::ad(&vel_at[j]).scale(w.dot[j]))
                         .add(&ad_d.mul(&pw).scale(-w.dot[j]));
-                    da[j] = c.mul(&pw).add(&t.mul(&pa));
+                    da[j] = if last {
+                        pa
+                    } else {
+                        c.mul(&pw).add(&t.mul(&pa))
+                    };
                     // `C_{j-1} = C_j R_j − λ̇_j T_j ad(d_j) R_j`, read before `T` moves.
-                    c = c.mul(&r[j]).add(&t.mul(&ad_d).mul(&r[j]).scale(-w.dot[j]));
+                    let turned = by_t(&ad_d).mul(&r[j]).scale(-w.dot[j]);
+                    c = if last {
+                        turned
+                    } else {
+                        c.mul(&r[j]).add(&turned)
+                    };
                 }
             }
-            t = t.mul(&r[j]);
+            t = by_t(&r[j]);
         }
 
         // Per increment: `d_j` reads control `j` by `J_r⁻¹(d_j)` and control `j − 1` by
