@@ -255,7 +255,7 @@ dependencies = [
 
 [[package]]
 name = "helicoid"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "criterion",
  "helicoid-linalg",
@@ -264,7 +264,7 @@ dependencies = [
 
 [[package]]
 name = "helicoid-linalg"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "libm",
  "mint",
@@ -273,7 +273,7 @@ dependencies = [
 
 [[package]]
 name = "helicoid-spline"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "criterion",
  "helicoid",
@@ -644,7 +644,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "0.0.16"
+version = "0.0.17"
 dependencies = [
  "criterion",
  "helicoid",
