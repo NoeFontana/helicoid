@@ -4,6 +4,12 @@
 **Owner:** @NoeFontana
 **Implementation:** #78, the narrowing and the `PHASE3.md` §5 correction (`0040` plan step 2).
 
+> **Amended by [`0125`](./0125-a-spline-s-kernel-is-chosen-per-group.md), 2026-12-17.** Option A
+> governs fields. `ProductJac` gains `from_blocks` and `blocks` (by reference), as
+> `TwistBlockJac` (`0060`) and `Product::{from_parts, parts}` (`0029`) have: each block is the
+> factor group's own `Jac`, which that group already returns publicly, so no new way to be wrong is
+> opened. The fields stay `pub(crate)`.
+
 ## Context
 
 `SEn3Jac<S, N>` ships with both of its fields public:

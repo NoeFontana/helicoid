@@ -8,6 +8,8 @@
 > gains `jerk`. `kinematics_jacobians::<_, 3>` forms the jerk as a primal, and `ControlJacobians`
 > keeps no jerk row.
 >
+> **Amended by [`0125`](./0125-a-spline-s-kernel-is-chosen-per-group.md), 2026-12-17.** The spline types take `G: SplineGroup`, whose `Kernel` chooses the evaluation (`Cumulative` is this record's; `Product` runs its factors' kernels side by side); `Weights` keeps `u` and `h⁻¹`; on Rⁿ the value is the anchored weighted sum and each control Jacobian the basis.
+>
 > **Amended by [`0129`](./0129-between-uniform-actions-and-fused-spline-jacobians.md), 2026-12-16.** `JacSegment::new` calls `LieGroup::jr_jl_inv`, and `JacSegment<G, K, Sd = Right>` carries `Sd: SplineSide` so `Right` skips computing and storing `ad_inv`; `kinematics_jacobians::<D>` reads `Sd` from the segment.
 
 ## Context
