@@ -8,7 +8,9 @@
 
 use helicoid::{Jac, LieGroup, Quat, Rn, SEn3, Tangent, SE3, SO3};
 use helicoid_linalg::{Real, StridedMut, Vector};
-use helicoid_spline::{derivative_gram, JacSegment, Order, Segment, ValidOrder, Weights};
+use helicoid_spline::{
+    derivative_gram, JacSegment, Order, Segment, SplineGroup, ValidOrder, Weights,
+};
 
 use super::{cols_out, lookup, scalars};
 use crate::conformance::corpus::Record;
@@ -80,7 +82,7 @@ impl SplineId {
 }
 
 /// The fields a group's outputs are written under, and its Jacobian's entries.
-trait Answered<S: Real + Into<f64>>: LieGroup<Scalar = S> {
+trait Answered<S: Real + Into<f64>>: SplineGroup<Scalar = S> {
     /// `ω`'s, `ω̇`'s and `ω̈`'s fields.
     const TANGENT: [&'static str; 3];
     /// The Jacobian's field.

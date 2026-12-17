@@ -158,16 +158,6 @@ pub trait Jac: Copy + Blend<Self::Scalar> {
 pub trait LieGroup: Manifold + Mul<Output = Self> {
     /// The structured Jacobian type (`0005`).
     type Jac: Jac<Scalar = Self::Scalar, Tangent = Self::Tangent>;
-    /// The group is the vector space `(Rⁿ, +)` in its coordinates (`0125`).
-    ///
-    /// Where it is set, every map below is its coordinate form **exactly**, bit for bit on every
-    /// input: `exp` and `log` the identity on the components, `compose` their sum, `inverse` their
-    /// negation; `adjoint`, `jr`, `jl`, `jr_inv` and `jl_inv` the identity Jacobian and `ad` the
-    /// zero one. A consumer may then replace a chain of group operations by the vector-space
-    /// formula it equals, such as a spline's weighted sum of its controls. `false` by default; `Rn`
-    /// sets it, and `Product` where both factors do. An abelian group is not enough: its `log` may
-    /// wrap, so a weighted sum of logarithms is not its interpolation.
-    const VECTOR_SPACE: bool = false;
     /// The identity element.
     fn identity() -> Self;
     /// The group inverse.

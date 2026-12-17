@@ -4,6 +4,10 @@
 **Owner:** @NoeFontana
 **Implementation:** #226
 
+> **Amended by [`0125`](./0125-a-spline-s-kernel-is-chosen-per-group.md), 2026-12-17.** A fourth
+> table, `Tables::BASIS[r]` (`k!/(k−r)! n_{s,k}`, `r = 0, 1, 2`), the non-cumulative basis rows
+> `Linear` reads on Rⁿ, is asserted below `2²⁴` with the others; the largest entry is 360.
+
 > **Amended by [`0120`](./0120-the-spline-owes-a-third-derivative.md), 2026-11-30.** `Tables::ROWS` gains the third derivative, `k(k−1)(k−2) ñ_{j,k}`,
 > at most 360 for `K ≤ 6`; `Tables::EXACT` asserts it.
 

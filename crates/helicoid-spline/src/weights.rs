@@ -110,7 +110,7 @@ where
     /// `K − 1 − s`, negated for odd `r`. On the segment the argument is then at most `1/2`, so no
     /// row cancels as `u` nears 1. Each entry is Horner, then one division by `(K−1)!`, as
     /// [`Weights::at`]'s; the choice is `lt` and `select`, not a branch.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn basis_rows(&self, top: usize) -> [[S; K]; 3] {
         let () = Tables::<K>::EXACT;
         let rows = &Tables::<K>::BASIS;
@@ -122,7 +122,12 @@ where
             if r > D || r > top || K <= r {
                 continue;
             }
-            let a: [S; K] = core::array::from_fn(|s| horner(x, &rows[r][s], r) / f);
+            // An indexed loop, not `array::from_fn`: its closure stays out of line once two
+            // kernels call this, and the rows come back through memory.
+            let mut a = [S::zero(); K];
+            for (s, e) in a.iter_mut().enumerate() {
+                *e = horner(x, &rows[r][s], r) / f;
+            }
             for s in 0..K {
                 let mirrored = if r % 2 == 1 {
                     -a[K - 1 - s]
@@ -136,7 +141,7 @@ where
     }
 
     /// `h⁻ʳ` for `r = 1, 2`, formed as [`Weights::at`] forms it: `h⁻¹`, `h⁻¹h⁻¹`.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn inv_h_pow(&self, r: usize) -> S {
         let h = self.inv_h;
         if r == 1 {

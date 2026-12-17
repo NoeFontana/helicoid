@@ -78,7 +78,7 @@ and $\ddot\omega = \dddot\lambda_1 d_1$, as on a one-parameter subgroup. The rec
 smooth $\lambda_j$, not only the B-spline weights. At $K < 4$, $\dddot\lambda_j = 0$ but the brackets
 remain, so the jerk is not zero.
 
-**BS.10 (a vector space, [`0125`](../decisions/0125-on-a-vector-space-the-spline-is-the-weighted-sum-of-its-controls.md)).** On $\mathbb R^n$ BS.1 is
+**BS.10 (a vector space, [`0125`](../decisions/0125-a-spline-s-kernel-is-chosen-per-group.md)).** On $\mathbb R^n$ BS.1 is
 literally $p = \sum_s b_sc_s$, and its derivatives are $p^{(r)} = h^{-r}\sum_s b_s^{(r)}c_s$.
 
 - (a) *Mirror.* The uniform basis is symmetric under $u \mapsto 1 - u$ with the controls reversed:

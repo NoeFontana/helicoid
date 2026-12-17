@@ -249,8 +249,6 @@ impl<S: Real, const N: usize> Jac for RnJac<S, N> {
 // both sides, so `Sd` selects nothing in `compose_jacobians` and `inverse_jacobian`.
 impl<S: Real, const N: usize> LieGroup for Rn<S, N> {
     type Jac = RnJac<S, N>;
-    // `exp`, `log` and `adjoint` below are the coordinate maps and `I`, `compose` the sum (`0125`).
-    const VECTOR_SPACE: bool = true;
 
     #[inline]
     fn identity() -> Self {

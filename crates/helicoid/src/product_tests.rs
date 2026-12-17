@@ -984,30 +984,3 @@ mod product_chart_tests {
         );
     }
 }
-
-proptest::proptest! {
-    /// `0125`: a product of vector spaces is one, bit for bit; one non-vector factor is not.
-    #[test]
-    fn a_product_of_vector_spaces_is_one_bit_for_bit(
-        a in crate::laws::sample::<5>(),
-        b in crate::laws::sample::<5>(),
-    ) {
-        type V<S> = Product<Rn<S, 2>, Rn<S, 3>>;
-        crate::laws::vector_space_identities::<f64, V<f64>>(&a, &b);
-        let (a32, b32) = (a.map(|x| x as f32), b.map(|x| x as f32));
-        crate::laws::vector_space_identities::<f32, V<f32>>(&a32, &b32);
-    }
-}
-
-#[test]
-fn only_rn_and_its_products_are_vector_spaces() {
-    use crate::{SEn3, Sim3, SO3};
-    const { assert!(<Rn<f64, 3> as LieGroup>::VECTOR_SPACE) };
-    const { assert!(<Product<Rn<f64, 1>, Rn<f64, 2>> as LieGroup>::VECTOR_SPACE) };
-    const { assert!(!<SO3<f64> as LieGroup>::VECTOR_SPACE) };
-    const { assert!(!<SEn3<f64, 1> as LieGroup>::VECTOR_SPACE) };
-    const { assert!(!<Sim3<f64> as LieGroup>::VECTOR_SPACE) };
-    const { assert!(!<Heis<f64> as LieGroup>::VECTOR_SPACE) };
-    const { assert!(!<Product<SO3<f64>, Rn<f64, 3>> as LieGroup>::VECTOR_SPACE) };
-    const { assert!(!<Product<Rn<f64, 3>, Heis<f64>> as LieGroup>::VECTOR_SPACE) };
-}
