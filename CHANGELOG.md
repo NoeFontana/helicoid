@@ -8,6 +8,14 @@ defined by the status tables in `docs/`; they win over this file.
 
 ## [Unreleased]
 
+### Performance
+
+- **Spline Jacobians skip the products by `T_{K−1} = I` and `C_{K−1} = 0`** (`NUMERICS.md` §21),
+  seven of about seventeen products per increment at `D = 2`. Callgrind instructions per sample:
+  SO(3) and `Product<SO3, R3>` Jacobians −5 to −12% (`kin2` K = 6: −9.5%), SE(3) −4 to −9%.
+  Values are those of the products, up to the sign of a zero entry; every determinism digest is
+  unchanged.
+
 ### Added
 
 - **A spline kernel per group**

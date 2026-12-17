@@ -1152,7 +1152,9 @@ and right-trivialized. Derivations: [`maths/splines.md`](./maths/splines.md).
     $$\frac{\partial\dot\omega^{(j)}}{\partial d_j} = \lambda_j\,\mathrm{ad}\big(R_j\,\dot\omega^{(j-1)}\big)J_j + \ddot\lambda_j I + \dot\lambda_j\,\mathrm{ad}\big(\omega^{(j)}\big) - \dot\lambda_j\,\mathrm{ad}(d_j)\,\frac{\partial\omega^{(j)}}{\partial d_j}.$$
   - *Carried maps*, accumulated backward from $T_{K-1} = I$, $C_{K-1} = 0$:
     $T_{j-1} = T_j R_j$ and $C_{j-1} = C_j R_j - \dot\lambda_j\,T_j\,\mathrm{ad}(d_j)\,R_j$.
-    $T_j = \mathrm{Ad}_{P_j^{-1}}$ with $P_j = A_{j+1}\cdots A_{K-1}$.
+    $T_j = \mathrm{Ad}_{P_j^{-1}}$ with $P_j = A_{j+1}\cdots A_{K-1}$. At $j = K - 1$ no
+    product by $T_{K-1}$ or $C_{K-1}$ is formed: the operand is taken as is, and a $C_{K-1}$ term
+    is not added. The values are those of the products, up to the sign of a zero entry.
   - *Per increment:*
     - $\partial X/\partial d_j = \lambda_j\,T_j J_j$;
     - $\partial\omega/\partial d_j = T_j\,\partial\omega^{(j)}/\partial d_j$;
