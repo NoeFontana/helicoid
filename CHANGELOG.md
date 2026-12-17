@@ -19,8 +19,23 @@ defined by the status tables in `docs/`; they win over this file.
 ### Added
 
 - **A spline kernel per group**
-  ([`0125`](docs/decisions/0125-a-spline-s-kernel-is-chosen-per-group.md)): `helicoid_spline::SplineGroup` names a group's evaluation, `Kernel` (sealed), `Cumulative` and `Pair`. `Product<A, B>`'s spline is its factors' splines side by side, bit for bit. **API break:** `Segment`, `JacSegment` and their methods take `G: SplineGroup` (every `helicoid` group implements it; a group defined elsewhere adds `impl SplineGroup for G { type Kernel = Cumulative; }`).
+  ([`0125`](docs/decisions/0125-a-spline-s-kernel-is-chosen-per-group.md)): `helicoid_spline::SplineGroup` names a group's evaluation, `Kernel` (sealed), `Cumulative`, `Linear` and `Pair`. `Product<A, B>`'s spline is its factors' splines side by side, bit for bit. **API break:** `Segment`, `JacSegment` and their methods take `G: SplineGroup` (every `helicoid` group implements it; a group defined elsewhere adds `impl SplineGroup for G { type Kernel = Cumulative; }`).
 - `ProductJac::{from_blocks, blocks}` (`0125`): each block is the factor's own `Jac`.
+
+### Changed
+
+- **On Rⁿ the spline is the weighted sum of its controls** (`0125`, `Linear`). `Rn`'s segment holds
+  the controls and their differences; the value is `c_m + Σ_{s≠m} b_s (c_s − c_m)` anchored on the
+  control of largest weight, and control `m`'s Jacobian is the basis `h⁻ʳ b⁽ʳ⁾_m I`, Horner on exact
+  integers mirrored at `1 − u` from `u = 1/2`, with no backward pass. The cumulative form subtracted
+  two rounded weights there, which lost the deep tier's domination bar to basalt-headers on
+  `rn_spline_{value,vel}_jac` (`u:0`, `u:half`). Committed tier, worst stratum before → after:
+  `rn_spline_value_jac` 2.01 → 0.65 `u`, `rn_spline_vel_jac` 2.04 → 1.03, `rn_spline_acc_jac`
+  3.04 → 1.80, `rn_spline_value` 3.07 → 0.92; over 4 000 draws per stratum the value reads at most
+  2.78 `u` where basalt reads 3.18 (was 6.36 on `inc:large`). Velocity, acceleration and jerk keep
+  their bits, as does every other group. `Product<SO3, R3>`'s translation now takes the same
+  evaluation, bit for bit a bare `R3`'s. **API break:** `Weights` gains the public fields `u` and
+  `inv_h`, the arguments it was formed at, so a struct literal needs them.
 
 ## [0.0.16] - 2026-12-16
 

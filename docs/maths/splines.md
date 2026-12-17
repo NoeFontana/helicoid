@@ -78,6 +78,26 @@ and $\ddot\omega = \dddot\lambda_1 d_1$, as on a one-parameter subgroup. The rec
 smooth $\lambda_j$, not only the B-spline weights. At $K < 4$, $\dddot\lambda_j = 0$ but the brackets
 remain, so the jerk is not zero.
 
+**BS.10 (a vector space, [`0125`](../decisions/0125-a-spline-s-kernel-is-chosen-per-group.md)).** On $\mathbb R^n$ BS.1 is
+literally $p = \sum_s b_sc_s$, and its derivatives are $p^{(r)} = h^{-r}\sum_s b_s^{(r)}c_s$.
+
+- (a) *Mirror.* The uniform basis is symmetric under $u \mapsto 1 - u$ with the controls reversed:
+  $b_s(u) = b_{K-1-s}(1-u)$, so $b_s^{(r)}(u) = (-1)^r\,b_{K-1-s}^{(r)}(1-u)$. Horner at
+  $x = 1 - u$ (exact for $u \in [1/2, 2]$, Sterbenz) keeps $|x| \le 1/2$ on the segment, where the
+  rows' alternating integer coefficients cannot cancel as they do near $u = 1$.
+- (b) *Partition.* $\sum_s b_s = 1$ and $\sum_s b_s^{(r)} = 0$ for $r \ge 1$ (a constant window has
+  zero derivatives). So $\sum_s b_sc_s = c_m + \sum_{s\ne m} b_s(c_s - c_m)$ for any $m$, and the
+  right-hand side's terms are bounded by the controls' spread about $c_m$, not by the controls.
+  With $m$ the index of largest weight, $|b_s| \le b_m$ and the anchor carries the most weight
+  exactly. That index is $(K-1)/2$ at odd $K$; at even $K$ it is $K/2 - 1$ for $u < 1/2$ and $K/2$
+  for $u \ge 1/2$, by (a).
+- (c) *Why not for the derivatives.* $\sum_s b^{(r)}_sc_s$ with weights summing to zero cancels to a
+  result far below the controls whatever the anchor. The cumulative sum $\sum_j \lambda_j^{(r)}d_j$
+  on $d_j = c_j - c_{j-1}$ rounds at the increments' size instead, so it stays.
+- (d) *Jacobians.* $\partial p^{(r)}/\partial c_m = h^{-r}b_m^{(r)}I$ exactly; the cumulative form's
+  $\lambda^{(r)}_m - \lambda^{(r)}_{m+1}$ is the same number, formed as a difference of two rounded
+  weights.
+
 **Checked.** Every formula of §21 against central differences at 50 digits, on SO(3) and SE(3), at
 $K = 6$, $u = 0.37$, $h = 1/4$, with random windows of relative angle up to about 1.5 and both
 sides. The worst Jacobian entry differs by $2 \times 10^{-25}$. The worst velocity or acceleration
@@ -87,4 +107,8 @@ check values are exact rationals. The corpus ids of
 BS.9 against `mp.diff` of $X^{-1}\dot X$ at 50 digits (mpmath 1.4.1), on SO(3) and SE(3) in
 matrix form, at $K = 4$ and $6$, with random quintic weights: the worst component differs by
 $5.1 \times 10^{-50}$ against a largest component of 22
-([`0120`](../decisions/0120-the-spline-owes-a-third-derivative.md)).
+([`0120`](../decisions/0120-the-spline-owes-a-third-derivative.md)). BS.10, exactly in rationals at
+$K = 2, \dots, 6$ on $u = i/1000$: the mirror (a) and the partitions (b) at $r = 0, 1, 2$ hold with
+zero residual, and the anchor of (b) is the largest weight at all 5005 points; at 110 digits,
+$h^{-r}\sum_s b^{(r)}_sc_s$ against `mp.diff` of $\sum_s b_sc_s$ for random controls, $r = 1, 2$,
+$u \in \{0.13, 0.5, 0.77\}$: $6.7 \times 10^{-111}$.

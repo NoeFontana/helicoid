@@ -7,7 +7,10 @@
 //! - **The SO(3) Jacobians** are §21's forward and backward passes in dense `Mat3` arithmetic, which
 //!   SO(3)'s `Jac = Mat3` allows, so they share nothing with `helicoid-spline`'s generic
 //!   accumulation through `Jac::add` (`0112`).
-//! - **R^n's Jacobian** is `k = λ_m − λ_{m+1}`, the recursion's per-control sum at `Ad = J = I`.
+//! - **R^n** is a vector space (`0125`): the value is the anchored sum
+//!   `c_m + Σ_{s≠m} b_s (c_s − c_m)`, `m` the largest weight's control, the derivatives the
+//!   recursion above, and the Jacobian `k = h⁻ʳ b⁽ʳ⁾_m`, the basis rows mirrored at `1 − u` from
+//!   `u = 1/2`, from this file's own `numerators`.
 //! - **The Gram matrix** is §21's sum reduced to one fraction per entry, `S::lit(num) / S::lit(den)`,
 //!   then `h⁻¹` raised to `2r − 1` by repeated products.
 //!
@@ -16,7 +19,7 @@
 //! exactly (`shipped::scalars`).
 
 use helicoid::{Jac, LieGroup, Manifold, Tangent, SO3};
-use helicoid_linalg::{Mat3, Precision, Real, StridedMut};
+use helicoid_linalg::{Mask, Mat3, Precision, Real, StridedMut};
 
 use crate::conformance::corpus::Record;
 use crate::conformance::subject::{Output, Registered, Subject};
@@ -42,10 +45,16 @@ pub(crate) enum Planted {
     JerkWithoutTwo,
     /// `λ⃛` without its `h⁻³` (`0120`).
     NoInvHCubed,
+    /// On R^n, the cumulative weights `λ_s` in place of the basis `b_s`, in the anchored value and
+    /// in the Jacobian (`0125`).
+    CumulativeForBasis,
+    /// On R^n, the mirrored basis row without its sign at odd `r`: `ḃ_s(u)` read as
+    /// `+ḃ_{K−1−s}(1 − u)` from `u = 1/2` on (`0125`).
+    MirrorUnsigned,
 }
 
 impl Planted {
-    pub(crate) const ALL: [Planted; 8] = [
+    pub(crate) const ALL: [Planted; 10] = [
         Planted::NonCumulative,
         Planted::JrInvForJlInv,
         Planted::AdSignFlipped,
@@ -54,6 +63,8 @@ impl Planted {
         Planted::GramUnscaled,
         Planted::JerkWithoutTwo,
         Planted::NoInvHCubed,
+        Planted::CumulativeForBasis,
+        Planted::MirrorUnsigned,
     ];
 
     pub(crate) fn name(self) -> &'static str {
@@ -66,13 +77,16 @@ impl Planted {
             Planted::GramUnscaled => "seeded:spline-gram-unscaled",
             Planted::JerkWithoutTwo => "seeded:spline-jerk-without-two",
             Planted::NoInvHCubed => "seeded:spline-no-inv-h-cubed",
+            Planted::CumulativeForBasis => "seeded:spline-cumulative-for-basis",
+            Planted::MirrorUnsigned => "seeded:spline-mirror-unsigned",
         }
     }
 
     /// The ids the defect is run over, `0116` decision 5's and `0120` decision 7's.
     pub(crate) fn ids(self) -> &'static [&'static str] {
         match self {
-            Planted::NonCumulative => &["so3_spline_value", "rn_spline_value"],
+            // R^n's value reads no cumulative weight since `0125`: its defect is the one below.
+            Planted::NonCumulative => &["so3_spline_value"],
             Planted::JrInvForJlInv => &["so3_spline_value_jac"],
             Planted::AdSignFlipped => &["so3_spline_acc"],
             Planted::AdNotInverted => &["so3_spline_vel"],
@@ -80,6 +94,8 @@ impl Planted {
             Planted::GramUnscaled => &["rn_spline_gram"],
             Planted::JerkWithoutTwo => &["so3_spline_jerk"],
             Planted::NoInvHCubed => &["so3_spline_jerk", "rn_spline_jerk"],
+            Planted::CumulativeForBasis => &["rn_spline_value", "rn_spline_value_jac"],
+            Planted::MirrorUnsigned => &["rn_spline_vel_jac"],
         }
     }
 }
@@ -185,6 +201,75 @@ pub(crate) fn weights<S: Real>(k: usize, u: S, inv_h: S, planted: Option<Planted
         ddot,
         dddot,
     }
+}
+
+/// `(d/du)ʳ b_s(u)`, `r = 0, 1, 2`, `s = 0 … K−1`, without `h⁻ʳ` (`0125`): Horner on
+/// `c!/(c−r)! n_{s',c}` at `x`, `(x, s') = (u, s)` below `u = 1/2` and `(1 − u, K − 1 − s)` from it
+/// on, negated there for odd `r`, then `/ (K−1)!`. A row with `r ≥ K` is zero.
+pub(crate) fn basis_rows<S: Real>(k: usize, u: S, planted: Option<Planted>) -> [Vec<S>; 3] {
+    let n = numerators(k);
+    let fact = S::lit(factorial(k as i64 - 1) as f64);
+    let falling = |c: usize, r: usize| (0..r).fold(1i64, |f, i| f * (c - i) as i64);
+    let horner = |x: S, coeff: &dyn Fn(usize) -> i64, r: usize| {
+        let mut acc = S::zero();
+        for c in (r..k).rev() {
+            acc = acc * x + S::lit((falling(c, r) * coeff(c)) as f64);
+        }
+        acc / fact
+    };
+    if planted == Some(Planted::CumulativeForBasis) {
+        let cum = |j: usize, c: usize| (j..k).map(|s| n[s][c]).sum::<i64>();
+        return core::array::from_fn(|r| {
+            (0..k)
+                .map(|j| {
+                    if r < k {
+                        horner(u, &|c| cum(j, c), r)
+                    } else {
+                        S::zero()
+                    }
+                })
+                .collect()
+        });
+    }
+    let direct = u.lt(S::lit(0.5));
+    let x = S::select(direct, u, S::one() - u);
+    core::array::from_fn(|r| {
+        (0..k)
+            .map(|s| {
+                if r >= k {
+                    return S::zero();
+                }
+                let at = horner(x, &|c| n[s][c], r);
+                let mirrored = horner(x, &|c| n[k - 1 - s][c], r);
+                let signed = r % 2 == 1 && planted != Some(Planted::MirrorUnsigned);
+                let mirrored = if signed { -mirrored } else { mirrored };
+                S::select(direct, at, mirrored)
+            })
+            .collect()
+    })
+}
+
+/// `c_m + Σ_{s≠m} b_s (c_s − c_m)` per axis, ascending `s`, `m` the largest weight's control:
+/// `(K−1)/2` at odd `K`, `K/2 − 1` below `u = 1/2` and `K/2` from it on at even `K` (`0125`).
+fn anchored<S: Real>(x: &[helicoid::Rn<S, 3>], u: S, planted: Option<Planted>) -> Vec<S> {
+    let k = x.len();
+    let b = &basis_rows(k, u, planted)[0];
+    let m = match (k % 2, u.lt(S::lit(0.5)).all()) {
+        (1, _) => (k - 1) / 2,
+        (_, true) => k / 2 - 1,
+        _ => k / 2,
+    };
+    (0..3)
+        .map(|a| {
+            let c = |s: usize| x[s].0 .0[a];
+            let mut acc: Option<S> = None;
+            for s in (0..k).filter(|&s| s != m) {
+                let t = (c(s) - c(m)) * b[s];
+                acc = Some(acc.map_or(t, |v| v + t));
+            }
+            acc.map_or(c(m), |v| c(m) + v)
+        })
+        .collect()
 }
 
 /// `(X, ω, ω̇, ω̈)` of the window, §21's recursion.
@@ -411,10 +496,18 @@ fn evaluate<S: Real + Into<f64>>(
         }
         "rn_spline_value" | "rn_spline_vel" | "rn_spline_acc" | "rn_spline_jerk" => {
             let x = points::<S>(record)?;
+            if order == 0 {
+                return Some(vec![(
+                    "p",
+                    anchored(&x, u, planted)
+                        .into_iter()
+                        .map(Into::into)
+                        .collect(),
+                )]);
+            }
             let w = weights(x.len(), u, inv_h, planted);
-            let (v, om, al, je) = kinematics(&x, &w, planted);
+            let (_, om, al, je) = kinematics(&x, &w, planted);
             Some(match order {
-                0 => vec![("p", v.0 .0.map(Into::into).to_vec())],
                 1 => vec![("v", scaled(dense(&om, 3), 1, inv_h))],
                 2 => vec![("a", scaled(dense(&al, 3), 2, inv_h))],
                 _ => vec![("j", scaled(dense(&je, 3), 3, inv_h))],
@@ -422,10 +515,12 @@ fn evaluate<S: Real + Into<f64>>(
         }
         "rn_spline_value_jac" | "rn_spline_vel_jac" | "rn_spline_acc_jac" => {
             let k = points::<S>(record)?.len();
-            let w = weights(k, u, inv_h, planted);
-            let row = [&w.lam, &w.dot, &w.ddot][order];
-            let next = |m: usize| if m + 1 < k { row[m + 1] } else { S::zero() };
-            let ks = (0..k).map(|m| row[m] - next(m)).collect();
+            let b = basis_rows(k, u, planted);
+            // `h⁻ʳ`, formed as the weights form it, multiplied last.
+            let h = [S::one(), inv_h, inv_h * inv_h][order];
+            let ks = (0..k)
+                .map(|m| if order == 0 { b[0][m] } else { h * b[order][m] })
+                .collect();
             Some(vec![("k", scaled(ks, order, inv_h))])
         }
         "se3_spline_value" | "se3_spline_vel" | "se3_spline_acc" | "se3_spline_jerk" => {

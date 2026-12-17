@@ -111,7 +111,7 @@ crate per tree, `#[inline(never)]` wrappers on the bench's fixtures, per-call Ir
      only, so no group can claim it wrongly.
    - **The impls.**
      - `SO3`, `SEn3` and `Sim3` take `Cumulative`.
-     - `Rn` takes `Linear`. It takes `Cumulative` until step 2 lands.
+     - `Rn` takes `Linear` (step 2; `Cumulative` in step 1).
      - `Product<A, B>` takes `Pair<A::Kernel, B::Kernel>`.
    - **The public types.** `Segment<G: SplineGroup, K>`, `JacSegment<G, K, Sd>`, `Kinematics` and
      `ControlJacobians` keep their names and methods. A segment holds the kernel's per-segment
@@ -260,6 +260,24 @@ crate per tree, `#[inline(never)]` wrappers on the bench's fixtures, per-call Ir
 - `just determinism` after step 2: the `rn_spline_value` and three `rn_spline_*_jac` digests move at
   both precisions. Every other digest is byte-identical to the base commit's, including
   `rn_spline_{vel,acc,jerk}` and every `so3`/`se3` spline id.
+- **Step 2's cost**, callgrind Ir per call against the base commit (`f64`, `N = 3`, `D = 2` unless
+  named):
+
+  | Row | K = 4 | K = 6 |
+  |---|---|---|
+  | `rn3` value, plain | 81 → 106 | 116 → 146 |
+  | `rn3` kinematics `D = 2`, plain | 146 → 148 | 288 → 293 |
+  | `rn3` value + Jacobians | 135 → 55 | 185 → 59 |
+  | `rn3` kinematics + Jacobians | 346 → 109 | 588 → 252 |
+  | `so3xr3` kinematics + Jacobians | 7 573 → 7 142 | 12 464 → 11 703 |
+  | `so3xr3` 64-sample batch, kinematics + Jacobians | | 796 840 → 748 232 |
+
+  - The plain value pays 25–31% for the anchored sum and the mirror's selects: the accuracy fix.
+  - The Jacobians drop 2.3–3.2× on Rⁿ, with no backward pass; that is 6.1% on the calibration
+    consumer's `Product<SO3, R3>` rows.
+  - `basis_rows`, `inv_h_pow` and `Linear`'s evaluations are `#[inline(always)]` and loop by index.
+    Out of line, or through `core::array::from_fn`'s closure, the rows came back through memory
+    and the unread `λ` rows were formed: the value cost 2.7× and the Jacobians 1.4–2.2× the base's.
 - `Product<SO3, R3>`'s translation now equals a bare `R3` spline's, bit for bit, and so inherits
   every `rn_spline_*` measurement above. No product spline id is needed.
 - `NUMERICS.md` §21 states the kernels and the vector-space operation order; `API.md` §3.1 names the

@@ -21,6 +21,15 @@ pub struct Seg<G: LieGroup, const K: usize> {
     d: [G::Tangent; K],
 }
 
+impl<G: LieGroup, const K: usize> Seg<G, K> {
+    /// The segment of `x0` and the increments `d` (slot 0 unused), formed elsewhere: `Linear`'s
+    /// derivatives are this recursion on its own increments (`0125`).
+    #[inline(always)]
+    pub(crate) fn from_increments(x0: G, d: [G::Tangent; K]) -> Self {
+        Self { x0, d }
+    }
+}
+
 impl<G: LieGroup, const K: usize> Blend<G::Scalar> for Seg<G, K> {
     #[inline]
     fn blend(m: <G::Scalar as Real>::Mask, t: Self, f: Self) -> Self {

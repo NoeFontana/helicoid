@@ -778,7 +778,7 @@ row spells the composition and the proptest writes it inline
 | `Sim3::jr_inv`, `jl_inv` (block algebra) | dense Gauss–Jordan inverse of `jr`, `jl` | 5 |
 | `S2Chart::local` | $\mathrm{Log}$ of the minimal rotation taking $n$ to $m$, projected on $B$: `reference::s2_local`, the quaternion $(1 + n\cdot m,\ n \times m)$ normalized through `SO3::log`; `s2_local_matches_reference` scores the difference over `local`'s conditioning $\alpha/\sin\alpha$, 5.870 `u` at binary64 and 6.034 at binary32 ([`0067`](./decisions/0067-the-sphere-takes-plane-coordinates-and-both-precisions.md)) | 5 |
 | `Quat::renormalize` (§3.6's split $\eta$ and $q - q\,h$) | $q\,(1 - h)$ with $\eta$ from `norm_sq` and $1 - h$ rounded: `reference::renormalize`; `renormalize_matches_reference` at binary64, binary32 and the `Dual<f64, 4>` lanes, twice the measured `2.00`, `2.00`, `7.00 u`; the step is a primitive too, scored by its corpus id `quat_renormalize` ([`0127`](./decisions/0127-renormalize-forms-eta-exactly-and-steps-to-second-order.md)) | 3 |
-| `helicoid_spline::Segment::value` ($X_0 A_1 \cdots A_{K-1}$, left to right) | $X_0 (A_1 (\cdots A_{K-1}))$ with `Log` of $X_{j-1}^{-1}X_j$ spelled out: `reference::spline_value`; `spline_kinematics_matches_reference` | 7 |
+| `helicoid_spline::Segment::value` ($X_0 A_1 \cdots A_{K-1}$, left to right; on $\mathbb R^n$ (`Linear`) the anchored $\mathrm{Exp}(c_m + \sum_{s\ne m} b_s(c_s - c_m))$, [`0125`](./decisions/0125-a-spline-s-kernel-is-chosen-per-group.md)) | $X_0 (A_1 (\cdots A_{K-1}))$ with `Log` of $X_{j-1}^{-1}X_j$ spelled out, the cumulative form on every group: `reference::spline_value`; `spline_kinematics_matches_reference`, and on $\mathbb R^n$ the anchored sum and the Jacobians' basis recomputed from $\tilde n_s - \tilde n_{s+1}$ to the bit (`rn_is_the_anchored_sum_and_the_basis_bitwise`) | 7 |
 | `helicoid_spline::Segment::kinematics` (§21's forward recursion) | the closed-form sums $\omega = \sum_j \mathrm{Ad}_{P_j^{-1}}\dot\lambda_jd_j$, $\dot\omega = \sum_j \mathrm{Ad}_{P_j^{-1}}(\ddot\lambda_jd_j + \dot\lambda_j\,\mathrm{ad}(\omega^{(j)})d_j)$ and $\ddot\omega = \sum_j \mathrm{Ad}_{P_j^{-1}}(\dddot\lambda_jd_j + \ddot\lambda_j\beta_j + \mathrm{ad}(d_j)(\dot\lambda_j^2\beta_j - 2\dot\lambda_j\dot\omega^{(j)}))$, $\dot\omega^{(j)}$ an explicit partial sum, over explicit suffix products, $O(K^2)$: `reference::spline_kinematics`; `spline_kinematics_matches_reference`, and `Dual` through the value (`velocity_and_acceleration_are_time_derivatives`) and through $\dot\omega$ (`jerk_is_the_time_derivative_of_acceleration`) | 7 |
 | `helicoid_spline::JacSegment::kinematics_jacobians` (§21's backward accumulation, $O(K)$) | forward accumulation per control, $O(K^2)$, the same side conversion: `reference::spline_jacobians`; `spline_jacobians_matches_reference` at both sides, and `Dual` along $X_m\mathrm{Exp}(\epsilon)$ and $\mathrm{Exp}(\epsilon)X_m$ (`jacobians_match_dual`) | 7 |
 | `SO3::from_x_axis_z_hint_jacobians` (SO.17's closed forms, §23) | `Dual<S, 6>` through `SO3::from_x_axis_z_hint` and `rminus` (`lminus` for the left), in $x$ and $z$; the value is a primitive with its corpus ids (D7). `from_x_axis_z_hint_jacobians_match_dual`, both sides, binary64 and binary32 ([`0123`](./decisions/0123-a-rotation-from-an-axis-and-a-hint-reports-its-sine.md)) | 6 |
@@ -1101,8 +1101,9 @@ and right-trivialized. Derivations: [`maths/splines.md`](./maths/splines.md).
   $n_{s,k} = C(K-1, k)\sum_{l=s}^{K-1}(-1)^{l-s}\,C(K, l-s)\,(K-1-l)^{K-1-k}$ is an integer, and the
   non-cumulative basis is $b_s(u) = \sum_k n_{s,k}u^k / (K-1)!$. The cumulative numerators are
   $\tilde n_{j,k} = \sum_{s=j}^{K-1} n_{s,k}$. Every $\lvert n\rvert$, $\lvert\tilde n\rvert$,
-  $k\lvert\tilde n_{j,k}\rvert$, $k(k-1)\lvert\tilde n_{j,k}\rvert$ and $k(k-1)(k-2)\lvert\tilde n_{j,k}\rvert$
-  for $K \le 6$ is below $2^{24}$,
+  $k\lvert\tilde n_{j,k}\rvert$, $k(k-1)\lvert\tilde n_{j,k}\rvert$ and $k(k-1)(k-2)\lvert\tilde n_{j,k}\rvert$,
+  and the same multiples of $\lvert n_{s,k}\rvert$ ([`0125`](./decisions/0125-a-spline-s-kernel-is-chosen-per-group.md); at most 360), for $K \le 6$ is below
+  $2^{24}$,
   and a `const` assertion keeps it so.
 - **Weights.** For $j \ge 1$:
   - $\lambda_j = H_j / (K-1)!$ with $H_j$ Horner on $\tilde n_{j,K-1}, \dots, \tilde n_{j,0}$ at $u$;
@@ -1117,7 +1118,7 @@ and right-trivialized. Derivations: [`maths/splines.md`](./maths/splines.md).
   Each coefficient is `S::lit` of an integer, the division is one correctly rounded operation, and
   the $h^{-1}$ product is formed last. $\lambda_0 = 1$ and $\dot\lambda_0 = \ddot\lambda_0 = \dddot\lambda_0 = 0$.
   A weight above the requested derivative order $D \le 3$ is not formed and reads 0. The rows below
-  $D$ are the same operations at every $D$.
+  $D$ are the same operations at every $D$. `Weights` keeps $u$ and $h^{-1}$ ([`0125`](./decisions/0125-a-spline-s-kernel-is-chosen-per-group.md)).
 - **Increments** (per segment). $d_j = \mathrm{Log}(X_{j-1}^{-1}X_j)$ for $j = 1, \dots, K-1$, with
   `rminus`'s body. A Jacobian segment also holds $J_r^{-1}(d_j)$ and $J_l^{-1}(d_j)$, through the
   group's own `jr_inv` and `jl_inv`.
@@ -1177,6 +1178,35 @@ and right-trivialized. Derivations: [`maths/splines.md`](./maths/splines.md).
   repeated products. A weighted energy $Q^{-1}$ is the caller's Kronecker product. Rows sum to 0
   for $r \ge 1$. Check values at $h = 1$: $G^{(1)}_{00} = 1/20$ at $K = 4$, and
   $G^{(2)}_{00} = 1/252$ at $K = 6$.
+- **`Linear`, on $\mathbb R^n$** ([`0125`](./decisions/0125-a-spline-s-kernel-is-chosen-per-group.md)). `Rn`'s kernel. There every map above is
+  its coordinate form exactly, and the spline is the weighted sum of its controls,
+  $X = \sum_s b_sc_s$ (`maths/splines.md` BS.1, BS.10). Instead of the cumulative value and the
+  backward pass:
+  - *Segment.* $c_s = \mathrm{Log}(X_s)$ for $s = 0, \dots, K-1$, and the increments
+    $d_j = c_j - c_{j-1}$ for $j \ge 1$ (`rminus`'s operation on `Rn`), both once per segment.
+  - *Basis rows* $\beta^{(r)}_s = (d/du)^r\,b_s(u)$, without $h^{-r}$, for $r \le \min(D, 2)$: where
+    $u < 1/2$, Horner at $x = u$ on row $s$; else at $x = 1 - u$ (exact on $[1/2, 2]$) on row
+    $K-1-s$, negated for odd $r$, by $b_s(u) = b_{K-1-s}(1-u)$. Each row's coefficients are
+    $k!/(k-r)!\;n_{\cdot,k}$, `S::lit` of an integer; then one division by $(K-1)!$. The choice is
+    `lt` and `select`. A row with $r \ge K$ is not formed and reads 0.
+  - *Value,* anchored on the control of largest weight, $m = (K-1)/2$ at odd $K$, and at even $K$
+    $m = K/2 - 1$ where $u < 1/2$, else $K/2$ (the mirror's switch):
+    $X = \mathrm{Exp}\big(c_m + \Sigma\big)$, $\Sigma = \beta^{(0)}_{s_1}(c_{s_1} - c_m) + \cdots$ over
+    $s \ne m$ ascending, summed left to right from its first product; each difference is formed per
+    sample. The weights sum to one, so this is $\sum_s b_sc_s$ with every term the size of the
+    controls' spread about $c_m$, not of the controls.
+  - *Derivatives* $\omega$, $\dot\omega$, $\ddot\omega$: the forward recursion above on the increments
+    $d_j$, so they are the cumulative form's to the bit. The weighted sum $\sum_s\beta^{(r)}_sc_s$ cancels to a result far
+    below the controls (its weights sum to zero) and is not used.
+  - *Jacobians,* either side: control $m$'s is $\beta^{(0)}_m I$ for the value and
+    $(h^{-r}\beta^{(r)}_m)\,I$ for $\omega$ ($r = 1$) and $\dot\omega$ ($r = 2$), $h^{-r}$ the weights'
+    $h^{-1}$ and $h^{-1}h^{-1}$, multiplied last; no backward pass. The kinematics are the segment's,
+    to the bit.
+
+  On $\mathbb R^n$ the cumulative value rounds partial sums $c_0 + \sum_{j\le i}\lambda_jd_j$ as large
+  as the increments, and its control Jacobian $\lambda_m - \lambda_{m+1}$ is a difference of two
+  rounded weights. On `Product<SO3, R3>`, `Pair` gives the translation this kernel and the rotation
+  `Cumulative`.
 - **Domains.** $u$ is any finite value: outside $[0, 1]$ the polynomial extrapolates. $h^{-1}$ is
   finite and positive (`debug_assert!`). $d_j$ inherits `Log`'s domain: as the relative rotation of
   $X_{j-1}$ and $X_j$ approaches $\pi$, $d_j$ follows §3.2 and §12. $X$ is $C^{K-2}$ across a knot:

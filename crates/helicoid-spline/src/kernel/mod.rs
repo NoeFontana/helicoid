@@ -1,6 +1,7 @@
 //! How a spline evaluates on each group: one kernel per group, chosen by type (`0125`).
 //!
-//! [`SplineGroup`] names a group's [`Kernel`]. The kernels are sealed, so the algorithms stay this
+//! [`SplineGroup`] names a group's [`Kernel`]: [`Cumulative`] for SO(3), SE(3) and Sim(3),
+//! [`Linear`] for Rⁿ. The kernels are sealed, so the algorithms stay this
 //! crate's; the choice is open, so a group defined elsewhere takes the generic one in one line:
 //!
 //! ```text
@@ -14,6 +15,7 @@
 //! better kernel than the generic one keeps it inside the product.
 
 pub(crate) mod cumulative;
+pub(crate) mod linear;
 pub(crate) mod pair;
 
 use core::marker::PhantomData;
@@ -31,8 +33,8 @@ pub trait SplineGroup: LieGroup {
     type Kernel: Kernel<Self>;
 }
 
-/// A spline evaluation for the group `G` (`0125`). Sealed: the kernels are [`Cumulative`] and
-/// [`Pair`], and a group chooses among them through [`SplineGroup`].
+/// A spline evaluation for the group `G` (`0125`). Sealed: the kernels are [`Cumulative`],
+/// [`Linear`] and [`Pair`], and a group chooses among them through [`SplineGroup`].
 pub trait Kernel<G: LieGroup>: imp::Imp<G> {}
 
 /// `NUMERICS.md` §21's cumulative form and Sommer et al.'s recursion, on any `LieGroup`: the value
@@ -41,10 +43,19 @@ pub trait Kernel<G: LieGroup>: imp::Imp<G> {}
 #[derive(Clone, Copy, Debug)]
 pub struct Cumulative;
 
+/// On Rⁿ, the weighted sum of the controls (`0125`, `NUMERICS.md` §21): the value
+/// `Exp(c_m + Σ_{s≠m} b_s (c_s − c_m))` anchored on the control of largest weight, each control
+/// Jacobian the basis `h⁻ʳ b⁽ʳ⁾_m I` mirrored at `1 − u` from `u = 1/2`, with no backward pass, and
+/// the derivatives by the recursion, the cumulative form's to the bit. A kernel of `Rn` only.
+#[derive(Clone, Copy, Debug)]
+pub struct Linear;
+
 /// A [`Product`]'s kernel: factor `A` by `KA` and factor `B` by `KB`, side by side.
 pub struct Pair<KA, KB>(PhantomData<(KA, KB)>);
 
 impl<G: LieGroup> Kernel<G> for Cumulative {}
+
+impl<S: Real, const N: usize> Kernel<Rn<S, N>> for Linear {}
 
 impl<A, B, KA, KB> Kernel<Product<A, B>> for Pair<KA, KB>
 where
@@ -68,7 +79,7 @@ impl<S: Real> SplineGroup for Sim3<S> {
 }
 
 impl<S: Real, const N: usize> SplineGroup for Rn<S, N> {
-    type Kernel = Cumulative;
+    type Kernel = Linear;
 }
 
 impl<A, B> SplineGroup for Product<A, B>
