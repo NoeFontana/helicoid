@@ -83,11 +83,45 @@ impl<A, B> Product<A, B> {
 /// [`add`](Jac::add) and [`scale`](Jac::scale) because each factor's is, and a dense matrix leaves
 /// it only through [`write_dense`](Jac::write_dense) and [`sandwich`](Jac::sandwich)
 /// (`docs/API.md` R5). The parameters are the factors' Jacobian types,
-/// `Product<A, B>::Jac = ProductJac<A::Jac, B::Jac>`. The blocks are a representation choice and
-/// stay private, as `RnJac`'s `k` does (`0025`). There is no `PartialEq`, and no `Add` or `Sub`
-/// operator: a sum is [`Jac::add`] (`0112`).
+/// `Product<A, B>::Jac = ProductJac<A::Jac, B::Jac>`. The fields stay private (`0025` decision 5,
+/// `0028`); [`from_blocks`](ProductJac::from_blocks) and [`blocks`](ProductJac::blocks) are the
+/// whole of the surface, as [`Product::from_parts`] and [`Product::parts`] are the group's
+/// (`0125`). There is no `PartialEq`, and no `Add` or `Sub` operator: a sum is [`Jac::add`]
+/// (`0112`).
 #[derive(Clone, Copy, Debug)]
 pub struct ProductJac<JA, JB>(pub(crate) JA, pub(crate) JB);
+
+impl<JA, JB> ProductJac<JA, JB> {
+    /// `diag(a, b)`: a factor's Jacobian on each block, in the order the type parameters are
+    /// (`0125`).
+    ///
+    /// A block is a factor group's own `Jac`, the type that group already returns, so this builds
+    /// no matrix a factor could not: it is how code that works factor by factor, such as a spline
+    /// on `Product<SO3, R3>`, returns the product's Jacobian.
+    ///
+    /// ```
+    /// use helicoid::{Jac, LieGroup, Manifold, Product, ProductJac, Rn, Tangent, SO3};
+    /// type P = Product<SO3<f64>, Rn<f64, 3>>;
+    /// type T = <Rn<f64, 3> as Manifold>::Tangent;
+    /// let j: <P as LieGroup>::Jac = ProductJac::from_blocks(Jac::identity(), Jac::identity());
+    /// let (r, t) = j.blocks();
+    /// assert_eq!(r.get(0, 0), 1.0);
+    /// let v = t.scale(2.0).apply(&T::read_dense(&[1.0, 2.0, 3.0]));
+    /// assert_eq!(v.rho.0, [2.0, 4.0, 6.0]);
+    /// ```
+    #[inline]
+    pub fn from_blocks(a: JA, b: JB) -> Self {
+        Self(a, b)
+    }
+
+    /// The two blocks, in the order the type parameters are (`0125`): each is the factor's own
+    /// structured `Jac`, so a consumer writes the SO(3) block and the Rⁿ block of a
+    /// `Product<SO3, Rn>` directly, where [`write_dense`](Jac::write_dense) writes their zeros too.
+    #[inline]
+    pub fn blocks(&self) -> (&JA, &JB) {
+        (&self.0, &self.1)
+    }
+}
 
 impl<A, B> Mul for Product<A, B>
 where

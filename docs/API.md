@@ -99,7 +99,7 @@ constructors normalize.
 | `SEn3<S, const N: usize>`; `SE3<S> = SEn3<S, 1>`, `SE23<S> = SEn3<S, 2>` | struct, aliases | 3 | `{ q: Quat<S>, x: [Vec3<S>; N] }` (private); `from_parts`, `parts`, `rotation`, `renormalize` ([`0044`](./decisions/0044-four-primitives-the-first-consumer-names-and-no-spec-does.md)), `LieGroup::{between, mul_inv}` (Phase 4, [`0048`](./decisions/0048-the-relative-transform-pair-earns-the-surface-dot-and-norm-do-not.md), [`0129`](./decisions/0129-between-uniform-actions-and-fused-spline-jacobians.md)), and at `N = 1` `translation`, `from_rt`, `from_quat_translation`, `act_many`, `act_jacobians`, `inv_act`, `inv_act_jacobians` ([`0103`](./decisions/0103-the-inverse-action-has-its-own-jacobians.md)) and `Mul<Point3>` (the single-point action has no named method: the operator *is* it, R1; the inverse action has no operator, and `X.inverse() * p` is its §14 twin, not a second spelling of it); at `N = 2` `velocity`, `position`. No `normalized(self) -> Self`: R3 keeps one spelling per operation and R2 makes `&mut self` the shape for the in-place one. The composition `a * b.inverse()` stays available by writing it — it is `mul_inv`'s §14 reference twin — and gets no named spelling of its own. |
 | `SEn3Tangent<S, N>`; `Twist<S> = SEn3Tangent<S, 1>` | struct, alias | 3 | `{ phi, rho: [Vec3; N] }`; `Twist::omega()`, `Twist::v()`. |
 | `SEn3Jac<S, N>` | struct | 3 | `{ diag: Mat3, col: [Mat3; N] }` ([`0005`](./decisions/0005-the-jacobian-is-a-dual-matrix.md)). |
-| `Rn<S, N>`, `RnTangent<S, N>`, `RnJac<S, N>`, `Product<A, B>`, `ProductJac<A, B>` | structs | 3 | Block-diagonal Jacobians; `RnJac` is `k I`. |
+| `Rn<S, N>`, `RnTangent<S, N>`, `RnJac<S, N>`, `Product<A, B>`, `ProductJac<A, B>` | structs | 3 | Block-diagonal Jacobians; `RnJac` is `k I`. `Product::{from_parts, parts}` (`0029`) and `ProductJac::{from_blocks, blocks}` ([`0125`](./decisions/0125-a-spline-s-kernel-is-chosen-per-group.md)): each block is the factor's own `Jac`; the fields stay private. |
 | `act_many`, `act_jacobians` | methods | 3 | SO(2), SO(3), SE(2), SE(3), Sim(3) only; single-point action is `Mul` (`x * p`, R1, [`0129`](./decisions/0129-between-uniform-actions-and-fused-spline-jacobians.md)). |
 | `inv_act`, `inv_act_jacobians` | methods | 5 | SO(3), SE(3) only: `R⁻¹ v` and `X⁻¹ p = Rᵀ(p − t)`, the subtraction first, with `NUMERICS.md` §2.4's rows ([`0103`](./decisions/0103-the-inverse-action-has-its-own-jacobians.md)). |
 | `from_matrix` | method | 3 | SO(3): Shepperd, closed form, never iterative. |
@@ -126,8 +126,9 @@ any crate other than `xtask` enables it.
 
 ### 3.1 `helicoid-spline` — continuous time (Phase 7)
 
-Uniform cumulative B-splines on any `LieGroup` ([`PHASE7.md`](./PHASE7.md), `NUMERICS.md` §21,
-[`0114`](./decisions/0114-a-spline-evaluates-the-window-it-is-handed.md)). The caller owns the
+Uniform B-splines on any `SplineGroup` ([`PHASE7.md`](./PHASE7.md), `NUMERICS.md` §21,
+[`0114`](./decisions/0114-a-spline-evaluates-the-window-it-is-handed.md),
+[`0125`](./decisions/0125-a-spline-s-kernel-is-chosen-per-group.md)). The caller owns the
 knots, the time and the storage: it hands over a window of `K` controls, `u` and `h⁻¹`, so nothing
 here compares a float or owns a time type.
 
@@ -135,7 +136,8 @@ here compares a float or owns a time type.
 |---|---|---|
 | `Order<K>`, `ValidOrder` | struct, sealed trait | `K = 2..=6`. Every table is exact integers computed by `const fn` ([`0115`](./decisions/0115-the-spline-tables-are-exact-integers.md)). |
 | `Weights<S, K, D>` | struct | `at(u, inv_h)`; `pub lambda`, `dot`, `ddot`, `dddot`, zero above `D ≤ 3` ([`0120`](./decisions/0120-the-spline-owes-a-third-derivative.md)); `Blend<S>`. |
-| `Segment<G, const K: usize>`, `Kinematics<G>` | structs | `Segment::new(&[G; K])` forms the increments once; `value`, `kinematics -> Kinematics { value, vel, acc, jerk }`, right-trivialized; `jerk` from `D = 3`; `Blend<G::Scalar>`. |
+| `SplineGroup`, `Kernel<G>`, `Cumulative`, `Pair<KA, KB>` | trait, sealed trait, structs | `SplineGroup: LieGroup { type Kernel: Kernel<Self> }` names a group's evaluation (`0125`): `Cumulative` (§21's recursion) on `SO3`, `SEn3`, `Sim3`, `Rn`; `Pair<A::Kernel, B::Kernel>` on `Product<A, B>`, its factors side by side and bit for bit. Open: a group defined elsewhere writes `type Kernel = Cumulative;`. The kernels are sealed. |
+| `Segment<G, const K: usize>`, `Kinematics<G>` | structs | `Segment::new(&[G; K])` forms the kernel's per-segment storage once (the increments, for `Cumulative`); `value`, `kinematics -> Kinematics { value, vel, acc, jerk }`, right-trivialized; `jerk` from `D = 3`; `Blend<G::Scalar>`. |
 | `JacSegment<G, const K: usize, Sd: SplineSide = Right>`, `SplineSide`, `ControlJacobians<G, const K: usize>` | structs, sealed trait | `new`, `segment`, `kinematics_jacobians::<D>`: `[G::Jac; K]` per output, `O(K)` by backward accumulation; `Left` derived from `Right` by `Ad` (R1) with `ad_inv` stored only on `Left` (`0129`). At `D = 3` the jerk is a value, with no Jacobian row (`0120`). `Blend<G::Scalar>`; `JacSegment: Debug`. |
 | `derivative_gram::<S, K, R>(inv_h)` | fn | `G^(R)`, `R ∈ {1, 2}`, each entry one rounding of an exact rational times `h^{1−2R}`. |
 | `reference::{spline_value, spline_kinematics, spline_jacobians}` | fns | The `NUMERICS.md` §14 twins. |

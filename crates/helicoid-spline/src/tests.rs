@@ -10,7 +10,7 @@ use proptest::prelude::*;
 
 use crate::order::Tables;
 use crate::reference::{spline_kinematics, spline_value};
-use crate::{derivative_gram, Kinematics, Order, Segment, ValidOrder, Weights};
+use crate::{derivative_gram, Kinematics, Order, Segment, SplineGroup, ValidOrder, Weights};
 
 // ---- exact rationals ---------------------------------------------------------------------------
 
@@ -325,7 +325,7 @@ fn taus(raw: &[f64], dof: usize, k: usize, step: f64) -> Vec<Vec<f64>> {
         .collect()
 }
 
-fn twins<G: LieGroup<Scalar = f64>, const K: usize>(raw: &[f64], u: f64, inv_h: f64, step: f64)
+fn twins<G: SplineGroup<Scalar = f64>, const K: usize>(raw: &[f64], u: f64, inv_h: f64, step: f64)
 where
     Order<K>: ValidOrder,
 {
@@ -389,7 +389,7 @@ fn lanes<T: Tangent<Scalar = D1>>(t: &T) -> Vec<(f64, f64)> {
     dense(t).iter().map(|x| (x.v, x.d[0])).collect()
 }
 
-fn derivatives_by_dual<G: LieGroup<Scalar = D1>, const K: usize>(raw: &[f64], u: f64, inv_h: f64)
+fn derivatives_by_dual<G: SplineGroup<Scalar = D1>, const K: usize>(raw: &[f64], u: f64, inv_h: f64)
 where
     Order<K>: ValidOrder,
 {
@@ -435,7 +435,7 @@ proptest! {
 }
 
 /// `ω̈ = h⁻¹ dω̇/du`: `Dual` `u` through `kinematics::<2>` against `kinematics::<3>` (`0120`).
-fn jerk_by_dual<G: LieGroup<Scalar = D1>, const K: usize>(raw: &[f64], u: f64, inv_h: f64)
+fn jerk_by_dual<G: SplineGroup<Scalar = D1>, const K: usize>(raw: &[f64], u: f64, inv_h: f64)
 where
     Order<K>: ValidOrder,
 {
@@ -469,7 +469,7 @@ proptest! {
 
 // ---- continuity, products, Rⁿ ------------------------------------------------------------------
 
-fn continuity<G: LieGroup<Scalar = f64>, const K: usize>(raw: &[f64])
+fn continuity<G: SplineGroup<Scalar = f64>, const K: usize>(raw: &[f64])
 where
     Order<K>: ValidOrder,
 {
@@ -505,37 +505,6 @@ proptest! {
         continuity::<SO3<f64>, 4>(&raw);
         continuity::<SE3<f64>, 6>(&raw);
         continuity::<R3<f64>, 5>(&raw);
-    }
-
-    #[test]
-    fn a_product_equals_its_components_bitwise(
-        raw in prop::collection::vec(-1.0_f64..1.0, 36),
-        u in -0.25_f64..1.25,
-    ) {
-        const K: usize = 5;
-        let t = taus(&raw, 6, K, 0.8);
-        let rot: Vec<Vec<f64>> = t.iter().map(|v| v[..3].to_vec()).collect();
-        let pos: Vec<Vec<f64>> = t.iter().map(|v| v[3..].to_vec()).collect();
-        let r = window::<SO3<f64>, K>(&rot);
-        let p = window::<R3<f64>, K>(&pos);
-        let both: [Split<f64>; K] = core::array::from_fn(|i| Product::from_parts(r[i], p[i]));
-        let w = Weights::<f64, K, 3>::at(u, 3.0);
-        let kp = Segment::new(&both).kinematics(&w);
-        let kr = Segment::new(&r).kinematics(&w);
-        let kt = Segment::new(&p).kinematics(&w);
-        let bits = |v: Vec<f64>| v.into_iter().map(f64::to_bits).collect::<Vec<_>>();
-        let mut want = dense(&kr.vel);
-        want.extend(dense(&kt.vel));
-        prop_assert_eq!(bits(dense(&kp.vel)), bits(want));
-        let mut want = dense(&kr.acc);
-        want.extend(dense(&kt.acc));
-        prop_assert_eq!(bits(dense(&kp.acc)), bits(want));
-        let mut want = dense(&kr.jerk);
-        want.extend(dense(&kt.jerk));
-        prop_assert_eq!(bits(dense(&kp.jerk)), bits(want));
-        let (vr, vp) = kp.value.parts();
-        prop_assert_eq!(bits(dense(&vr.log())), bits(dense(&kr.value.log())));
-        prop_assert_eq!(bits(vp.0 .0.to_vec()), bits(kt.value.0 .0.to_vec()));
     }
 
     #[test]
@@ -586,7 +555,7 @@ fn jac_err(a: &[f64], b: &[f64]) -> f64 {
     diff / scale.max(1.0) / f64::EPSILON
 }
 
-fn jac_twins<G: LieGroup<Scalar = f64>, Sd: SplineSide, const K: usize>(
+fn jac_twins<G: SplineGroup<Scalar = f64>, Sd: SplineSide, const K: usize>(
     raw: &[f64],
     u: f64,
     inv_h: f64,
@@ -639,7 +608,7 @@ proptest! {
 }
 
 /// Below `D = 2`, the formed rows are the `D = 2` rows to the bit and the rest are zero.
-fn jacobian_rows_follow_d<G: LieGroup<Scalar = f64>, Sd: SplineSide, const K: usize>(
+fn jacobian_rows_follow_d<G: SplineGroup<Scalar = f64>, Sd: SplineSide, const K: usize>(
     raw: &[f64],
     u: f64,
 ) where
@@ -679,7 +648,7 @@ proptest! {
 
 /// At `D = 3` a Jacobian evaluation forms `Segment::kinematics::<3>` to the bit and the `D = 2`
 /// Jacobians to the bit (`0120` decision 4); at `D = 2` its kinematics are the segment's too.
-fn jacobians_at_d3<G: LieGroup<Scalar = f64>, Sd: SplineSide, const K: usize>(
+fn jacobians_at_d3<G: SplineGroup<Scalar = f64>, Sd: SplineSide, const K: usize>(
     raw: &[f64],
     u: f64,
     inv_h: f64,
@@ -740,8 +709,8 @@ fn jacobians_by_dual<G, GD, Sd: SplineSide, const K: usize, const N: usize>(
     u: f64,
     inv_h: f64,
 ) where
-    G: LieGroup<Scalar = f64>,
-    GD: LieGroup<Scalar = Dual<f64, N>>,
+    G: SplineGroup<Scalar = f64>,
+    GD: SplineGroup<Scalar = Dual<f64, N>>,
     Order<K>: ValidOrder,
 {
     type DN<const N: usize> = Dual<f64, N>;
@@ -822,4 +791,98 @@ fn right_jac_segment_omits_left_ad_inv_storage() {
         core::mem::size_of::<JacSegment<SE3<f64>, 4, Right>>()
             < core::mem::size_of::<JacSegment<SE3<f64>, 4, Left>>()
     );
+}
+
+// ---- a product is its factors --------------------------------------------------------------------
+
+fn tangent_bits<T: Tangent<Scalar = f64>>(t: &T) -> Vec<u64> {
+    dense(t).into_iter().map(f64::to_bits).collect()
+}
+
+fn jac_bits<J: Jac<Scalar = f64>>(j: &J) -> Vec<u64> {
+    dense_jac(j).into_iter().map(f64::to_bits).collect()
+}
+
+/// `Product<A, B>`'s kinematics and every Jacobian row are `A`'s and `B`'s on their own windows,
+/// bit for bit, by `Pair` (`0125`); `ProductJac::blocks` reads the blocks back.
+fn product_is_its_factors<A, B, Sd, const K: usize, const D: usize>(
+    ca: &[A; K],
+    cb: &[B; K],
+    u: f64,
+    inv_h: f64,
+) -> Result<(), TestCaseError>
+where
+    A: SplineGroup<Scalar = f64>,
+    B: SplineGroup<Scalar = f64>,
+    Sd: SplineSide,
+    Order<K>: ValidOrder,
+{
+    let both: [Product<A, B>; K] = core::array::from_fn(|i| Product::from_parts(ca[i], cb[i]));
+    let w = Weights::<f64, K, D>::at(u, inv_h);
+    let (kp, jp) = JacSegment::<_, K, Sd>::new(&both).kinematics_jacobians::<D>(&w);
+    let (ka, ja) = JacSegment::<_, K, Sd>::new(ca).kinematics_jacobians::<D>(&w);
+    let (kb, jb) = JacSegment::<_, K, Sd>::new(cb).kinematics_jacobians::<D>(&w);
+    let plain = Segment::new(&both).kinematics(&w);
+    for k in [&kp, &plain] {
+        let (va, vb) = k.value.parts();
+        prop_assert_eq!(tangent_bits(&va.log()), tangent_bits(&ka.value.log()));
+        prop_assert_eq!(tangent_bits(&vb.log()), tangent_bits(&kb.value.log()));
+        for (p, a, b) in [
+            (&k.vel, &ka.vel, &kb.vel),
+            (&k.acc, &ka.acc, &kb.acc),
+            (&k.jerk, &ka.jerk, &kb.jerk),
+        ] {
+            let mut want = tangent_bits(a);
+            want.extend(tangent_bits(b));
+            prop_assert_eq!(tangent_bits(p), want);
+        }
+    }
+    for (p, a, b) in [
+        (&jp.value, &ja.value, &jb.value),
+        (&jp.vel, &ja.vel, &jb.vel),
+        (&jp.acc, &ja.acc, &jb.acc),
+    ] {
+        for m in 0..K {
+            let (pa, pb) = p[m].blocks();
+            prop_assert_eq!(jac_bits(pa), jac_bits(&a[m]));
+            prop_assert_eq!(jac_bits(pb), jac_bits(&b[m]));
+        }
+    }
+    Ok(())
+}
+
+fn product_cases<Sd: SplineSide, const K: usize, const D: usize>(
+    raw: &[f64],
+    u: f64,
+    inv_h: f64,
+) -> Result<(), TestCaseError>
+where
+    Order<K>: ValidOrder,
+{
+    let t = taus(raw, 6, K, 0.8);
+    let rot: Vec<Vec<f64>> = t.iter().map(|v| v[..3].to_vec()).collect();
+    let pos: Vec<Vec<f64>> = t.iter().map(|v| v[3..].to_vec()).collect();
+    let r = window::<SO3<f64>, K>(&rot);
+    let p = window::<R3<f64>, K>(&pos);
+    let q = window::<R3<f64>, K>(&rot);
+    product_is_its_factors::<_, _, Sd, K, D>(&r, &p, u, inv_h)?;
+    product_is_its_factors::<_, _, Sd, K, D>(&p, &q, u, inv_h)
+}
+
+proptest! {
+    #[test]
+    fn a_product_is_its_factors_bitwise(
+        raw in prop::collection::vec(-1.0_f64..1.0, 36),
+        u in -0.25_f64..1.25,
+        inv_h in 0.5_f64..4.0,
+    ) {
+        product_cases::<Right, 2, 1>(&raw, u, inv_h)?;
+        product_cases::<Right, 3, 2>(&raw, u, inv_h)?;
+        product_cases::<Right, 4, 0>(&raw, u, inv_h)?;
+        product_cases::<Right, 4, 3>(&raw, u, inv_h)?;
+        product_cases::<Right, 5, 2>(&raw, u, inv_h)?;
+        product_cases::<Right, 6, 3>(&raw, u, inv_h)?;
+        product_cases::<Left, 4, 2>(&raw, u, inv_h)?;
+        product_cases::<Left, 6, 3>(&raw, u, inv_h)?;
+    }
 }

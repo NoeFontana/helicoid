@@ -21,7 +21,7 @@ use core::time::Duration;
 use criterion::measurement::WallTime;
 use criterion::{criterion_group, criterion_main, BenchmarkGroup, Criterion};
 use helicoid::{LieGroup, Product, Rn, Tangent, SE3, SO3};
-use helicoid_spline::{JacSegment, Order, Segment, ValidOrder, Weights};
+use helicoid_spline::{JacSegment, Order, Segment, SplineGroup, ValidOrder, Weights};
 
 const U: f64 = 0.37;
 const INV_H: f64 = 100.0;
@@ -37,7 +37,7 @@ fn window<G: LieGroup<Scalar = f64>, const K: usize>() -> [G; K] {
 }
 
 #[inline(never)]
-fn eval<G: LieGroup<Scalar = f64>, const K: usize, const D: usize>(
+fn eval<G: SplineGroup<Scalar = f64>, const K: usize, const D: usize>(
     seg: &Segment<G, K>,
     u: f64,
 ) -> G::Tangent
@@ -59,7 +59,7 @@ where
 }
 
 #[inline(never)]
-fn eval_jac<G: LieGroup<Scalar = f64>, const K: usize, const D: usize>(
+fn eval_jac<G: SplineGroup<Scalar = f64>, const K: usize, const D: usize>(
     seg: &JacSegment<G, K>,
     u: f64,
 ) -> (G::Tangent, G::Jac)
@@ -72,7 +72,7 @@ where
 }
 
 #[inline(never)]
-fn segment_new<G: LieGroup<Scalar = f64>, const K: usize>(ctrl: &[G; K]) -> Segment<G, K>
+fn segment_new<G: SplineGroup<Scalar = f64>, const K: usize>(ctrl: &[G; K]) -> Segment<G, K>
 where
     Order<K>: ValidOrder,
 {
@@ -80,14 +80,14 @@ where
 }
 
 #[inline(never)]
-fn jac_segment_new<G: LieGroup<Scalar = f64>, const K: usize>(ctrl: &[G; K]) -> JacSegment<G, K>
+fn jac_segment_new<G: SplineGroup<Scalar = f64>, const K: usize>(ctrl: &[G; K]) -> JacSegment<G, K>
 where
     Order<K>: ValidOrder,
 {
     JacSegment::new(ctrl)
 }
 
-fn rows<G: LieGroup<Scalar = f64>, const K: usize>(
+fn rows<G: SplineGroup<Scalar = f64>, const K: usize>(
     g: &mut BenchmarkGroup<'_, WallTime>,
     name: &str,
     with_new: bool,
