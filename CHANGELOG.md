@@ -8,6 +8,10 @@ defined by the status tables in `docs/`; they win over this file.
 
 ## [Unreleased]
 
+## [0.0.17] - 2026-12-17
+
+The spline kernel release. Each group now chooses its spline evaluation through `helicoid_spline::SplineGroup` (`0125`): `Cumulative` on SO(3), SE(3) and Sim(3), `Linear` on Rⁿ, and `Pair` on a `Product`, which runs its factors' kernels side by side, bit for bit. On Rⁿ, and on `Product<SO3, R3>`'s translation, the value is the anchored weighted sum of the controls, and each control Jacobian is the exact-integer basis. This resolves the deep tier's domination failure against basalt-headers on `rn_spline_{value,vel}_jac`. Spline Jacobians on every group cost 4–12% fewer instructions, and Rⁿ's 2.3–3.2× fewer. **API break:** `Segment` and `JacSegment` take `G: SplineGroup`, and `Weights` gains the public fields `u` and `inv_h`. Only the `rn_spline_value` and `rn_spline_*_jac` digests move.
+
 ### Performance
 
 - **Spline Jacobians skip the products by `T_{K−1} = I` and `C_{K−1} = 0`** (`NUMERICS.md` §21),
@@ -37,35 +41,12 @@ defined by the status tables in `docs/`; they win over this file.
   evaluation, bit for bit a bare `R3`'s. **API break:** `Weights` gains the public fields `u` and
   `inv_h`, the arguments it was formed at, so a struct literal needs them.
 
-## [0.0.16] - 2026-12-16
-
-The surface-cleanup release. Core traits move to associated types and `LieGroup: Manifold` (`0128`); `LieGroup::inv_mul` becomes `between` with `mul_inv`, `SO3` acts through `Mul<Vec3>`, and spline Jacobians are fused and side-aware (`0129`). **API break:** most generic signatures lose their scalar parameter, and `inv_mul`/`inv_mul_jacobians` are gone. The rest is internal: shared oracle and runner harnesses, a modular `xtask`, a trimmed doc set, and a `helicoid` crate boundary without a direct `libm` dependency.
-
-### Changed
-
-- **Associated types on the core traits**
-  ([`0128`](docs/decisions/0128-associated-trait-types-and-manifold-supertrait.md)): `Scalar`, `Tangent`, `Jac`, `Point` and `Chart` are associated types of `Tangent`, `Jac`, `Chart`, `Manifold`, `LieGroup` and `Se3Chart`; `Blend<S>` stays parameterized. `LieGroup: Manifold`, so a group has one `Manifold` impl. The redundant `S` parameter is dropped from `Gaussian`, `Whitener`, `Segment`, `JacSegment`, `Kinematics` and `ControlJacobians`.
-- **`LieGroup::between`, `between_jacobians` and `mul_inv`**
-  ([`0129`](docs/decisions/0129-between-uniform-actions-and-fused-spline-jacobians.md)): replace `inv_mul` and `inv_mul_jacobians`; `between(a, b)` is `a⁻¹ b`. The inherent `SEn3`/`Sim3` `inv_mul` and `mul_inv` are removed.
-- **`SO3` action** is `Mul<Vec3>` like `SE3` and `Sim3`, in place of the public `act`.
-- **Spline Jacobians** are fused (one coefficient pass for `jr_inv` and `jl_inv`) and side-aware, with a smaller `Right` stack footprint.
-
-### Added
-
-- `ProductChart<CA, CB>`, and `Product<A, B>: Manifold` for any same-scalar pair of manifolds; `Blend` for `Gaussian`, `Whitener`, chart values and spline types; `Debug` on `JacSegment`.
-
-### Internal
-
-- `helicoid` drops its direct `libm` dependency; `docs.rs` builds with `features = []`; `chol` solves assert via `S::zero().lt(..)`.
-- Shared `runners/common` crate and `docker/oracles/common` C++ harness; `xtask` shipped dispatch modularized; `helicoid-linalg` helpers deduplicated.
-- Docs: phase specs slimmed, ADR statuses promoted, new `[book]`, `[twins]` and `[drafts]` lints.
-
-
 ## Released versions
 
 Frozen history, newest first, in [`docs/changelog/`](./docs/changelog/); leave it
 out of searches and sweeps.
 
+- [`0.0.16`](./docs/changelog/0.0.16.md) — 2026-12-16 (associated types, `LieGroup::between`, fused spline Jacobians)
 - [`0.0.15`](./docs/changelog/0.0.15.md) — 2026-12-16 (`chordal_mean`, `from_x_axis_z_hint`, `inv_mul`)
 - [`0.0.14`](./docs/changelog/0.0.14.md) — 2026-12-04 (the spline jerk release)
 - [`0.0.13`](./docs/changelog/0.0.13.md) — 2026-11-19 (`eig_sym` to `N = 64`)
@@ -98,3 +79,4 @@ out of searches and sweeps.
 [0.0.14]: https://github.com/NoeFontana/helicoid/releases/tag/v0.0.14
 [0.0.15]: https://github.com/NoeFontana/helicoid/releases/tag/v0.0.15
 [0.0.16]: https://github.com/NoeFontana/helicoid/releases/tag/v0.0.16
+[0.0.17]: https://github.com/NoeFontana/helicoid/releases/tag/v0.0.17
