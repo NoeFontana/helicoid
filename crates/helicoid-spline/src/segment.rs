@@ -1,8 +1,12 @@
-//! One segment of a uniform cumulative B-spline: value and kinematics (`NUMERICS.md` §21).
+//! One segment of a uniform B-spline: value and kinematics (`NUMERICS.md` §21).
 
-use helicoid::{Jac, LieGroup, Tangent};
+use core::fmt;
+
+use helicoid::LieGroup;
 use helicoid_linalg::{Blend, Real};
 
+use crate::kernel::imp::Imp;
+use crate::kernel::SplineGroup;
 use crate::order::{Order, ValidOrder};
 use crate::weights::Weights;
 
@@ -35,26 +39,41 @@ impl<G: LieGroup> Blend<G::Scalar> for Kinematics<G> {
     }
 }
 
-/// A segment's `x0` and increments `d_j = Log(X_{j-1}⁻¹ X_j)`, formed once and shared by every
-/// sample on it (`0114` decision 5).
-#[derive(Clone, Copy, Debug)]
-pub struct Segment<G: LieGroup, const K: usize> {
-    pub(crate) x0: G,
-    /// Slot 0 is unused: `K - 1` as an array length needs `generic_const_exprs`.
-    pub(crate) d: [G::Tangent; K],
+/// What every sample on one segment shares, formed once by the group's
+/// [`Kernel`](crate::Kernel) (`0114` decision 5, `0125`): for [`Cumulative`](crate::Cumulative),
+/// `X_0` and the increments `d_j = Log(X_{j-1}⁻¹ X_j)`; on a product, each factor's own.
+pub struct Segment<G: SplineGroup, const K: usize> {
+    pub(crate) inner: <G::Kernel as Imp<G>>::Seg<K>,
 }
 
-impl<G: LieGroup, const K: usize> Blend<G::Scalar> for Segment<G, K> {
+impl<G: SplineGroup, const K: usize> Clone for Segment<G, K> {
+    #[inline]
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<G: SplineGroup, const K: usize> Copy for Segment<G, K> {}
+
+impl<G: SplineGroup, const K: usize> fmt::Debug for Segment<G, K>
+where
+    <G::Kernel as Imp<G>>::Seg<K>: fmt::Debug,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("Segment").field(&self.inner).finish()
+    }
+}
+
+impl<G: SplineGroup, const K: usize> Blend<G::Scalar> for Segment<G, K> {
     #[inline]
     fn blend(m: <G::Scalar as Real>::Mask, t: Self, f: Self) -> Self {
         Self {
-            x0: G::blend(m, t.x0, f.x0),
-            d: <[G::Tangent; K]>::blend(m, t.d, f.d),
+            inner: <<G::Kernel as Imp<G>>::Seg<K>>::blend(m, t.inner, f.inner),
         }
     }
 }
 
-impl<G: LieGroup, const K: usize> Segment<G, K>
+impl<G: SplineGroup, const K: usize> Segment<G, K>
 where
     Order<K>: ValidOrder,
 {
@@ -66,80 +85,22 @@ where
     /// documented behaviour (`NUMERICS.md` §3.2, §12) and there is no failure value.
     #[inline]
     pub fn new(window: &[G; K]) -> Self {
-        let mut d = [G::Tangent::zero(); K];
-        for j in 1..K {
-            d[j] = window[j].rminus(&window[j - 1]);
+        Self {
+            inner: G::Kernel::new(window),
         }
-        Self { x0: window[0], d }
     }
 
+    /// The value at the weights' `u`: for [`Cumulative`](crate::Cumulative),
     /// `X(u) = X_0 Exp(λ_1 d_1) ⋯ Exp(λ_{K-1} d_{K-1})`, left to right.
-    #[inline]
+    #[inline(always)]
     pub fn value<const D: usize>(&self, w: &Weights<G::Scalar, K, D>) -> G {
-        let mut x = self.x0;
-        for j in 1..K {
-            x = x * G::exp(&self.d[j].scale(w.lambda[j]));
-        }
-        x
+        G::Kernel::value(&self.inner, w)
     }
 
     /// The value and its derivatives up to the weights' `D`, by the forward recursion of
     /// `NUMERICS.md` §21. `D = 0` is [`value`](Self::value) with zero derivatives.
-    #[inline]
+    #[inline(always)]
     pub fn kinematics<const D: usize>(&self, w: &Weights<G::Scalar, K, D>) -> Kinematics<G> {
-        let zero = G::Tangent::zero();
-        let mut x = self.x0;
-        let (mut vel, mut acc, mut jerk) = (zero, zero, zero);
-        for j in 1..K {
-            let a = G::exp(&self.d[j].scale(w.lambda[j]));
-            x = x * a;
-            if D >= 1 {
-                // `ω^(0) = ω̇^(0) = ω̈^(0) = 0`: at `j = 1`, `R_1` would act on zeros, so it is
-                // never formed. The bits are the recursion's up to the sign of a zero.
-                let r = (j > 1).then(|| a.inverse().adjoint());
-                let carried = |x: &G::Tangent| r.as_ref().map_or(*x, |r| r.apply(x));
-                vel = carried(&vel).add(&self.d[j].scale(w.dot[j]));
-                if D >= 2 {
-                    // `β_j` and its scale before `R_j ω̇^(j−1)`: `D = 2`'s operations, so its bits
-                    // (`0120` decision 2).
-                    let beta = G::ad(&vel).apply(&self.d[j]);
-                    let coriolis = beta.scale(w.dot[j]);
-                    acc = carried(&acc)
-                        .add(&self.d[j].scale(w.ddot[j]))
-                        .add(&coriolis);
-                    if D >= 3 {
-                        let r_jerk = carried(&jerk);
-                        jerk =
-                            jerk_step::<G, K, D>(&r_jerk, &self.d[j], &beta, &coriolis, &acc, w, j);
-                    }
-                }
-            }
-        }
-        Kinematics {
-            value: x,
-            vel,
-            acc,
-            jerk,
-        }
+        G::Kernel::kinematics(&self.inner, w)
     }
-}
-
-/// `NUMERICS.md` §21's jerk step, `R_j ω̈^(j−1)` already carried: `+ λ⃛ d + λ̈ β + λ̇ ad(d)(λ̇ β − 2ω̇)`
-/// left to right, with `β = ad(ω^(j)) d`, `λ̇ β` and `ω̇ = ω̇^(j)` as the `D = 2` step formed them
-/// (`0120` decision 2). Taking `λ̇ β` formed saves a scale per increment, at the same bits.
-#[inline]
-pub(crate) fn jerk_step<G: LieGroup, const K: usize, const D: usize>(
-    carried: &G::Tangent,
-    d: &G::Tangent,
-    beta: &G::Tangent,
-    coriolis: &G::Tangent,
-    acc: &G::Tangent,
-    w: &Weights<G::Scalar, K, D>,
-    j: usize,
-) -> G::Tangent {
-    let arg = coriolis.sub(&acc.scale(G::Scalar::lit(2.0)));
-    carried
-        .add(&d.scale(w.dddot[j]))
-        .add(&beta.scale(w.ddot[j]))
-        .add(&G::ad(d).apply(&arg).scale(w.dot[j]))
 }

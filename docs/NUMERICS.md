@@ -1087,6 +1087,13 @@ Only the lower triangle $a_{ij}$, $i \ge j$, is read; the working matrix holds b
 [`0115`](./decisions/0115-the-spline-tables-are-exact-integers.md)), on any `LieGroup`, rotation-first
 and right-trivialized. Derivations: [`maths/splines.md`](./maths/splines.md).
 
+- **Kernels** ([`0125`](./decisions/0125-a-spline-s-kernel-is-chosen-per-group.md)). A group's
+  `SplineGroup::Kernel` chooses the evaluation. `Cumulative` is every bullet below. On
+  `Product<A, B>`, `Pair` evaluates each factor with its own kernel on its own window and puts the
+  results side by side: the value by `from_parts`, each derivative as the tangent pair, each
+  Jacobian by `ProductJac::from_blocks`. Every product operation is componentwise, so this is
+  `Cumulative` on the product to the bit wherever both factors are `Cumulative`.
+
 - **Window.** Order $K$ (degree $K - 1$), controls $X_0, \dots, X_{K-1}$, segment parameter $u$,
   inverse knot spacing $h^{-1}$. Every array has length $K$; slot 0 of a per-increment array is
   unused.

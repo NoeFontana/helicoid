@@ -8,6 +8,12 @@ defined by the status tables in `docs/`; they win over this file.
 
 ## [Unreleased]
 
+### Added
+
+- **A spline kernel per group**
+  ([`0125`](docs/decisions/0125-a-spline-s-kernel-is-chosen-per-group.md)): `helicoid_spline::SplineGroup` names a group's evaluation, `Kernel` (sealed), `Cumulative` and `Pair`. `Product<A, B>`'s spline is its factors' splines side by side, bit for bit. **API break:** `Segment`, `JacSegment` and their methods take `G: SplineGroup` (every `helicoid` group implements it; a group defined elsewhere adds `impl SplineGroup for G { type Kernel = Cumulative; }`).
+- `ProductJac::{from_blocks, blocks}` (`0125`): each block is the factor's own `Jac`.
+
 ## [0.0.16] - 2026-12-16
 
 The surface-cleanup release. Core traits move to associated types and `LieGroup: Manifold` (`0128`); `LieGroup::inv_mul` becomes `between` with `mul_inv`, `SO3` acts through `Mul<Vec3>`, and spline Jacobians are fused and side-aware (`0129`). **API break:** most generic signatures lose their scalar parameter, and `inv_mul`/`inv_mul_jacobians` are gone. The rest is internal: shared oracle and runner harnesses, a modular `xtask`, a trimmed doc set, and a `helicoid` crate boundary without a direct `libm` dependency.

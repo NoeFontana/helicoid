@@ -5,9 +5,9 @@
 //! type (`0114`). [`Segment`] forms the increments once per segment; [`Weights`] the basis at one
 //! `u`; [`Segment::kinematics`] the value, body velocity, body acceleration and (`D = 3`, `0120`)
 //! its derivative by Sommer et al.'s recursion, and [`JacSegment::kinematics_jacobians`] their
-//! `O(K)` Jacobians on every control, either side, to the acceleration. One generic recursion
-//! serves every group: on a product it runs componentwise, on Rⁿ it reduces to the non-cumulative
-//! weights.
+//! `O(K)` Jacobians on every control, either side, to the acceleration. Each group evaluates with
+//! the [`Kernel`] its [`SplineGroup`] impl names (`0125`): [`Cumulative`] is the generic recursion,
+//! and a [`Pair`] runs a product's factors side by side, each with its own.
 //!
 //! Orders `K = 2..=6` ([`ValidOrder`]); every table is exact integers (`0115`).
 
@@ -17,6 +17,7 @@
 
 mod gram;
 mod jacobian;
+mod kernel;
 mod order;
 pub mod reference;
 mod segment;
@@ -27,6 +28,7 @@ mod tests;
 
 pub use gram::derivative_gram;
 pub use jacobian::{ControlJacobians, JacSegment, SplineSide};
+pub use kernel::{Cumulative, Kernel, Pair, SplineGroup};
 pub use order::{Order, ValidOrder};
 pub use segment::{Kinematics, Segment};
 pub use weights::Weights;
